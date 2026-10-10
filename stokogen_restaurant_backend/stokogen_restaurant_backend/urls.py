@@ -6,6 +6,7 @@ urlpatterns = [
     path("admin/", admin.site.urls),
     path("api/", include("users_auth.urls")),
     path("api/", include("branches.urls")),
+    path("api/", include("menu_management.urls")),
 ]
 
 if settings.DEBUG:

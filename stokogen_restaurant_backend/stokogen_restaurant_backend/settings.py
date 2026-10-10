@@ -33,6 +33,7 @@ INSTALLED_APPS = [
     #--Custom apps
     "users_auth",
     "branches",
+    "menu_management",
 ]
 
 MIDDLEWARE = [

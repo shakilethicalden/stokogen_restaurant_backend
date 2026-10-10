@@ -1087,6 +1087,530 @@ Permission: Business Admin only, for own business branch
 
 Permission: Business Admin only, for own business branch
 
+## Menu Management
+
+Menu endpoints follow the same ownership policy as branches and tables.
+
+| User role | Access |
+| --- | --- |
+| Super Admin | Can list/retrieve all menu resources. Cannot create, update, or delete. |
+| Business Admin | Can list/retrieve/create/update/delete menu resources only for branches in their own business. |
+
+All delete operations are soft deletes using `is_deleted=true`; deleted records are hidden from API lists.
+Category, menu item, and combo meal `slug` values are generated automatically from `name` and returned in responses. Do not send `slug` in request bodies.
+
+### Endpoint Summary
+
+| Resource | Endpoint | Common filters |
+| --- | --- | --- |
+| Menu Categories | `/api/menu-categories/` | `branch_id`, `search`, `ordering`, `page`, `page_size` |
+| Menu Items | `/api/menu-items/` | `branch_id`, `category_id`, `search`, `ordering`, `page`, `page_size` |
+| Menu Item Variants | `/api/menu-item-variants/` | `food_item_id`, `search`, `ordering`, `page`, `page_size` |
+| Menu Item Addons | `/api/menu-item-addons/` | `food_item_id`, `search`, `ordering`, `page`, `page_size` |
+| Modifier Groups | `/api/modifier-groups/` | `food_item_id`, `search`, `ordering`, `page`, `page_size` |
+| Modifier Options | `/api/modifier-options/` | `group_id`, `search`, `ordering`, `page`, `page_size` |
+| Combo Meals | `/api/combo-meals/` | `branch_id`, `search`, `ordering`, `page`, `page_size` |
+| Combo Items | `/api/combo-items/` | `combo_id`, `search`, `ordering`, `page`, `page_size` |
+| Offers | `/api/offers/` | `branch_id`, `search`, `ordering`, `page`, `page_size` |
+
+### Menu Categories
+
+Endpoint:
+
+`GET /api/menu-categories/`
+
+`POST /api/menu-categories/`
+
+`GET /api/menu-categories/{id}/`
+
+`PUT/PATCH /api/menu-categories/{id}/`
+
+`DELETE /api/menu-categories/{id}/`
+
+Request body:
+
+```json
+{
+  "branch_id": "branch-uuid",
+  "name": "Pizza",
+  "description": "Pizza items",
+  "sort_order": 1,
+  "is_active": true,
+  "available_from": "09:00:00",
+  "available_to": "23:00:00"
+}
+```
+
+Response body:
+
+```json
+{
+    "success": true,
+    "message": "Created successfully",
+    "data": {
+        "id": 1,
+        "branch": {
+            "id": "33527a13-333d-4ca4-9a05-9907e636c21c",
+            "name": "Main Branch",
+            "business": {
+                "id": "b35147c8-22de-41e2-8a90-27b9096f522d",
+                "user_details": {
+                    "id": "ee743c9d-239d-491c-8489-bf29fd05dce5",
+                    "username": "owner@example.com",
+                    "email": "owner@example.com",
+                    "role": "BUSINESS_ADMIN"
+                },
+                "name": "Demo Restaurant",
+                "contact_person": "Business Owner",
+                "email": "restaurant@example.com",
+                "phone_number": "01700000001",
+                "is_active": true
+            },
+            "business_id": "b35147c8-22de-41e2-8a90-27b9096f522d",
+            "address": "42 Food Street",
+            "phone_number": "01700000001",
+            "branch_manager": null,
+            "opening_time": "09:00:00",
+            "closing_time": "22:00:00",
+            "vat_tax_percentage": "5.00",
+            "map_url": "https://maps.example.com/main",
+            "status": "active",
+            "created_at": "2026-10-10T15:15:24.890390Z",
+            "updated_at": "2026-10-10T15:15:24.890404Z"
+        },
+        "name": "Pizza",
+        "slug": "pizza",
+        "image": null,
+        "description": "Pizza items",
+        "sort_order": 1,
+        "is_active": true,
+        "available_from": "09:00:00",
+        "available_to": "23:00:00",
+        "created_at": "2026-10-10T17:36:34.388647Z",
+        "updated_at": "2026-10-10T17:36:34.388668Z"
+    }
+}
+```
+
+### Menu Items
+
+Endpoint:
+
+`GET /api/menu-items/`
+
+`POST /api/menu-items/`
+
+`GET /api/menu-items/{id}/`
+
+`PUT/PATCH /api/menu-items/{id}/`
+
+`DELETE /api/menu-items/{id}/`
+
+Request body:
+
+```json
+{
+  "category_id": "category-id",
+  "name": "Margherita",
+  "description": "Classic pizza",
+  "preparation_time": 15,
+  "sku": "PIZ-MAR",
+  "sort_order": 1,
+  "is_available": true,
+  "is_active": true,
+  "is_featured": false
+}
+```
+
+Response body:
+
+```json
+{
+  "success": true,
+  "message": "Created successfully",
+  "data": {
+    "id": "menu-item-id",
+    "category": {},
+    "name": "Margherita",
+    "slug": "margherita",
+    "description": "Classic pizza",
+    "image": null,
+    "preparation_time": 15,
+    "sku": "PIZ-MAR",
+    "sort_order": 1,
+    "is_available": true,
+    "is_active": true,
+    "is_featured": false,
+    "available_from": null,
+    "available_to": null,
+    "variants": [],
+    "addons": [],
+    "modifier_groups": [],
+    "created_at": "2026-10-10T00:00:00Z",
+    "updated_at": "2026-10-10T00:00:00Z"
+  }
+}
+```
+
+`sku` must be globally unique. `image` is optional and supports multipart upload.
+
+### Menu Item Variants
+
+Endpoint:
+
+`GET /api/menu-item-variants/`
+
+`POST /api/menu-item-variants/`
+
+`GET /api/menu-item-variants/{id}/`
+
+`PUT/PATCH /api/menu-item-variants/{id}/`
+
+`DELETE /api/menu-item-variants/{id}/`
+
+Request body:
+
+```json
+{
+  "food_item_id": "menu-item-id",
+  "name": "Regular",
+  "sku": "PIZ-MAR-REG",
+  "base_price": "12.00",
+  "discount_price": "10.00",
+  "is_available": true,
+  "is_default": true,
+  "sort_order": 1
+}
+```
+
+Response body:
+
+```json
+{
+  "success": true,
+  "message": "Created successfully",
+  "data": {
+    "id": "variant-id",
+    "name": "Regular",
+    "sku": "PIZ-MAR-REG",
+    "base_price": "12.00",
+    "discount_price": "10.00",
+    "final_price": "10.00",
+    "is_available": true,
+    "is_default": true,
+    "sort_order": 1,
+    "created_at": "2026-10-10T00:00:00Z",
+    "updated_at": "2026-10-10T00:00:00Z"
+  }
+}
+```
+
+There is no `cost_price` field in the variant API. `final_price` equals `discount_price` when present; otherwise it equals `base_price`.
+
+### Menu Item Addons
+
+Endpoint:
+
+`GET /api/menu-item-addons/`
+
+`POST /api/menu-item-addons/`
+
+`GET /api/menu-item-addons/{id}/`
+
+`PUT/PATCH /api/menu-item-addons/{id}/`
+
+`DELETE /api/menu-item-addons/{id}/`
+
+Request body:
+
+```json
+{
+  "food_item_id": "menu-item-id",
+  "name": "Extra Cheese",
+  "price": "2.00",
+  "max_quantity": 3
+}
+```
+
+Response body:
+
+```json
+{
+  "success": true,
+  "message": "Created successfully",
+  "data": {
+    "id": "addon-id",
+    "name": "Extra Cheese",
+    "price": "2.00",
+    "max_quantity": 3,
+    "is_available": true,
+    "sort_order": 0,
+    "created_at": "2026-10-10T00:00:00Z",
+    "updated_at": "2026-10-10T00:00:00Z"
+  }
+}
+```
+
+### Modifier Groups
+
+Endpoint:
+
+`GET /api/modifier-groups/`
+
+`POST /api/modifier-groups/`
+
+`GET /api/modifier-groups/{id}/`
+
+`PUT/PATCH /api/modifier-groups/{id}/`
+
+`DELETE /api/modifier-groups/{id}/`
+
+Request body:
+
+```json
+{
+  "food_item_id": "menu-item-id",
+  "name": "Crust",
+  "is_required": true,
+  "min_select": 1,
+  "max_select": 1
+}
+```
+
+Response body:
+
+```json
+{
+  "success": true,
+  "message": "Created successfully",
+  "data": {
+    "id": "modifier-group-id",
+    "name": "Crust",
+    "is_required": true,
+    "min_select": 1,
+    "max_select": 1,
+    "sort_order": 0,
+    "options": [],
+    "created_at": "2026-10-10T00:00:00Z",
+    "updated_at": "2026-10-10T00:00:00Z"
+  }
+}
+```
+
+### Modifier Options
+
+Endpoint:
+
+`GET /api/modifier-options/`
+
+`POST /api/modifier-options/`
+
+`GET /api/modifier-options/{id}/`
+
+`PUT/PATCH /api/modifier-options/{id}/`
+
+`DELETE /api/modifier-options/{id}/`
+
+Request body:
+
+```json
+{
+  "group_id": "modifier-group-id",
+  "name": "Thin",
+  "extra_price": "0.00",
+  "is_default": true
+}
+```
+
+Response body:
+
+```json
+{
+  "success": true,
+  "message": "Created successfully",
+  "data": {
+    "id": "modifier-option-id",
+    "name": "Thin",
+    "extra_price": "0.00",
+    "is_default": true,
+    "is_available": true,
+    "sort_order": 0,
+    "created_at": "2026-10-10T00:00:00Z",
+    "updated_at": "2026-10-10T00:00:00Z"
+  }
+}
+```
+
+### Combo Meals
+
+Endpoint:
+
+`GET /api/combo-meals/`
+
+`POST /api/combo-meals/`
+
+`GET /api/combo-meals/{id}/`
+
+`PUT/PATCH /api/combo-meals/{id}/`
+
+`DELETE /api/combo-meals/{id}/`
+
+Request body:
+
+```json
+{
+  "branch_id": "branch-uuid",
+  "name": "Pizza Combo",
+  "description": "Pizza with drink",
+  "combo_price": "15.00",
+  "is_available": true,
+  "is_active": true,
+  "is_featured": false,
+  "valid_from": "2026-10-10T00:00:00Z",
+  "valid_to": "2026-10-17T23:59:59Z",
+  "sort_order": 1
+}
+```
+
+Response body:
+
+```json
+{
+  "success": true,
+  "message": "Created successfully",
+  "data": {
+    "id": "combo-id",
+    "branch": {},
+    "name": "Pizza Combo",
+    "slug": "pizza-combo",
+    "description": "Pizza with drink",
+    "image": null,
+    "combo_price": "15.00",
+    "is_available": true,
+    "is_active": true,
+    "is_featured": false,
+    "valid_from": "2026-10-10T00:00:00Z",
+    "valid_to": "2026-10-17T23:59:59Z",
+    "sort_order": 1,
+    "items": [],
+    "created_at": "2026-10-10T00:00:00Z",
+    "updated_at": "2026-10-10T00:00:00Z"
+  }
+}
+```
+
+### Combo Items
+
+Endpoint:
+
+`GET /api/combo-items/`
+
+`POST /api/combo-items/`
+
+`GET /api/combo-items/{id}/`
+
+`PUT/PATCH /api/combo-items/{id}/`
+
+`DELETE /api/combo-items/{id}/`
+
+Request body:
+
+```json
+{
+  "combo_id": "combo-id",
+  "menu_item_id": "menu-item-id",
+  "variant_id": "variant-id",
+  "quantity": 1
+}
+```
+
+Response body:
+
+```json
+{
+  "success": true,
+  "message": "Created successfully",
+  "data": {
+    "id": "combo-item-id",
+    "combo_id": "combo-id",
+    "menu_item_id": "menu-item-id",
+    "variant_id": "variant-id",
+    "quantity": 1,
+    "is_swappable": false,
+    "sort_order": 0,
+    "created_at": "2026-10-10T00:00:00Z",
+    "updated_at": "2026-10-10T00:00:00Z"
+  }
+}
+```
+
+### Offers
+
+Endpoint:
+
+`GET /api/offers/`
+
+`POST /api/offers/`
+
+`GET /api/offers/{id}/`
+
+`PUT/PATCH /api/offers/{id}/`
+
+`DELETE /api/offers/{id}/`
+
+Request body:
+
+```json
+{
+  "branch_id": "branch-uuid",
+  "title": "Launch Offer",
+  "code": "LAUNCH10",
+  "discount_type": "percent",
+  "discount_value": "10.00",
+  "applies_to_item_ids": ["menu-item-id"],
+  "applies_to_category_ids": ["category-id"],
+  "start_at": "2026-10-10T00:00:00Z",
+  "end_at": "2026-10-17T23:59:59Z"
+}
+```
+
+Response body:
+
+```json
+{
+  "success": true,
+  "message": "Created successfully",
+  "data": {
+    "id": "offer-id",
+    "branch": {},
+    "title": "Launch Offer",
+    "code": "LAUNCH10",
+    "discount_type": "percent",
+    "discount_value": "10.00",
+    "min_order_amount": "0.00",
+    "max_discount": null,
+    "applies_to_items": [],
+    "applies_to_categories": [],
+    "start_at": "2026-10-10T00:00:00Z",
+    "end_at": "2026-10-17T23:59:59Z",
+    "is_active": true,
+    "created_at": "2026-10-10T00:00:00Z",
+    "updated_at": "2026-10-10T00:00:00Z"
+  }
+}
+```
+
+Validation highlights:
+
+| Rule | Applies to |
+| --- | --- |
+| IDs must belong to the authenticated business admin's branch/business. | All menu writes |
+| `min_select` cannot be greater than `max_select`. | Modifier groups |
+| Combo item menu item must belong to the combo branch. | Combo items |
+| Variant must belong to the selected menu item. | Combo items |
+| Applied offer items/categories must belong to the offer branch. | Offers |
+| Start date cannot be after end date. | Offers and combo meals |
+
 ## Tested Coverage
 
 The API suite in `users_auth/tests.py` covers:
@@ -1101,6 +1625,7 @@ The API suite in `users_auth/tests.py` covers:
 | Subscriptions  | List, retrieve, current, billing history.                                                  |
 | Branches       | List, create, retrieve, business ownership visibility, super admin write denial.           |
 | Tables         | List, create, retrieve, own-branch validation, super admin write denial.                   |
+| Menu Management | Category, item, variant, addon, modifier, combo, offer creation and ownership validation. |
 | Permissions    | Business admin is denied super-admin plan writes; super admin is denied branch/table writes. |
 
 Test command used locally:
@@ -1112,6 +1637,6 @@ $env:DEBUG='True'; ..\venv\Scripts\python.exe manage.py test
 Latest result:
 
 ```text
-Ran 11 tests
+Ran 17 tests
 OK
 ```
