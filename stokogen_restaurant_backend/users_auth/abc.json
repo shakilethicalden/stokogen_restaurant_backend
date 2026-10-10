@@ -1,0 +1,177 @@
+{
+    "message": "Business admin registered successfully.",
+    "user": {
+        "id": "ee743c9d-239d-491c-8489-bf29fd05dce5",
+        "username": "owner@example.com",
+        "email": "owner@example.com",
+        "role": "BUSINESS_ADMIN",
+        "business_id": "b35147c8-22de-41e2-8a90-27b9096f522d",
+        "employee_id": null,
+        "branch_id": null,
+        "employee_role": null
+    },
+    "business": {
+        "id": "b35147c8-22de-41e2-8a90-27b9096f522d",
+        "owner": {
+            "id": "ee743c9d-239d-491c-8489-bf29fd05dce5",
+            "username": "owner@example.com",
+            "email": "owner@example.com",
+            "role": "BUSINESS_ADMIN"
+        },
+        "created_by": null,
+        "name": "Demo Restaurant",
+        "contact_person": "Business Owner",
+        "address": "42 Food Street",
+        "phone_number": "01700000001",
+        "email": "restaurant@example.com",
+        "website": "https://restaurant.example.com",
+        "plan": {
+            "id": "c3422771-424b-4d90-b4a0-1527137942fd",
+            "name": "Starter",
+            "billing_cycle": "monthly",
+            "description": "Basic business plan",
+            "price": "29.99",
+            "plan_order_id": 1,
+            "limits": [
+                {
+                    "id": "cdc5f8cd-6b20-4f16-990a-9b849a8d0f2d",
+                    "plan_name": "Starter",
+                    "code": "branches",
+                    "label": "Branches",
+                    "limit_value": 1,
+                    "is_unlimited": false
+                },
+                {
+                    "id": "89a6714b-0ebc-43a0-96ac-671db13b461f",
+                    "plan_name": "Starter",
+                    "code": "employees",
+                    "label": "Employees",
+                    "limit_value": 5,
+                    "is_unlimited": false
+                },
+                {
+                    "id": "8b348487-ac02-4f93-959e-8de97bba2c7c",
+                    "plan_name": "Starter",
+                    "code": "products",
+                    "label": "Products",
+                    "limit_value": 1000,
+                    "is_unlimited": false
+                }
+            ],
+            "created_at": "2026-10-10T13:21:33.198052Z",
+            "updated_at": "2026-10-10T13:21:33.210057Z"
+        },
+        "subscription": {
+            "id": "aacc4cda-ebc5-4ffb-a6cf-d8f65d20219c",
+            "user": {
+                "id": "ee743c9d-239d-491c-8489-bf29fd05dce5",
+                "username": "owner@example.com",
+                "email": "owner@example.com",
+                "role": "BUSINESS_ADMIN"
+            },
+            "plan": {
+                "id": "c3422771-424b-4d90-b4a0-1527137942fd",
+                "name": "Starter",
+                "billing_cycle": "monthly",
+                "description": "Basic business plan",
+                "price": "29.99",
+                "plan_order_id": 1,
+                "limits": [
+                    {
+                        "id": "cdc5f8cd-6b20-4f16-990a-9b849a8d0f2d",
+                        "plan_name": "Starter",
+                        "code": "branches",
+                        "label": "Branches",
+                        "limit_value": 1,
+                        "is_unlimited": false
+                    },
+                    {
+                        "id": "89a6714b-0ebc-43a0-96ac-671db13b461f",
+                        "plan_name": "Starter",
+                        "code": "employees",
+                        "label": "Employees",
+                        "limit_value": 5,
+                        "is_unlimited": false
+                    },
+                    {
+                        "id": "8b348487-ac02-4f93-959e-8de97bba2c7c",
+                        "plan_name": "Starter",
+                        "code": "products",
+                        "label": "Products",
+                        "limit_value": 1000,
+                        "is_unlimited": false
+                    }
+                ],
+                "created_at": "2026-10-10T13:21:33.198052Z",
+                "updated_at": "2026-10-10T13:21:33.210057Z"
+            },
+            "coupon": null,
+            "original_price": "29.99",
+            "discount_amount": "0.00",
+            "final_price": "29.99",
+            "start_date": "2026-10-10T13:58:19.545514Z",
+            "end_date": "2026-11-09T13:58:19.545184Z",
+            "is_active": true
+        },
+        "joined_date": "2026-10-10T13:58:19.546276Z",
+        "is_active": true,
+        "created_at": "2026-10-10T13:58:19.546303Z",
+        "updated_at": "2026-10-10T13:58:19.546309Z"
+    },
+    "subscription": {
+        "id": "aacc4cda-ebc5-4ffb-a6cf-d8f65d20219c",
+        "user": {
+            "id": "ee743c9d-239d-491c-8489-bf29fd05dce5",
+            "username": "owner@example.com",
+            "email": "owner@example.com",
+            "role": "BUSINESS_ADMIN"
+        },
+        "plan": {
+            "id": "c3422771-424b-4d90-b4a0-1527137942fd",
+            "name": "Starter",
+            "billing_cycle": "monthly",
+            "description": "Basic business plan",
+            "price": "29.99",
+            "plan_order_id": 1,
+            "limits": [
+                {
+                    "id": "cdc5f8cd-6b20-4f16-990a-9b849a8d0f2d",
+                    "plan_name": "Starter",
+                    "code": "branches",
+                    "label": "Branches",
+                    "limit_value": 1,
+                    "is_unlimited": false
+                },
+                {
+                    "id": "89a6714b-0ebc-43a0-96ac-671db13b461f",
+                    "plan_name": "Starter",
+                    "code": "employees",
+                    "label": "Employees",
+                    "limit_value": 5,
+                    "is_unlimited": false
+                },
+                {
+                    "id": "8b348487-ac02-4f93-959e-8de97bba2c7c",
+                    "plan_name": "Starter",
+                    "code": "products",
+                    "label": "Products",
+                    "limit_value": 1000,
+                    "is_unlimited": false
+                }
+            ],
+            "created_at": "2026-10-10T13:21:33.198052Z",
+            "updated_at": "2026-10-10T13:21:33.210057Z"
+        },
+        "coupon": null,
+        "original_price": "29.99",
+        "discount_amount": "0.00",
+        "final_price": "29.99",
+        "start_date": "2026-10-10T13:58:19.545514Z",
+        "end_date": "2026-11-09T13:58:19.545184Z",
+        "is_active": true
+    },
+    "tokens": {
+        "refresh": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0b2tlbl90eXBlIjoicmVmcmVzaCIsImV4cCI6MTc5MjI0NTQ5OSwiaWF0IjoxNzkxNjQwNjk5LCJqdGkiOiIwZDE5NjhiNjJhNDI0OTE5OThjY2RkOWNmY2NkMzE2OCIsInVzZXJfaWQiOiJlZTc0M2M5ZC0yMzlkLTQ5MWMtODQ4OS1iZjI5ZmQwNWRjZTUifQ.sFsoqpa6lMtUtIk3g-dV-w00PJDFFSk3pNSUgSO2hPo",
+        "access": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0b2tlbl90eXBlIjoiYWNjZXNzIiwiZXhwIjoxNzkxNjU1MDk5LCJpYXQiOjE3OTE2NDA2OTksImp0aSI6ImMxZDVmMTQ0M2RjZDRhY2ZhNmIwNGUyYzBiZTM2MzIzIiwidXNlcl9pZCI6ImVlNzQzYzlkLTIzOWQtNDkxYy04NDg5LWJmMjlmZDA1ZGNlNSJ9.JnwgzO3g1uSlWfkEb5cffy6xAnGmdi8s2RUGAZ7j5ic"
+    }
+}

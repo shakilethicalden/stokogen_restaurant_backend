@@ -139,6 +139,7 @@ class BusinessModel(models.Model):
     owner = models.OneToOneField('User', on_delete=models.CASCADE, related_name='business_owner', null=True)
     created_by = models.ForeignKey('User', on_delete=models.SET_NULL, related_name='created_businesses', null=True, blank=True)
     name = models.CharField(max_length=100, unique=True, null=True, blank=False)
+    contact_person = models.CharField(max_length=100, null=True, blank=False)
     address = models.TextField(max_length=200, null=True, blank=False)
     phone_number = models.CharField(max_length=15, unique=True, null=True, blank=False)
     email = models.EmailField(unique=True, null=True, blank=False)

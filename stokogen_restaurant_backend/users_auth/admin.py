@@ -48,6 +48,6 @@ class SubscriptionAdmin(admin.ModelAdmin):
 
 @admin.register(BusinessModel)
 class BusinessAdmin(admin.ModelAdmin):
-    list_display = ("name", "email", "phone_number", "owner", "plan", "is_active")
+    list_display = ("name", "contact_person", "email", "phone_number", "owner", "plan", "is_active")
     list_filter = ("is_active", "plan")
-    search_fields = ("name", "email", "phone_number", "owner__email")
+    search_fields = ("name", "contact_person", "email", "phone_number", "owner__email")

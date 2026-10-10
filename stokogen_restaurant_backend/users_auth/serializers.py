@@ -63,6 +63,12 @@ def get_tokens_for_user(user):
     }
 
 
+def calculate_subscription_end_date(plan):
+    if plan.billing_cycle == PlanModel.BillingCycle.YEARLY:
+        return timezone.now() + timedelta(days=365)
+    return timezone.now() + timedelta(days=30)
+
+
 class SuperAdminRegisterSerializer(serializers.ModelSerializer):
     password = serializers.CharField(write_only=True, min_length=8)
     password_confirm = serializers.CharField(write_only=True, min_length=8)
@@ -71,14 +77,18 @@ class SuperAdminRegisterSerializer(serializers.ModelSerializer):
         model = User
         fields = (
             "id",
-            "username",
             "email",
-            "first_name",
-            "last_name",
             "password",
             "password_confirm",
         )
         read_only_fields = ("id",)
+
+    def validate_email(self, value):
+        if User.objects.filter(email__iexact=value).exists():
+            raise serializers.ValidationError("A user with this email already exists.")
+        if User.objects.filter(username__iexact=value).exists():
+            raise serializers.ValidationError("A user with this email already exists.")
+        return value
 
     def validate(self, attrs):
         if attrs["password"] != attrs["password_confirm"]:
@@ -89,9 +99,118 @@ class SuperAdminRegisterSerializer(serializers.ModelSerializer):
         validated_data.pop("password_confirm")
         password = validated_data.pop("password")
         user = User(**validated_data, role=User.Role.SUPER_ADMIN, is_staff=True, is_superuser=True)
+        user.username = user.email
         user.set_password(password)
         user.save()
         return user
+
+
+class BusinessAdminRegisterSerializer(serializers.Serializer):
+    DEFAULT_PASSWORD = "12345678"
+
+    email = serializers.EmailField()
+    business_name = serializers.CharField(max_length=100)
+    contact_person = serializers.CharField(max_length=100)
+    business_address = serializers.CharField(max_length=200)
+    business_phone_number = serializers.CharField(max_length=15)
+    business_email = serializers.EmailField()
+    business_website = serializers.URLField(required=False, allow_blank=True, allow_null=True)
+    plan_id = serializers.PrimaryKeyRelatedField(
+        queryset=PlanModel.objects.all(),
+        source="plan",
+        required=False,
+        allow_null=True,
+    )
+    coupon_code = serializers.CharField(required=False, allow_blank=True, write_only=True)
+
+    def validate_email(self, value):
+        if User.objects.filter(email__iexact=value).exists():
+            raise serializers.ValidationError("A user with this email already exists.")
+        if User.objects.filter(username__iexact=value).exists():
+            raise serializers.ValidationError("A user with this email already exists.")
+        return value
+
+    def validate_business_name(self, value):
+        if BusinessModel.objects.filter(name__iexact=value).exists():
+            raise serializers.ValidationError("A business with this name already exists.")
+        return value
+
+    def validate_business_email(self, value):
+        if BusinessModel.objects.filter(email__iexact=value).exists():
+            raise serializers.ValidationError("A business with this email already exists.")
+        return value
+
+    def validate_business_phone_number(self, value):
+        if BusinessModel.objects.filter(phone_number=value).exists():
+            raise serializers.ValidationError("A business with this phone number already exists.")
+        return value
+
+    def validate(self, attrs):
+        plan = attrs.get("plan")
+        coupon_code = attrs.get("coupon_code", "").strip().upper()
+        coupon = None
+        if coupon_code:
+            if not plan:
+                raise serializers.ValidationError({"coupon_code": "A plan_id is required when using a coupon."})
+            coupon = CouponModel.objects.filter(code__iexact=coupon_code).prefetch_related("plans").first()
+            if not coupon:
+                raise serializers.ValidationError({"coupon_code": "Coupon not found."})
+            if not coupon.is_available_for_plan(plan):
+                raise serializers.ValidationError({"coupon_code": "Coupon is not available for this plan."})
+        attrs["coupon"] = coupon
+        return attrs
+
+    @transaction.atomic
+    def create(self, validated_data):
+        plan = validated_data.pop("plan", None)
+        coupon = validated_data.pop("coupon", None)
+        validated_data.pop("coupon_code", None)
+
+        business_data = {
+            "name": validated_data.pop("business_name"),
+            "contact_person": validated_data.pop("contact_person"),
+            "address": validated_data.pop("business_address"),
+            "phone_number": validated_data.pop("business_phone_number"),
+            "email": validated_data.pop("business_email"),
+            "website": validated_data.pop("business_website", None) or None,
+        }
+
+        user = User(
+            email=validated_data.pop("email"),
+            role=User.Role.BUSINESS_ADMIN,
+        )
+        user.username = user.email
+        user.set_password(self.DEFAULT_PASSWORD)
+        user.save()
+
+        subscription = None
+        if plan:
+            discount_amount = coupon.calculate_discount(plan.price) if coupon else 0
+            end_date = calculate_subscription_end_date(plan)
+            subscription = SubscriptionModel.objects.create(
+                user=user,
+                plan=plan,
+                coupon=coupon,
+                original_price=plan.price,
+                discount_amount=discount_amount,
+                final_price=plan.price - discount_amount,
+                end_date=end_date,
+            )
+            if coupon:
+                coupon.used_count += 1
+                coupon.save(update_fields=("used_count", "updated_at"))
+
+        business = BusinessModel.objects.create(
+            owner=user,
+            plan=plan,
+            subscription=subscription,
+            **business_data,
+        )
+
+        self.user = user
+        self.business = business
+        self.subscription = subscription
+        return business
 
 
 class LoginSerializer(serializers.Serializer):
@@ -356,6 +475,7 @@ class BusinessSerializer(serializers.ModelSerializer):
             "owner",
             "created_by",
             "name",
+            "contact_person",
             "address",
             "phone_number",
             "email",
@@ -368,6 +488,63 @@ class BusinessSerializer(serializers.ModelSerializer):
             "updated_at",
         )
         read_only_fields = fields
+
+
+class BusinessSubscriptionChangeSerializer(serializers.Serializer):
+    plan_id = serializers.PrimaryKeyRelatedField(queryset=PlanModel.objects.all(), source="plan")
+    coupon_code = serializers.CharField(required=False, allow_blank=True, write_only=True)
+
+    def validate(self, attrs):
+        plan = attrs["plan"]
+        coupon_code = attrs.get("coupon_code", "").strip().upper()
+        coupon = None
+        if coupon_code:
+            coupon = CouponModel.objects.filter(code__iexact=coupon_code).prefetch_related("plans").first()
+            if not coupon:
+                raise serializers.ValidationError({"coupon_code": "Coupon not found."})
+            if not coupon.is_available_for_plan(plan):
+                raise serializers.ValidationError({"coupon_code": "Coupon is not available for this plan."})
+        attrs["coupon"] = coupon
+        return attrs
+
+    @transaction.atomic
+    def save(self, **kwargs):
+        business = self.context["business"]
+        plan = self.validated_data["plan"]
+        coupon = self.validated_data.get("coupon")
+        owner = business.owner
+        if not owner:
+            raise serializers.ValidationError({"business": "Business has no owner."})
+
+        self.previous_subscription = business.subscription
+        active_subscriptions = owner.subscriptions.filter(is_active=True)
+        if self.previous_subscription:
+            active_subscriptions = active_subscriptions.exclude(pk=self.previous_subscription.pk)
+            self.previous_subscription.is_active = False
+            self.previous_subscription.end_date = timezone.now()
+            self.previous_subscription.save(update_fields=("is_active", "end_date"))
+        active_subscriptions.update(is_active=False, end_date=timezone.now())
+
+        discount_amount = coupon.calculate_discount(plan.price) if coupon else 0
+        end_date = calculate_subscription_end_date(plan)
+        self.subscription = SubscriptionModel.objects.create(
+            user=owner,
+            plan=plan,
+            coupon=coupon,
+            original_price=plan.price,
+            discount_amount=discount_amount,
+            final_price=plan.price - discount_amount,
+            end_date=end_date,
+        )
+        if coupon:
+            coupon.used_count += 1
+            coupon.save(update_fields=("used_count", "updated_at"))
+
+        business.plan = plan
+        business.subscription = self.subscription
+        business.save(update_fields=("plan", "subscription", "updated_at"))
+        self.over_limit_usages = []
+        return business
 
 
 class BusinessSubscriptionBillingHistorySerializer(serializers.ModelSerializer):
@@ -392,7 +569,7 @@ class BusinessSubscriptionBillingHistorySerializer(serializers.ModelSerializer):
             return []
         subscriptions = (
             obj.owner.subscriptions.select_related("plan", "coupon", "user")
-            .prefetch_related("plan__limits", "plan__features")
+            .prefetch_related("plan__limits")
             .order_by("-start_date")
         )
         return SubscriptionSerializer(subscriptions, many=True, context=self.context).data

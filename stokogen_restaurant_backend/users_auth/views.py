@@ -30,6 +30,31 @@ class SuperAdminRegisterView(generics.CreateAPIView):
         )
 
 
+class BusinessAdminRegisterView(generics.CreateAPIView):
+    serializer_class = BusinessAdminRegisterSerializer
+    permission_classes = (AllowAny,)
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        business = serializer.save()
+        return Response(
+            {
+                "message": "Business admin registered successfully.",
+                "user": TokenUserSerializer(serializer.user).data,
+                "business": BusinessSerializer(business, context={"request": request}).data,
+                "subscription": SubscriptionSerializer(
+                    serializer.subscription,
+                    context={"request": request},
+                ).data
+                if serializer.subscription
+                else None,
+                "tokens": get_tokens_for_user(serializer.user),
+            },
+            status=status.HTTP_201_CREATED,
+        )
+
+
 class LoginView(generics.GenericAPIView):
     serializer_class = LoginSerializer
     permission_classes = (AllowAny,)
@@ -148,10 +173,10 @@ class BusinessViewSet(BaseReadOnlyViewSet):
 
     def get_queryset(self):
         user = self.request.user
-        queryset = BusinessModel.objects.select_related("owner", "created_by", "plan", "subscription").prefetch_related("plan__limits", "plan__features")
+        queryset = BusinessModel.objects.select_related("owner", "created_by", "plan", "subscription").prefetch_related("plan__limits")
         if user.role == User.Role.SUPER_ADMIN:
             return queryset.order_by("-created_at")
-        return queryset.filter(owner=user)
+        return queryset.filter(owner=user).order_by("-created_at")
 
     @action(detail=True, methods=["post"], url_path="change-subscription")
     def change_subscription(self, request, pk=None):
@@ -190,7 +215,7 @@ class SubscriptionViewSet(BaseReadOnlyViewSet):
 
     def get_queryset(self):
         user = self.request.user
-        queryset = SubscriptionModel.objects.select_related("user", "plan", "coupon").prefetch_related("plan__limits", "plan__features")
+        queryset = SubscriptionModel.objects.select_related("user", "plan", "coupon").prefetch_related("plan__limits")
         if user.role == User.Role.SUPER_ADMIN:
             return queryset.order_by("-start_date")
         return queryset.filter(user=user).order_by("-start_date")
