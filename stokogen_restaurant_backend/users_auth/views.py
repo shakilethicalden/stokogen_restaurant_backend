@@ -24,7 +24,6 @@ class SuperAdminRegisterView(generics.CreateAPIView):
             {
                 "message": "Super admin registered successfully.",
                 "user": TokenUserSerializer(user).data,
-                "tokens": get_tokens_for_user(user),
             },
             status=status.HTTP_201_CREATED,
         )
@@ -43,13 +42,6 @@ class BusinessAdminRegisterView(generics.CreateAPIView):
                 "message": "Business admin registered successfully.",
                 "user": TokenUserSerializer(serializer.user).data,
                 "business": BusinessSerializer(business, context={"request": request}).data,
-                "subscription": SubscriptionSerializer(
-                    serializer.subscription,
-                    context={"request": request},
-                ).data
-                if serializer.subscription
-                else None,
-                "tokens": get_tokens_for_user(serializer.user),
             },
             status=status.HTTP_201_CREATED,
         )

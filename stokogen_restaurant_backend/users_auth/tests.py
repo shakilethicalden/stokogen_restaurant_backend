@@ -77,7 +77,7 @@ class UsersAuthAPITests(APITestCase):
         self.assertEqual(super_register.status_code, status.HTTP_201_CREATED)
         self.assertEqual(super_register.data["user"]["role"], User.Role.SUPER_ADMIN)
         self.assertEqual(super_register.data["user"]["username"], "secondadmin@example.com")
-        self.assertIn("access", super_register.data["tokens"])
+        self.assertNotIn("tokens", super_register.data)
 
         business_register = self.client.post(
             "/api/auth/register/business-admin/",
@@ -99,9 +99,10 @@ class UsersAuthAPITests(APITestCase):
         self.assertEqual(business_register.data["user"]["username"], "newbusinessadmin@example.com")
         self.assertEqual(business_register.data["business"]["name"], "New Restaurant")
         self.assertEqual(business_register.data["business"]["contact_person"], "New Owner")
-        self.assertIsNotNone(business_register.data["subscription"])
-        self.assertIsNotNone(business_register.data["subscription"]["start_date"])
-        self.assertIsNotNone(business_register.data["subscription"]["end_date"])
+        self.assertNotIn("subscription", business_register.data)
+        self.assertNotIn("tokens", business_register.data)
+        self.assertIsNotNone(business_register.data["business"]["subscription"]["start_date"])
+        self.assertIsNotNone(business_register.data["business"]["subscription"]["end_date"])
 
         business_login = self.client.post(
             "/api/auth/login/",

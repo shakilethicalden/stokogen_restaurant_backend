@@ -76,13 +76,11 @@ Success: `201 Created`
     "employee_id": null,
     "branch_id": null,
     "employee_role": null
-  },
-  "tokens": {
-    "refresh": "jwt-refresh-token",
-    "access": "jwt-access-token"
   }
 }
 ```
+
+Registration endpoints do not issue JWT tokens. Use `POST /api/auth/login/` after registration to get access and refresh tokens.
 
 Validation:
 
@@ -112,7 +110,7 @@ Success: `200 OK`
   "message": "Login successful.",
   "user": {
     "id": "uuid",
-    "username": "superadmin",
+    "username": "superadmin@example.com",
     "email": "superadmin@example.com",
     "role": "SUPER_ADMIN",
     "business_id": null,
@@ -563,20 +561,16 @@ Success: `201 Created`
     "phone_number": "01700000001",
     "email": "restaurant@example.com",
     "website": "https://restaurant.example.com",
+    "subscription": {
+      "id": "subscription-uuid",
+      "original_price": "29.99",
+      "discount_amount": "3.00",
+      "final_price": "26.99",
+      "start_date": "2026-10-10T00:00:00Z",
+      "end_date": "2026-11-09T00:00:00Z",
+      "is_active": true
+    },
     "is_active": true
-  },
-  "subscription": {
-    "id": "subscription-uuid",
-    "original_price": "29.99",
-    "discount_amount": "3.00",
-    "final_price": "26.99",
-    "start_date": "2026-10-10T00:00:00Z",
-    "end_date": "2026-11-09T00:00:00Z",
-    "is_active": true
-  },
-  "tokens": {
-    "refresh": "jwt-refresh-token",
-    "access": "jwt-access-token"
   }
 }
 ```
