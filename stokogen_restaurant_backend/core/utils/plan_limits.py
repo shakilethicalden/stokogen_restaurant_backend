@@ -1,6 +1,7 @@
 PLAN_LIMIT_TYPES = (
     ("products", "Products"),
     ("branches", "Branches"),
+    ("tables", "Tables"),
     ("employees", "Employees"),
     ("customers", "Customers"),
     ("suppliers", "Suppliers"),

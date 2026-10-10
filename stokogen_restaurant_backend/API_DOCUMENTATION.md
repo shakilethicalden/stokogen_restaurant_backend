@@ -742,23 +742,350 @@ Success: `200 OK`
 }
 ```
 
-## Permissions Summary
+## Branches
 
-| Endpoint                                                                 | Public | Authenticated                 | Super Admin |
-| ------------------------------------------------------------------------ | ------ | ----------------------------- | ----------- |
-| `POST /api/auth/register/super-admin/`                                 | Yes    | No                            | No          |
-| `POST /api/auth/register/business-admin/`                              | Yes    | No                            | No          |
-| `POST /api/auth/login/`                                                | Yes    | No                            | No          |
-| `POST /api/auth/token/refresh/`                                        | Yes    | No                            | No          |
-| `GET /api/auth/me/`                                                    | No     | Yes                           | No          |
-| `GET /api/plans/`, `GET /api/plans/{id}/`, `GET /api/plans/types/` | No     | Yes                           | No          |
-| Plan writes                                                              | No     | Yes                           | Yes         |
-| Plan limit endpoints                                                     | No     | Yes                           | Yes         |
-| Coupon endpoints                                                         | No     | Yes                           | Yes         |
-| `GET /api/businesses/`, `GET /api/businesses/{id}/`                  | No     | Yes                           | No          |
-| `POST /api/businesses/{id}/change-subscription/`                       | No     | Yes                           | Yes         |
-| Subscription list/detail/current                                         | No     | Yes                           | No          |
-| Billing history                                                          | No     | Super Admin or Business Admin | No          |
+Branch endpoints are available at `/api/branches/`.
+
+Super admins can list and retrieve branches, but cannot create, update, or delete them. Business admins can create, update, and delete branches only for their own business. The `business` is assigned automatically from the authenticated business admin.
+
+Branch object:
+
+```json
+{
+  "id": "branch-uuid",
+  "name": "Main Branch",
+  "business": {},
+  "business_id": "business-uuid",
+  "address": "42 Food Street",
+  "phone_number": "01700000001",
+  "branch_manager": null,
+  "opening_time": "09:00:00",
+  "closing_time": "22:00:00",
+  "vat_tax_percentage": "5.00",
+  "map_url": "https://maps.example.com/main",
+  "status": "active",
+  "created_at": "2026-10-10T00:00:00Z",
+  "updated_at": "2026-10-10T00:00:00Z"
+}
+```
+
+### List Branches
+
+`GET /api/branches/`
+
+```json
+{
+    "success": true,
+    "message": "Data retrieved successfully",
+    "count": 1,
+    "total_pages": 1,
+    "current_page": 1,
+    "next": null,
+    "previous": null,
+    "data": [
+        {
+            "id": "ffbf37c3-f4a4-4d8b-a739-5cd5425c459a",
+            "name": "Main Branch",
+            "business": {
+                "id": "b35147c8-22de-41e2-8a90-27b9096f522d",
+                "user_details": {
+                    "id": "ee743c9d-239d-491c-8489-bf29fd05dce5",
+                    "username": "owner@example.com",
+                    "email": "owner@example.com",
+                    "role": "BUSINESS_ADMIN"
+                },
+                "name": "Demo Restaurant",
+                "contact_person": "Business Owner",
+                "email": "restaurant@example.com",
+                "phone_number": "01700000001",
+                "is_active": true
+            },
+            "business_id": "b35147c8-22de-41e2-8a90-27b9096f522d",
+            "address": "42 Food Street",
+            "phone_number": "01700000001",
+            "branch_manager": null,
+            "opening_time": "09:00:00",
+            "closing_time": "22:00:00",
+            "vat_tax_percentage": "5.00",
+            "map_url": "https://maps.example.com/main",
+            "status": "active",
+            "created_at": "2026-10-10T14:28:25.069332Z",
+            "updated_at": "2026-10-10T14:28:25.069343Z"
+        }
+    ]
+}
+```
+
+### Get Branch
+
+`GET /api/branches/{id}/`
+
+Permission: Authenticated
+
+The same visibility rules from list apply.
+
+### Create Branch
+
+`POST /api/branches/`
+
+Permission: Business Admin only
+
+Creation is blocked when the current business plan has reached its `branches` limit. A `null` limit means unlimited branches.
+
+Request:
+
+```json
+{
+  "name": "Main Branch",
+  "branch_manager":"branch-manager-id",
+  "address": "42 Food Street",
+  "phone_number": "01700000001",
+  "opening_time": "09:00:00",
+  "closing_time": "22:00:00",
+  "vat_tax_percentage": "5.00",
+  "map_url": "https://maps.example.com/main",
+  "status": "active"
+}
+```
+Return Response:
+```json
+{
+    "success": true,
+    "message": "Created successfully",
+    "data": {
+        "id": "33527a13-333d-4ca4-9a05-9907e636c21c",
+        "name": "Main Branch",
+        "business": {
+            "id": "b35147c8-22de-41e2-8a90-27b9096f522d",
+            "user_details": {
+                "id": "ee743c9d-239d-491c-8489-bf29fd05dce5",
+                "username": "owner@example.com",
+                "email": "owner@example.com",
+                "role": "BUSINESS_ADMIN"
+            },
+            "name": "Demo Restaurant",
+            "contact_person": "Business Owner",
+            "email": "restaurant@example.com",
+            "phone_number": "01700000001",
+            "is_active": true
+        },
+        "business_id": "b35147c8-22de-41e2-8a90-27b9096f522d",
+        "address": "42 Food Street",
+        "phone_number": "01700000001",
+        "branch_manager": null,
+        "opening_time": "09:00:00",
+        "closing_time": "22:00:00",
+        "vat_tax_percentage": "5.00",
+        "map_url": "https://maps.example.com/main",
+        "status": "active",
+        "created_at": "2026-10-10T15:15:24.890390Z",
+        "updated_at": "2026-10-10T15:15:24.890404Z"
+    }
+}
+```
+
+Super admin create response: `403 Forbidden`
+
+```json
+{
+  "detail": "Only business admins can create this resource."
+}
+```
+
+### Update Branch
+
+`PUT /api/branches/{id}/`
+
+`PATCH /api/branches/{id}/`
+
+Permission: Business Admin only, for own business branch
+
+### Delete Branch
+
+`DELETE /api/branches/{id}/`
+
+Permission: Business Admin only, for own business branch
+
+## Tables
+
+Table endpoints are available at `/api/tables/`.
+
+Business admins can create, update, and delete tables only for branches in their own business.
+
+### List Tables
+
+`GET /api/tables/`
+Return Response:
+```json
+{
+    "success": true,
+    "message": "Data retrieved successfully",
+    "count": 1,
+    "total_pages": 1,
+    "current_page": 1,
+    "next": null,
+    "previous": null,
+    "data": [
+        {
+            "id": "ca34d33e-4d33-4a40-b141-c402ae940428",
+            "branch": {
+                "id": "33527a13-333d-4ca4-9a05-9907e636c21c",
+                "name": "Main Branch",
+                "business": {
+                    "id": "b35147c8-22de-41e2-8a90-27b9096f522d",
+                    "user_details": {
+                        "id": "ee743c9d-239d-491c-8489-bf29fd05dce5",
+                        "username": "owner@example.com",
+                        "email": "owner@example.com",
+                        "role": "BUSINESS_ADMIN"
+                    },
+                    "name": "Demo Restaurant",
+                    "contact_person": "Business Owner",
+                    "email": "restaurant@example.com",
+                    "phone_number": "01700000001",
+                    "is_active": true
+                },
+                "business_id": "b35147c8-22de-41e2-8a90-27b9096f522d",
+                "address": "42 Food Street",
+                "phone_number": "01700000001",
+                "branch_manager": null,
+                "opening_time": "09:00:00",
+                "closing_time": "22:00:00",
+                "vat_tax_percentage": "5.00",
+                "map_url": "https://maps.example.com/main",
+                "status": "active",
+                "created_at": "2026-10-10T15:15:24.890390Z",
+                "updated_at": "2026-10-10T15:15:24.890404Z"
+            },
+            "business_id": "b35147c8-22de-41e2-8a90-27b9096f522d",
+            "table_number": "T1",
+            "capacity": 4,
+            "status": "AVAILABLE",
+            "table_location": "VIP",
+            "created_at": "2026-10-10T15:18:57.794571Z",
+            "updated_at": "2026-10-10T15:18:57.794591Z"
+        }
+    ]
+}
+```
+
+Behavior:
+
+| User role | Result |
+| --- | --- |
+| Super Admin | All tables, newest first. |
+| Business Admin | Only tables in the authenticated user's business. |
+
+Query parameters:
+
+| Name | Notes |
+| --- | --- |
+| `branch_id` | Optional branch UUID filter. |
+| `search` | Searches table number, branch name, and business name. |
+| `ordering` | One of `table_number`, `capacity`, `status`, `created_at`, `updated_at`; prefix with `-` for descending. |
+| `page`, `page_size` | Pagination. |
+
+### Get Table
+
+`GET /api/tables/{id}/`
+
+Permission: Authenticated
+
+The same visibility rules from list apply.
+
+### Create Table
+
+`POST /api/tables/`
+
+Permission: Business Admin only
+
+Creation is blocked when the current business plan has reached its `tables` limit. A `null` limit means unlimited tables.
+
+Request:
+
+```json
+{
+  "branch_id": "branch-uuid",
+  "table_number": "T1",
+  "capacity": 4,
+  "status": "AVAILABLE",
+  "table_location": "VIP"
+}
+```
+Return Response:
+```json
+{
+    "success": true,
+    "message": "Created successfully",
+    "data": {
+        "id": "ca34d33e-4d33-4a40-b141-c402ae940428",
+        "branch": {
+            "id": "33527a13-333d-4ca4-9a05-9907e636c21c",
+            "name": "Main Branch",
+            "business": {
+                "id": "b35147c8-22de-41e2-8a90-27b9096f522d",
+                "user_details": {
+                    "id": "ee743c9d-239d-491c-8489-bf29fd05dce5",
+                    "username": "owner@example.com",
+                    "email": "owner@example.com",
+                    "role": "BUSINESS_ADMIN"
+                },
+                "name": "Demo Restaurant",
+                "contact_person": "Business Owner",
+                "email": "restaurant@example.com",
+                "phone_number": "01700000001",
+                "is_active": true
+            },
+            "business_id": "b35147c8-22de-41e2-8a90-27b9096f522d",
+            "address": "42 Food Street",
+            "phone_number": "01700000001",
+            "branch_manager": null,
+            "opening_time": "09:00:00",
+            "closing_time": "22:00:00",
+            "vat_tax_percentage": "5.00",
+            "map_url": "https://maps.example.com/main",
+            "status": "active",
+            "created_at": "2026-10-10T15:15:24.890390Z",
+            "updated_at": "2026-10-10T15:15:24.890404Z"
+        },
+        "business_id": "b35147c8-22de-41e2-8a90-27b9096f522d",
+        "table_number": "T1",
+        "capacity": 4,
+        "status": "AVAILABLE",
+        "table_location": "VIP",
+        "created_at": "2026-10-10T15:18:57.794571Z",
+        "updated_at": "2026-10-10T15:18:57.794591Z"
+    }
+}
+```
+
+Notes:
+
+| Field | Required | Notes |
+| `status` | No | `AVAILABLE`, `OCCUPIED`, or `RESERVED`; defaults to `AVAILABLE`. |
+| `table_location` | No | `Indoor`, `outdoor`, or `VIP`; defaults to `Indoor`. |
+
+Super admin create response: `403 Forbidden`
+
+```json
+{
+  "detail": "Only business admins can create this resource."
+}
+```
+
+### Update Table
+
+`PUT /api/tables/{id}/`
+
+`PATCH /api/tables/{id}/`
+
+Permission: Business Admin only, for own business branch
+
+### Delete Table
+
+`DELETE /api/tables/{id}/`
+
+Permission: Business Admin only, for own business branch
 
 ## Tested Coverage
 
@@ -772,7 +1099,9 @@ The API suite in `users_auth/tests.py` covers:
 | Coupons        | List, create, retrieve, update, validate, delete.                                          |
 | Businesses     | List, retrieve, change subscription.                                                       |
 | Subscriptions  | List, retrieve, current, billing history.                                                  |
-| Permissions    | Business admin is denied super-admin plan writes.                                          |
+| Branches       | List, create, retrieve, business ownership visibility, super admin write denial.           |
+| Tables         | List, create, retrieve, own-branch validation, super admin write denial.                   |
+| Permissions    | Business admin is denied super-admin plan writes; super admin is denied branch/table writes. |
 
 Test command used locally:
 
@@ -783,6 +1112,6 @@ $env:DEBUG='True'; ..\venv\Scripts\python.exe manage.py test
 Latest result:
 
 ```text
-Ran 7 tests in 10.753s
+Ran 11 tests
 OK
 ```

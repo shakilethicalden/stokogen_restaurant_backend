@@ -488,6 +488,21 @@ class BusinessSerializer(serializers.ModelSerializer):
             "updated_at",
         )
         read_only_fields = fields
+        
+class BusinessLiteSerializer(serializers.ModelSerializer):
+    user_details = UserSerializer(source="owner", read_only=True)
+    class Meta:
+        model = BusinessModel
+        fields = (
+            "id",
+            "user_details",
+            "name",
+            "contact_person",
+            "email",
+            "phone_number",
+            "is_active",
+        )
+        read_only_fields = fields
 
 
 class BusinessSubscriptionChangeSerializer(serializers.Serializer):
