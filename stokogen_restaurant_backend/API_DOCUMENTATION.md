@@ -1226,29 +1226,70 @@ Response body:
 
 ```json
 {
-  "success": true,
-  "message": "Created successfully",
-  "data": {
-    "id": "menu-item-id",
-    "category": {},
-    "name": "Margherita",
-    "slug": "margherita",
-    "description": "Classic pizza",
-    "image": null,
-    "preparation_time": 15,
-    "sku": "PIZ-MAR",
-    "sort_order": 1,
-    "is_available": true,
-    "is_active": true,
-    "is_featured": false,
-    "available_from": null,
-    "available_to": null,
-    "variants": [],
-    "addons": [],
-    "modifier_groups": [],
-    "created_at": "2026-10-10T00:00:00Z",
-    "updated_at": "2026-10-10T00:00:00Z"
-  }
+    "success": true,
+    "message": "Created successfully",
+    "data": {
+        "id": "cb4d7aaa-5db7-457e-8d56-d09d0becfdec",
+        "category": {
+            "id": "31e7462a-2176-4fb9-8229-c49cdc70e908",
+            "branch": {
+                "id": "33527a13-333d-4ca4-9a05-9907e636c21c",
+                "name": "Main Branch",
+                "business": {
+                    "id": "b35147c8-22de-41e2-8a90-27b9096f522d",
+                    "user_details": {
+                        "id": "ee743c9d-239d-491c-8489-bf29fd05dce5",
+                        "username": "owner@example.com",
+                        "email": "owner@example.com",
+                        "role": "BUSINESS_ADMIN"
+                    },
+                    "name": "Demo Restaurant",
+                    "contact_person": "Business Owner",
+                    "email": "restaurant@example.com",
+                    "phone_number": "01700000001",
+                    "is_active": true
+                },
+                "business_id": "b35147c8-22de-41e2-8a90-27b9096f522d",
+                "address": "42 Food Street",
+                "phone_number": "01700000001",
+                "branch_manager": null,
+                "opening_time": "09:00:00",
+                "closing_time": "22:00:00",
+                "vat_tax_percentage": "5.00",
+                "map_url": "https://maps.example.com/main",
+                "status": "active",
+                "created_at": "2026-10-10T15:15:24.890390Z",
+                "updated_at": "2026-10-10T15:15:24.890404Z"
+            },
+            "name": "Pizza",
+            "slug": "pizza",
+            "image": null,
+            "description": "Pizza items",
+            "sort_order": 1,
+            "is_active": true,
+            "available_from": "09:00:00",
+            "available_to": "23:00:00",
+            "created_at": "2026-10-10T17:36:34.388647Z",
+            "updated_at": "2026-10-10T17:36:34.388668Z"
+        },
+        "name": "Margherita",
+        "slug": "margherita",
+        "description": "Classic pizza",
+        "image": null,
+        "preparation_time": 15,
+        "sku": "PIZ-MAR",
+        "sort_order": 1,
+        "is_available": true,
+        "is_active": true,
+        "is_featured": false,
+        "available_from": null,
+        "available_to": null,
+        "variants": [],
+        "addons": [],
+        "modifier_groups": [],
+        "created_at": "2026-10-10T17:43:15.338884Z",
+        "updated_at": "2026-10-10T17:43:15.338912Z"
+    }
 }
 ```
 
@@ -1287,21 +1328,21 @@ Response body:
 
 ```json
 {
-  "success": true,
-  "message": "Created successfully",
-  "data": {
-    "id": "variant-id",
-    "name": "Regular",
-    "sku": "PIZ-MAR-REG",
-    "base_price": "12.00",
-    "discount_price": "10.00",
-    "final_price": "10.00",
-    "is_available": true,
-    "is_default": true,
-    "sort_order": 1,
-    "created_at": "2026-10-10T00:00:00Z",
-    "updated_at": "2026-10-10T00:00:00Z"
-  }
+    "success": true,
+    "message": "Created successfully",
+    "data": {
+        "id": "3b156319-2ae2-46d3-951e-f1bb9f3f960b",
+        "name": "Regular",
+        "sku": "PIZ-MAR-REG",
+        "base_price": "12.00",
+        "discount_price": "10.00",
+        "final_price": "10.00",
+        "is_available": true,
+        "is_default": true,
+        "sort_order": 1,
+        "created_at": "2026-10-10T17:44:18.709409Z",
+        "updated_at": "2026-10-10T17:44:18.709432Z"
+    }
 }
 ```
 
@@ -1336,18 +1377,18 @@ Response body:
 
 ```json
 {
-  "success": true,
-  "message": "Created successfully",
-  "data": {
-    "id": "addon-id",
-    "name": "Extra Cheese",
-    "price": "2.00",
-    "max_quantity": 3,
-    "is_available": true,
-    "sort_order": 0,
-    "created_at": "2026-10-10T00:00:00Z",
-    "updated_at": "2026-10-10T00:00:00Z"
-  }
+    "success": true,
+    "message": "Created successfully",
+    "data": {
+        "id": "48807bf1-d898-4500-84a9-dca51bf088d8",
+        "name": "Extra Cheese",
+        "price": "2.00",
+        "max_quantity": 3,
+        "is_available": true,
+        "sort_order": 0,
+        "created_at": "2026-10-10T17:47:23.053026Z",
+        "updated_at": "2026-10-10T17:47:23.053051Z"
+    }
 }
 ```
 
@@ -1384,15 +1425,26 @@ Response body:
   "success": true,
   "message": "Created successfully",
   "data": {
-    "id": "modifier-group-id",
+    "id": "58bf2d8d-a227-4a96-9c37-9055aff7a87b",
     "name": "Crust",
     "is_required": true,
     "min_select": 1,
     "max_select": 1,
     "sort_order": 0,
-    "options": [],
-    "created_at": "2026-10-10T00:00:00Z",
-    "updated_at": "2026-10-10T00:00:00Z"
+    "options": [
+        {
+            "id": "beee8491-5375-41ee-b653-ae258890430e",
+            "name": "Thin",
+            "extra_price": "0.00",
+            "is_default": true,
+            "is_available": true,
+            "sort_order": 0,
+            "created_at": "2026-10-10T18:10:37.195074Z",
+            "updated_at": "2026-10-10T18:10:37.195089Z"
+        }
+    ],
+    "created_at": "2026-10-10T18:09:56.647403Z",
+    "updated_at": "2026-10-10T18:09:56.647419Z"
   }
 }
 ```
@@ -1429,14 +1481,14 @@ Response body:
   "success": true,
   "message": "Created successfully",
   "data": {
-    "id": "modifier-option-id",
+    "id": "beee8491-5375-41ee-b653-ae258890430e",
     "name": "Thin",
     "extra_price": "0.00",
     "is_default": true,
     "is_available": true,
     "sort_order": 0,
-    "created_at": "2026-10-10T00:00:00Z",
-    "updated_at": "2026-10-10T00:00:00Z"
+    "created_at": "2026-10-10T18:10:37.195074Z",
+    "updated_at": "2026-10-10T18:10:37.195089Z"
   }
 }
 ```
