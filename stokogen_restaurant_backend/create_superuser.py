@@ -3,7 +3,7 @@ import django
 from django.contrib.auth import get_user_model
 
 # Set up Django settings
-os.environ.setdefault("DJANGO_SETTINGS_MODULE", "stokogen_backend.settings")
+os.environ.setdefault("DJANGO_SETTINGS_MODULE", "stokogen_restaurant_backend.settings")
 django.setup()
 User = get_user_model()
 
