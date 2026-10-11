@@ -12,7 +12,11 @@ class StaffAPITests(APITestCase):
         cls.manager = User.objects.create_user(username="manager", email="manager@example.com", role=User.Role.MANAGER)
         cls.business = BusinessModel.objects.create(owner=cls.owner, name="Restaurant")
         cls.other_business = BusinessModel.objects.create(name="Other restaurant")
-        cls.branch = BranchModel.objects.create(name="Main", business=cls.business, branch_manager=cls.manager)
+        cls.manager_staff = StaffModel.objects.create(
+            user=cls.manager, business=cls.business, full_name="Manager", email=cls.manager.email,
+            role="MANAGER", join_date="2026-10-11",
+        )
+        cls.branch = BranchModel.objects.create(name="Main", business=cls.business, branch_manager=cls.manager_staff)
         cls.other_branch = BranchModel.objects.create(name="Other", business=cls.other_business)
         cls.unmanaged_branch = BranchModel.objects.create(name="Second", business=cls.business)
 
@@ -69,7 +73,7 @@ class StaffAPITests(APITestCase):
         foreign = self.create_staff(business=self.other_business, branch=self.other_branch, email="foreign@example.com")
         for user in (self.owner, self.manager):
             self.client.force_authenticate(user)
-            self.assertEqual(self.client.get("/api/staff/").data["count"], 1)
+            self.assertEqual(self.client.get("/api/staff/").data["count"], 2 if user == self.owner else 1)
             self.assertEqual(self.client.get(f"/api/staff/{foreign.pk}/").status_code, 404)
             self.assertEqual(self.client.patch(f"/api/staff/{foreign.pk}/", {"full_name": "Stolen"}).status_code, 404)
             self.assertEqual(self.client.delete(f"/api/staff/{foreign.pk}/").status_code, 404)
@@ -86,6 +90,13 @@ class StaffAPITests(APITestCase):
         self.client.force_authenticate(self.manager)
         self.assertEqual(self.client.get("/api/staff/").data["count"], 0)
         self.assertEqual(self.client.get(f"/api/staff/{staff.pk}/").status_code, 404)
+
+    def test_inactive_manager_staff_cannot_manage_staff(self):
+        self.manager_staff.status = "inactive"
+        self.manager_staff.save()
+        self.client.force_authenticate(self.manager)
+        self.assertEqual(self.client.get("/api/staff/").status_code, 403)
+        self.assertEqual(self.client.post("/api/staff/", self.payload()).status_code, 403)
 
     def test_validation_and_duplicate_email(self):
         staff = self.create_staff()
@@ -106,4 +117,4 @@ class StaffAPITests(APITestCase):
         for user in (self.owner, self.manager):
             self.client.force_authenticate(user)
             self.assertEqual(self.client.post("/api/staff/", self.payload()).status_code, 400)
-        self.assertEqual(StaffModel.objects.count(), 0)
+        self.assertEqual(StaffModel.objects.count(), 1)

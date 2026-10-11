@@ -1,23 +1,19 @@
 from rest_framework import serializers
 
-from branches.models import BranchModel, TableModel
+from branches.models import BranchModel, TableModel, WarehouseModel
+from employee_management.models import StaffModel
+from employee_management.serializers import StaffSerializer
 from users_auth.models import BusinessModel, User
-from users_auth.serializers import BusinessLiteSerializer, UserSerializer
+from users_auth.serializers import BusinessLiteSerializer
 
-
-def get_user_owned_business(user):
-    try:
-        return user.business_owner
-    except BusinessModel.DoesNotExist:
-        return None
 
 
 class BranchSerializer(serializers.ModelSerializer):
     business = BusinessLiteSerializer(read_only=True)
     business_id = serializers.UUIDField(source="business.id", read_only=True)
-    branch_manager = UserSerializer(read_only=True)
+    branch_manager = StaffSerializer(read_only=True)
     branch_manager_id = serializers.PrimaryKeyRelatedField(
-        queryset=User.objects.all(),
+        queryset=StaffModel.objects.all(),
         source="branch_manager",
         write_only=True,
         required=False,
@@ -46,29 +42,13 @@ class BranchSerializer(serializers.ModelSerializer):
         read_only_fields = ("id", "business", "business_id", "branch_manager", "created_at", "updated_at")
 
     def validate_branch_manager_id(self, value):
-        if value and value.role == User.Role.SUPER_ADMIN:
-            raise serializers.ValidationError("Super admin cannot be assigned as branch manager.")
+        if value:
+            business = self.context["request"].user.business_owner
+            if value.business_id != business.pk:
+                raise serializers.ValidationError("Branch manager must belong to your business.")
+            if value.role != StaffModel.Role.MANAGER or value.status != "active":
+                raise serializers.ValidationError("Select an active staff member with the MANAGER role.")
         return value
-
-    def validate(self, attrs):
-        request = self.context.get("request")
-        if request and request.user.role == User.Role.BUSINESS_ADMIN:
-            try:
-                business = request.user.business_owner
-            except BusinessModel.DoesNotExist:
-                raise serializers.ValidationError({"business": "Business admin has no business."})
-
-            branch_manager = attrs.get("branch_manager")
-            if branch_manager:
-                manager_business = get_user_owned_business(branch_manager)
-                employee_profile = getattr(branch_manager, "staff_profile", None)
-                same_owner = manager_business and manager_business.id == business.id
-                same_employee_business = employee_profile and employee_profile.business_id == business.id
-                if not same_owner and not same_employee_business:
-                    raise serializers.ValidationError(
-                        {"branch_manager_id": "Branch manager must belong to your business."}
-                    )
-        return attrs
 
 
 class TableSerializer(serializers.ModelSerializer):
@@ -118,4 +98,49 @@ class TableSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError(
                     {"table_number": "This table number already exists in this branch."}
                 )
+        return attrs
+
+
+class WarehouseSerializer(serializers.ModelSerializer):
+    name = serializers.CharField(max_length=255)
+    branch = BranchSerializer(read_only=True)
+    branch_id = serializers.PrimaryKeyRelatedField(source="branch", queryset=BranchModel.objects.all(), write_only=True)
+    business_id = serializers.UUIDField(source="branch.business_id", read_only=True)
+    warehouse_incharge = StaffSerializer(read_only=True)
+    warehouse_incharge_id = serializers.PrimaryKeyRelatedField(
+        source="warehouse_incharge", queryset=StaffModel.objects.all(),
+        write_only=True, required=False, allow_null=True,
+    )
+
+    class Meta:
+        model = WarehouseModel
+        fields = (
+            "id", "name", "branch", "branch_id", "business_id", "address", "phone_number",
+            "warehouse_incharge", "warehouse_incharge_id", "map_url", "is_default_sale_warehouse",
+            "status", "created_at", "updated_at",
+        )
+        read_only_fields = ("id", "created_at", "updated_at")
+        # Validate the conditional default constraint using the effective branch on PATCH too.
+        validators = []
+
+    def validate(self, attrs):
+        branch = attrs.get("branch", getattr(self.instance, "branch", None))
+        business = self.context["request"].user.business_owner
+        if not branch or branch.business_id != business.pk:
+            raise serializers.ValidationError({"branch_id": "Select a branch in your business."})
+        incharge = attrs.get("warehouse_incharge", getattr(self.instance, "warehouse_incharge", None))
+        if incharge and (
+            incharge.business_id != business.pk or incharge.branch_id != branch.pk
+            or incharge.role != StaffModel.Role.WAREHOUSE_INCHARGE or incharge.status != "active"
+        ):
+            raise serializers.ValidationError({
+                "warehouse_incharge_id": "Select an active WAREHOUSE_INCHARGE staff member in this branch."
+            })
+        is_default = attrs.get("is_default_sale_warehouse", getattr(self.instance, "is_default_sale_warehouse", False))
+        if is_default:
+            defaults = WarehouseModel.objects.filter(branch=branch, is_default_sale_warehouse=True)
+            if self.instance:
+                defaults = defaults.exclude(pk=self.instance.pk)
+            if defaults.exists():
+                raise serializers.ValidationError({"is_default_sale_warehouse": "This branch already has a default sale warehouse."})
         return attrs

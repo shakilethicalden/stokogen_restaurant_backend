@@ -1,6 +1,5 @@
 import uuid
 
-from django.conf import settings
 from django.db import models
 
 class BranchModel(models.Model):
@@ -11,7 +10,7 @@ class BranchModel(models.Model):
     address = models.TextField(null=True, blank=True)
     phone_number = models.CharField(max_length=20, null=True, blank=True)
     branch_manager = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
+        "employee_management.StaffModel",
         on_delete=models.SET_NULL,
         related_name="managed_branches",
         null=True,
@@ -85,4 +84,4 @@ class WarehouseModel(models.Model):
         ]
 
     def __str__(self):
-        return f'{self.name} - {self.branch.name}'
+        return f'{self.name} - {self.branch.name if self.branch else "No Branch"}'

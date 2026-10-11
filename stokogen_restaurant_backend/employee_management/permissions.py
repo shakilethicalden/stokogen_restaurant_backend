@@ -1,5 +1,6 @@
 from rest_framework.permissions import BasePermission, SAFE_METHODS
 
+from branches.models import BranchModel
 from users_auth.models import User
 
 
@@ -14,6 +15,7 @@ class StaffPermission(BasePermission):
             return True
         if user.role == User.Role.BUSINESS_ADMIN:
             return hasattr(user, "business_owner")
-        return user.role == User.Role.MANAGER and user.managed_branches.filter(
-            business__isnull=False
+        return user.role == User.Role.MANAGER and BranchModel.objects.filter(
+            business__isnull=False, branch_manager__user=user,
+            branch_manager__role="MANAGER", branch_manager__status="active"
         ).exists()

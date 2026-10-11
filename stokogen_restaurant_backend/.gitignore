@@ -33,6 +33,14 @@ migrations/
 **/migrations/*.pyc
 **/migrations/*.py
 
+# Keep the migration history required by the staff-based branch manager relation.
+!branches/migrations/
+!branches/migrations/*.py
+!employee_management/migrations/
+!employee_management/migrations/*.py
+!users_auth/migrations/
+!users_auth/migrations/*.py
+
 # Ignore compiled files
 *.egg-info/
 *.manifest

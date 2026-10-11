@@ -26,7 +26,10 @@ class StaffViewSet(BaseModelViewSet):
         if user.role == User.Role.BUSINESS_ADMIN:
             queryset = queryset.filter(business__owner=user)
         elif user.role == User.Role.MANAGER:
-            queryset = queryset.filter(branch__branch_manager=user)
+            queryset = queryset.filter(
+                branch__branch_manager__user=user, branch__branch_manager__role="MANAGER",
+                branch__branch_manager__status="active",
+            )
         elif user.role != User.Role.SUPER_ADMIN:
             return queryset.none()
         for field in ("branch_id", "business_id"):

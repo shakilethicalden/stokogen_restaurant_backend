@@ -28,7 +28,10 @@ class StaffSerializer(serializers.ModelSerializer):
             if branch and branch.business_id != business.pk:
                 raise serializers.ValidationError({"branch_id": "Branch must belong to your business."})
         else:
-            if not branch or branch.branch_manager_id != user.pk or not branch.business_id:
+            if not branch or not BranchModel.objects.filter(
+                pk=branch.pk, branch_manager__user=user, branch_manager__role="MANAGER",
+                branch_manager__status="active", business__isnull=False,
+            ).exists():
                 raise serializers.ValidationError({"branch_id": "Select a branch that you manage."})
             business = branch.business
 
