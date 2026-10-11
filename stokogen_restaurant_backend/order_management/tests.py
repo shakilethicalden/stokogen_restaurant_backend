@@ -31,10 +31,6 @@ class CustomerAndReservationAPITests(APITestCase):
             business=cls.business, branch=cls.branch, full_name="Order Waiter",
             email="order-waiter@example.com", join_date="2026-10-11", role=StaffModel.Role.WAITER,
         )
-        cls.cashier = StaffModel.objects.create(
-            business=cls.business, branch=cls.branch, full_name="Order Cashier",
-            email="order-cashier@example.com", join_date="2026-10-11", role=StaffModel.Role.CASHIER,
-        )
         cls.category = MenuCategory.objects.create(branch=cls.branch, name="Main")
         cls.menu_item = MenuItem.objects.create(
             category=cls.category, name="Burger", sku="BURGER-1", preparation_time=15,
@@ -211,7 +207,6 @@ class CustomerAndReservationAPITests(APITestCase):
             "customer_id": str(customer.pk) if customer else None,
             "table_id": str(self.table_one.pk),
             "waiter_id": str(self.waiter.pk),
-            "cashier_id": str(self.cashier.pk),
             "guest_count": 2,
             "order_type": OrderModel.OrderType.DINE_IN,
             "discount_amount": "5.00",
@@ -243,6 +238,7 @@ class CustomerAndReservationAPITests(APITestCase):
         self.assertEqual(data["subtotal"], "220.00")
         self.assertEqual(data["payable_amount"], "220.00")
         self.assertEqual(data["payment_status"], OrderModel.PaymentStatus.PARTIAL)
+        self.assertEqual(data["order_by"]["id"], str(self.owner.pk))
         self.assertEqual(data["items"][0]["item_name"], "Burger - Regular")
         self.assertEqual(data["items"][0]["unit_price"], "100.00")
         self.assertEqual(data["items"][0]["total_price"], "220.00")
@@ -268,10 +264,6 @@ class CustomerAndReservationAPITests(APITestCase):
         self.client.force_authenticate(self.owner)
         self.assertEqual(
             self.client.post("/api/orders/", self.order_payload(customer, table_id=str(self.other_table.pk)), format="json").status_code,
-            400,
-        )
-        self.assertEqual(
-            self.client.post("/api/orders/", self.order_payload(customer, waiter_id=str(self.cashier.pk)), format="json").status_code,
             400,
         )
         self.assertEqual(

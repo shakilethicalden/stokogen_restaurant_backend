@@ -170,7 +170,8 @@ class OrderViewSet(OrderManagementAccessMixin, BaseModelViewSet):
         "customer__phone",
         "table__table_number",
         "waiter__full_name",
-        "cashier__full_name",
+        "order_by__email",
+        "order_by__username",
         "notes",
         "items__item_name",
     )
@@ -187,12 +188,12 @@ class OrderViewSet(OrderManagementAccessMixin, BaseModelViewSet):
                 "table",
                 "table__branch",
                 "waiter",
-                "cashier",
+                "order_by",
             )
             .prefetch_related("items", "items__addons")
             .distinct()
         )
-        for param in ("branch_id", "customer_id", "table_id", "waiter_id", "cashier_id"):
+        for param in ("branch_id", "customer_id", "table_id", "waiter_id", "order_by_id"):
             value = self.request.query_params.get(param)
             if value:
                 queryset = queryset.filter(**{param: serializers.UUIDField().run_validation(value)})

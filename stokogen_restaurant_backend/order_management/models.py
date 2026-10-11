@@ -99,8 +99,8 @@ class OrderModel(models.Model):
     waiter = models.ForeignKey(
         "staff_management.StaffModel", on_delete=models.SET_NULL, related_name="waiter_orders", null=True, blank=True
     )
-    cashier = models.ForeignKey(
-        "staff_management.StaffModel", on_delete=models.SET_NULL, related_name="cashier_orders", null=True, blank=True
+    order_by = models.ForeignKey(
+        "users_auth.User", on_delete=models.SET_NULL, related_name="orders_created", null=True, blank=True
     )
     guest_count = models.PositiveIntegerField(null=True, blank=True)
     order_type = models.CharField(max_length=20, choices=OrderType.choices, default=OrderType.DINE_IN)

@@ -2710,7 +2710,7 @@ Typical order flow:
 4. Addons are submitted under each item. The API snapshots addon name and price.
 5. The API generates `order_number`, calculates `subtotal`, item totals, `payable_amount`, and `payment_status`.
 6. Kitchen tracks each order item using `kitchen_status`.
-7. Cashier updates `paid_amount`; when the order is fully paid, the table is released back to `AVAILABLE`.
+7. The logged-in user is stored automatically as `order_by`; when `paid_amount` covers the payable amount, the table is released back to `AVAILABLE`.
 
 ### List Orders
 
@@ -2726,10 +2726,10 @@ Query parameters:
 | `customer_id` | Optional customer UUID filter. |
 | `table_id` | Optional table UUID filter. |
 | `waiter_id` | Optional waiter staff UUID filter. |
-| `cashier_id` | Optional cashier staff UUID filter. |
+| `order_by_id` | Optional logged-in user UUID filter. |
 | `order_type` | Optional `DINE_IN`, `TAKEAWAY`, `DELIVERY`, or `ONLINE`. |
 | `payment_status` | Optional `UNPAID`, `PARTIAL`, `PAID`, or `REFUNDED`. |
-| `search` | Searches order number, customer name/phone, table number, waiter, cashier, notes, and item name. |
+| `search` | Searches order number, customer name/phone, table number, waiter, order_by email/username, notes, and item name. |
 | `ordering` | One of `order_number`, `created_at`, `updated_at`, `subtotal`, `paid_amount`, `payment_status`, `order_type`; prefix with `-` for descending. |
 | `page`, `page_size` | Pagination. |
 
@@ -2747,7 +2747,6 @@ Request body:
   "customer_id": "customer-uuid",
   "table_id": "table-uuid",
   "waiter_id": "waiter-staff-uuid",
-  "cashier_id": "cashier-staff-uuid",
   "guest_count": 2,
   "order_type": "DINE_IN",
   "discount_amount": "5.00",
@@ -2785,7 +2784,12 @@ Response body:
     "customer": {},
     "table": {},
     "waiter": {},
-    "cashier": {},
+    "order_by": {
+      "id": "user-uuid",
+      "username": "owner@example.com",
+      "email": "owner@example.com",
+      "role": "BUSINESS_ADMIN"
+    },
     "guest_count": 2,
     "order_type": "DINE_IN",
     "subtotal": "220.00",
@@ -2837,7 +2841,7 @@ Notes:
 | `customer_id` | No | Customer must belong to the selected branch when provided. |
 | `table_id` | Required for dine-in | Table must belong to the selected branch. |
 | `waiter_id` | No | Must be an active `WAITER` staff member in the selected branch. |
-| `cashier_id` | No | Must be an active `CASHIER` staff member in the selected branch. |
+| `order_by` | Read-only | Automatically set to the logged-in user who creates the order. |
 | `order_type` | No | `DINE_IN`, `TAKEAWAY`, `DELIVERY`, or `ONLINE`. Defaults to `DINE_IN`. |
 | `subtotal` | Read-only | Sum of all item totals. |
 | `payment_status` | Read-only | Automatically becomes `UNPAID`, `PARTIAL`, or `PAID` based on `paid_amount` and payable amount. |

@@ -15,6 +15,7 @@ from order_management.models import (
 from staff_management.models import StaffModel
 from staff_management.serializers import StaffSerializer
 from users_auth.models import BusinessModel, User
+from users_auth.serializers import UserSerializer
 
 
 def get_user_business(user):
@@ -313,14 +314,7 @@ class OrderSerializer(BranchOwnedValidationMixin, serializers.ModelSerializer):
         required=False,
         allow_null=True,
     )
-    cashier = StaffSerializer(read_only=True)
-    cashier_id = serializers.PrimaryKeyRelatedField(
-        queryset=StaffModel.objects.select_related("business", "branch"),
-        source="cashier",
-        write_only=True,
-        required=False,
-        allow_null=True,
-    )
+    order_by = UserSerializer(read_only=True)
     items = OrderItemSerializer(many=True)
     payable_amount = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
 
@@ -337,8 +331,7 @@ class OrderSerializer(BranchOwnedValidationMixin, serializers.ModelSerializer):
             "table_id",
             "waiter",
             "waiter_id",
-            "cashier",
-            "cashier_id",
+            "order_by",
             "guest_count",
             "order_type",
             "subtotal",
@@ -354,7 +347,19 @@ class OrderSerializer(BranchOwnedValidationMixin, serializers.ModelSerializer):
             "created_at",
             "updated_at",
         )
-        read_only_fields = ("id", "order_number", "branch", "customer", "table", "waiter", "cashier", "subtotal", "payment_status", "created_at", "updated_at")
+        read_only_fields = (
+            "id",
+            "order_number",
+            "branch",
+            "customer",
+            "table",
+            "waiter",
+            "order_by",
+            "subtotal",
+            "payment_status",
+            "created_at",
+            "updated_at",
+        )
         validators = []
 
     def validate(self, attrs):
@@ -363,7 +368,6 @@ class OrderSerializer(BranchOwnedValidationMixin, serializers.ModelSerializer):
         customer = attrs.get("customer", getattr(self.instance, "customer", None))
         table = attrs.get("table", getattr(self.instance, "table", None))
         waiter = attrs.get("waiter", getattr(self.instance, "waiter", None))
-        cashier = attrs.get("cashier", getattr(self.instance, "cashier", None))
         order_type = attrs.get("order_type", getattr(self.instance, "order_type", OrderModel.OrderType.DINE_IN))
         items = attrs.get("items")
 
@@ -376,7 +380,6 @@ class OrderSerializer(BranchOwnedValidationMixin, serializers.ModelSerializer):
         if order_type == OrderModel.OrderType.DINE_IN and not table:
             raise serializers.ValidationError({"table_id": "Table is required for dine-in orders."})
         self._validate_staff(waiter, branch, StaffModel.Role.WAITER, "waiter_id")
-        self._validate_staff(cashier, branch, StaffModel.Role.CASHIER, "cashier_id")
         if items is not None:
             self._validate_items(items, branch)
         return attrs
@@ -463,6 +466,9 @@ class OrderSerializer(BranchOwnedValidationMixin, serializers.ModelSerializer):
         branch = validated_data["branch"]
         if not validated_data.get("order_number"):
             validated_data["order_number"] = OrderModel.generate_order_number(branch)
+        request = self.context.get("request")
+        if request and request.user and request.user.is_authenticated:
+            validated_data["order_by"] = request.user
         order = OrderModel.objects.create(**validated_data)
         self._sync_items(order, items)
         return order
