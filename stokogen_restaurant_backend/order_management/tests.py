@@ -1,0 +1,201 @@
+from rest_framework import status
+from rest_framework.test import APITestCase
+
+from branches.models import BranchModel, TableModel
+from order_management.models import CustomerModel, ReservationModel
+from staff_management.models import StaffModel
+from users_auth.models import BusinessModel, User
+
+
+class CustomerAndReservationAPITests(APITestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.owner = User.objects.create_user(username="owner@example.com", email="owner@example.com", role=User.Role.BUSINESS_ADMIN)
+        cls.other_owner = User.objects.create_user(username="other@example.com", email="other@example.com", role=User.Role.BUSINESS_ADMIN)
+        cls.super_admin = User.objects.create_user(username="super@example.com", email="super@example.com", role=User.Role.SUPER_ADMIN)
+        cls.staff_user = User.objects.create_user(username="waiter@example.com", email="waiter@example.com", role=User.Role.WAITER)
+        cls.business = BusinessModel.objects.create(owner=cls.owner, name="Restaurant")
+        cls.other_business = BusinessModel.objects.create(owner=cls.other_owner, name="Other Restaurant")
+        cls.branch = BranchModel.objects.create(name="Main", business=cls.business)
+        cls.second_branch = BranchModel.objects.create(name="Second", business=cls.business)
+        cls.other_branch = BranchModel.objects.create(name="Other", business=cls.other_business)
+        cls.staff = StaffModel.objects.create(
+            user=cls.staff_user, business=cls.business, branch=cls.branch, full_name="Waiter",
+            email="waiter@example.com", join_date="2026-10-11", role=StaffModel.Role.WAITER,
+        )
+        cls.table_one = TableModel.objects.create(branch=cls.branch, table_number="T1", capacity=2)
+        cls.table_two = TableModel.objects.create(branch=cls.branch, table_number="T2", capacity=4)
+        cls.other_table = TableModel.objects.create(branch=cls.other_branch, table_number="O1", capacity=4)
+
+    def customer_payload(self, **overrides):
+        data = {
+            "branch_id": str(self.branch.pk),
+            "full_name": "Customer One",
+            "email": "customer@example.com",
+            "phone": "01700000001",
+            "address": "42 Food Street",
+        }
+        data.update(overrides)
+        return data
+
+    def reservation_payload(self, customer, **overrides):
+        data = {
+            "branch_id": str(self.branch.pk),
+            "customer_id": str(customer.pk),
+            "table_ids": [str(self.table_one.pk), str(self.table_two.pk)],
+            "guest_name": "Walk In Guest",
+            "guest_phone": "01700000009",
+            "reservation_date": "2026-10-12",
+            "reservation_time": "19:30:00",
+            "number_of_guests": 5,
+            "status": ReservationModel.Status.CONFIRMED,
+            "source": ReservationModel.Source.PHONE,
+            "note": "Window side",
+        }
+        data.update(overrides)
+        return data
+
+    def test_business_admin_can_crud_customers(self):
+        self.client.force_authenticate(self.owner)
+        response = self.client.post("/api/customers/", self.customer_payload(), format="json")
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
+        customer_id = response.data["data"]["id"]
+        self.assertEqual(response.data["data"]["branch"]["id"], str(self.branch.pk))
+        self.assertEqual(response.data["data"]["loyalty_points"], 0)
+        self.assertEqual(self.client.get("/api/customers/").data["count"], 1)
+        self.assertEqual(self.client.patch(f"/api/customers/{customer_id}/", {"address": "Updated Address"}).status_code, 200)
+        self.assertEqual(self.client.delete(f"/api/customers/{customer_id}/").status_code, 200)
+
+    def test_customer_branch_scope_and_duplicate_validation(self):
+        CustomerModel.objects.create(branch=self.branch, full_name="Existing", email="customer@example.com", phone="01700000001")
+        self.client.force_authenticate(self.owner)
+        self.assertEqual(self.client.post("/api/customers/", self.customer_payload()).status_code, 400)
+        self.assertEqual(self.client.post("/api/customers/", self.customer_payload(email="new@example.com")).status_code, 400)
+        self.assertEqual(
+            self.client.post(
+                "/api/customers/",
+                self.customer_payload(branch_id=str(self.other_branch.pk), email="other@example.com", phone="01700000002"),
+            ).status_code,
+            400,
+        )
+
+    def test_staff_can_manage_own_branch_customers_only(self):
+        customer = CustomerModel.objects.create(branch=self.branch, full_name="Own")
+        foreign = CustomerModel.objects.create(branch=self.second_branch, full_name="Foreign")
+        self.client.force_authenticate(self.staff_user)
+        self.assertEqual(self.client.get("/api/customers/").data["count"], 1)
+        self.assertEqual(self.client.get(f"/api/customers/{customer.pk}/").status_code, 200)
+        self.assertEqual(self.client.get(f"/api/customers/{foreign.pk}/").status_code, 404)
+        self.assertEqual(self.client.post("/api/customers/", self.customer_payload(), format="json").status_code, 201)
+        self.assertEqual(self.client.post("/api/customers/", self.customer_payload(branch_id=str(self.second_branch.pk)), format="json").status_code, 400)
+
+    def test_super_admin_read_only(self):
+        CustomerModel.objects.create(branch=self.branch, full_name="Own")
+        self.client.force_authenticate(self.super_admin)
+        self.assertEqual(self.client.get("/api/customers/").data["count"], 1)
+        self.assertEqual(self.client.post("/api/customers/", self.customer_payload(), format="json").status_code, 403)
+
+    def test_reservation_multiple_tables_and_table_status_sync(self):
+        customer = CustomerModel.objects.create(branch=self.branch, full_name="Customer")
+        self.client.force_authenticate(self.owner)
+        response = self.client.post("/api/reservations/", self.reservation_payload(customer), format="json")
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
+        self.assertEqual(len(response.data["data"]["tables"]), 2)
+        self.assertEqual(response.data["data"]["total_table_capacity"], 6)
+        self.table_one.refresh_from_db()
+        self.table_two.refresh_from_db()
+        self.assertEqual(self.table_one.status, TableModel.TableStatus.RESERVED)
+        self.assertEqual(self.table_two.status, TableModel.TableStatus.RESERVED)
+
+        response = self.client.patch(
+            f'/api/reservations/{response.data["data"]["id"]}/',
+            {"status": ReservationModel.Status.CANCELLED},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        self.table_one.refresh_from_db()
+        self.table_two.refresh_from_db()
+        self.assertEqual(self.table_one.status, TableModel.TableStatus.AVAILABLE)
+        self.assertEqual(self.table_two.status, TableModel.TableStatus.AVAILABLE)
+
+    def test_reservation_validation(self):
+        customer = CustomerModel.objects.create(branch=self.branch, full_name="Customer")
+        other_customer = CustomerModel.objects.create(branch=self.other_branch, full_name="Other")
+        self.client.force_authenticate(self.owner)
+        self.assertEqual(
+            self.client.post(
+                "/api/reservations/",
+                self.reservation_payload(customer, table_ids=[str(self.table_one.pk)], number_of_guests=5),
+                format="json",
+            ).status_code,
+            400,
+        )
+        self.assertEqual(self.client.post("/api/reservations/", self.reservation_payload(other_customer), format="json").status_code, 400)
+        self.assertEqual(
+            self.client.post("/api/reservations/", self.reservation_payload(customer, table_ids=[str(self.other_table.pk)]), format="json").status_code,
+            400,
+        )
+        response = self.client.post(
+            "/api/reservations/",
+            self.reservation_payload(customer, table=str(self.table_two.pk), number_of_guests=4, source="walik_in"),
+            format="json",
+        )
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(response.data["data"]["source"], ReservationModel.Source.WALK_IN)
+
+    def test_reservation_can_use_guest_details_without_customer_or_tables(self):
+        self.client.force_authenticate(self.owner)
+        response = self.client.post(
+            "/api/reservations/",
+            {
+                "branch_id": str(self.branch.pk),
+                "guest_name": "Guest Booker",
+                "guest_phone": "01700000010",
+                "reservation_date": "2026-10-12",
+                "reservation_time": "20:00:00",
+                "number_of_guests": 3,
+                "source": ReservationModel.Source.WEB,
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertIsNone(response.data["data"]["customer"])
+        self.assertEqual(response.data["data"]["tables"], [])
+        self.assertEqual(response.data["data"]["guest_name"], "Guest Booker")
+        self.assertEqual(response.data["data"]["guest_phone"], "01700000010")
+
+        response = self.client.patch(
+            f'/api/reservations/{response.data["data"]["id"]}/',
+            {"table_ids": [str(self.table_two.pk)]},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(len(response.data["data"]["tables"]), 1)
+        self.table_two.refresh_from_db()
+        self.assertEqual(self.table_two.status, TableModel.TableStatus.RESERVED)
+
+    def test_reservation_requires_customer_or_guest_details(self):
+        self.client.force_authenticate(self.owner)
+        response = self.client.post(
+            "/api/reservations/",
+            {
+                "branch_id": str(self.branch.pk),
+                "reservation_date": "2026-10-12",
+                "reservation_time": "20:00:00",
+                "number_of_guests": 3,
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 400)
+        response = self.client.post(
+            "/api/reservations/",
+            {
+                "branch_id": str(self.branch.pk),
+                "guest_name": "Guest Booker",
+                "reservation_date": "2026-10-12",
+                "reservation_time": "20:00:00",
+                "number_of_guests": 3,
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 400)

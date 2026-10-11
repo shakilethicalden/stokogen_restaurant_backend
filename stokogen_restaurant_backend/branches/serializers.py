@@ -56,6 +56,13 @@ class BranchSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError("Select an active staff member with the MANAGER role.")
         return value
 
+class BranchLiteSerializer(serializers.ModelSerializer):
+    business_id = serializers.UUIDField(source="business.id", read_only=True)
+    business_name = serializers.CharField(source="business.name", read_only=True)
+    class Meta:
+        model = BranchModel
+        fields = ("id", "name", "address", "phone_number", "status", "business_id", "business_name")
+        read_only_fields = ("id", "name", "address", "phone_number", "status", "business_id", "business_name")
 
 class TableSerializer(serializers.ModelSerializer):
     branch = BranchSerializer(read_only=True)
@@ -106,6 +113,14 @@ class TableSerializer(serializers.ModelSerializer):
                 )
         return attrs
 
+class TableLiteSerializer(serializers.ModelSerializer):
+    branch_id = serializers.UUIDField(source="branch.id", read_only=True)
+    branch_name = serializers.CharField(source="branch.name", read_only=True)
+
+    class Meta:
+        model = TableModel
+        fields = ("id", "table_number", "capacity", "status", "branch_id", "branch_name")
+        read_only_fields = ("id", "table_number", "capacity", "status", "branch_id", "branch_name")
 
 class WarehouseSerializer(serializers.ModelSerializer):
     name = serializers.CharField(max_length=255)
