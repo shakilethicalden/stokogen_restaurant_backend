@@ -107,6 +107,9 @@ class WarehouseAPITests(APITestCase):
         response = self.client.patch(url, {"branch_manager_id": str(manager.pk)})
         self.assertEqual(response.status_code, 200, response.data)
         self.assertEqual(response.data["data"]["branch_manager"]["id"], str(manager.pk))
+        response = self.client.patch(url, {"branch_manager": str(manager.pk)}, format="json")
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["data"]["branch_manager"]["id"], str(manager.pk))
         self.assertEqual(self.client.patch(url, {"branch_manager_id": str(manager_user.pk)}).status_code, 400)
         self.assertEqual(self.client.patch(url, {"branch_manager_id": str(self.incharge.pk)}).status_code, 400)
         for field, value in (("status", "inactive"), ("business", self.other_business)):

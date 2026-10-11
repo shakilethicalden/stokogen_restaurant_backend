@@ -1053,7 +1053,7 @@ Request:
 ```json
 {
   "name": "Main Branch",
-  "branch_manager":"branch-manager-id",
+  "branch_manager": "staff-manager-uuid",
   "address": "42 Food Street",
   "phone_number": "01700000001",
   "opening_time": "09:00:00",
@@ -1063,6 +1063,14 @@ Request:
   "status": "active"
 }
 ```
+
+Notes:
+
+| Field | Required | Notes |
+| --- | --- | --- |
+| `branch_manager` | No | Staff UUID for an active staff member with `MANAGER` role in the same business. `branch_manager_id` is also accepted. Use `null` to remove the branch manager. |
+| `status` | No | `active` or `inactive`. Defaults to `active`. |
+
 Return Response:
 ```json
 {
@@ -1115,6 +1123,16 @@ Super admin create response: `403 Forbidden`
 `PATCH /api/branches/{id}/`
 
 Permission: Business Admin only, for own business branch
+
+Request body example:
+
+```json
+{
+  "branch_manager": "staff-manager-uuid"
+}
+```
+
+`branch_manager_id` is also accepted for create and update requests.
 
 ### Delete Branch
 

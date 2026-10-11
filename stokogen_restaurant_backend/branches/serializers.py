@@ -41,6 +41,12 @@ class BranchSerializer(serializers.ModelSerializer):
         )
         read_only_fields = ("id", "business", "business_id", "branch_manager", "created_at", "updated_at")
 
+    def to_internal_value(self, data):
+        if "branch_manager" in data and "branch_manager_id" not in data:
+            data = data.copy()
+            data["branch_manager_id"] = data["branch_manager"]
+        return super().to_internal_value(data)
+
     def validate_branch_manager_id(self, value):
         if value:
             business = self.context["request"].user.business_owner
@@ -122,6 +128,12 @@ class WarehouseSerializer(serializers.ModelSerializer):
         read_only_fields = ("id", "created_at", "updated_at")
         # Validate the conditional default constraint using the effective branch on PATCH too.
         validators = []
+    
+    def to_internal_value(self, data):
+        if "warehouse_incharge" in data and "warehouse_incharge_id" not in data:
+            data = data.copy()
+            data["warehouse_incharge_id"] = data["warehouse_incharge"]
+        return super().to_internal_value(data)
 
     def validate(self, attrs):
         branch = attrs.get("branch", getattr(self.instance, "branch", None))
