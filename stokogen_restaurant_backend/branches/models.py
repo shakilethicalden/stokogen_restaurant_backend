@@ -9,13 +9,13 @@ class BranchModel(models.Model):
     business = models.ForeignKey("users_auth.BusinessModel", on_delete=models.CASCADE, related_name="branches", null=True)
     address = models.TextField(null=True, blank=True)
     phone_number = models.CharField(max_length=20, null=True, blank=True)
-    # branch_manager = models.ForeignKey(
-    #     "staff_management.StaffModel",
-    #     on_delete=models.SET_NULL,
-    #     related_name="managed_branches",
-    #     null=True,
-    #     blank=True,
-    # )
+    branch_manager = models.ForeignKey(
+        "staff_management.StaffModel",
+        on_delete=models.SET_NULL,
+        related_name="managed_branches",
+        null=True,
+        blank=True,
+    )
     opening_time = models.TimeField(null=True, blank=True)
     closing_time = models.TimeField(null=True, blank=True)
     vat_tax_percentage = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
