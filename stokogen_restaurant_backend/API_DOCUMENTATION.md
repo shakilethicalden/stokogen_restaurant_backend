@@ -1,6 +1,10 @@
 # Stokogen Restaurant Backend API Documentation
 
-Base URL: `/api/`
+Base URL: 
+
+```
+https://stokogenrestuapi.mrshakil.com
+```
 
 Authentication uses JWT bearer tokens from `djangorestframework-simplejwt`.
 
