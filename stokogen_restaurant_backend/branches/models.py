@@ -54,3 +54,35 @@ class TableModel(models.Model):
 
     def __str__(self):
         return f'Table {self.table_number} - {self.branch.name}'
+
+class WarehouseModel(models.Model):
+    
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    name = models.CharField(max_length=255, null=True)
+    branch = models.ForeignKey('BranchModel', on_delete=models.CASCADE, related_name="warehouses", null=True)
+    address = models.TextField(null=True, blank=True)
+    phone_number = models.CharField(max_length=20, null=True, blank=True)
+    warehouse_incharge = models.ForeignKey(
+        'employee_management.StaffModel',
+        on_delete=models.SET_NULL,
+        related_name="managed_warehouses",
+        null=True,
+        blank=True,
+    )
+    map_url = models.URLField(null=True, blank=True)
+    is_default_sale_warehouse = models.BooleanField(default=False)
+    status = models.CharField(max_length=20, choices=[("active", "Active"), ("inactive", "Inactive")], default="active")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=("branch",),
+                condition=models.Q(is_default_sale_warehouse=True),
+                name="unique_default_sale_warehouse_per_branch",
+            )
+        ]
+
+    def __str__(self):
+        return f'{self.name} - {self.branch.name}'

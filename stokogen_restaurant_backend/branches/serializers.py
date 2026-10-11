@@ -61,7 +61,7 @@ class BranchSerializer(serializers.ModelSerializer):
             branch_manager = attrs.get("branch_manager")
             if branch_manager:
                 manager_business = get_user_owned_business(branch_manager)
-                employee_profile = getattr(branch_manager, "employee_profile", None)
+                employee_profile = getattr(branch_manager, "staff_profile", None)
                 same_owner = manager_business and manager_business.id == business.id
                 same_employee_business = employee_profile and employee_profile.business_id == business.id
                 if not same_owner and not same_employee_business:

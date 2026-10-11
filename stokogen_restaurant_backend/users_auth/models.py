@@ -15,6 +15,7 @@ class User(AbstractUser):
         WAITER = "WAITER", "Waiter"
         KITCHEN = "KITCHEN", "Kitchen"
         INVENTORY_MANAGER = "INVENTORY_MANAGER", "Inventory Manager"
+        WAREHOUSE_INCHARGE = "WAREHOUSE_INCHARGE", "Warehouse Incharge"
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     role = models.CharField(max_length=20, choices=Role.choices, default=Role.SUPER_ADMIN, null=True)
     email = models.EmailField(unique=True, null=True)
