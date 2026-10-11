@@ -1303,6 +1303,478 @@ Permission: Business Admin only, for own business branch
 
 Permission: Business Admin only, for own business branch
 
+## Warehouse Management
+
+Warehouse endpoints are available at `/api/warehouses/`.
+
+Permission behavior:
+
+| User role | Access |
+| --- | --- |
+| Super Admin | Can list/retrieve all warehouses. Cannot create, update, or delete. |
+| Business Admin | Can create, list, retrieve, update, and delete warehouses for branches in their own business. |
+| Other roles | No access. |
+
+### List Warehouses
+
+Endpoint:
+
+`GET /api/warehouses/`
+
+Permission: Super Admin or Business Admin
+
+Query parameters:
+
+| Name | Notes |
+| --- | --- |
+| `branch_id` | Optional branch UUID filter. |
+| `business_id` | Optional business UUID filter. Business admins still only see their own business data. |
+| `status` | Optional `active` or `inactive` filter. |
+| `is_default_sale_warehouse` | Optional boolean filter: `true` or `false`. |
+| `search` | Searches warehouse name, address, phone number, branch name, and warehouse incharge full name. |
+| `ordering` | One of `name`, `status`, `is_default_sale_warehouse`, `created_at`, `updated_at`; prefix with `-` for descending. |
+| `page`, `page_size` | Pagination. |
+
+Response body:
+
+```json
+{
+  "success": true,
+  "message": "Data retrieved successfully",
+  "count": 1,
+  "total_pages": 1,
+  "current_page": 1,
+  "next": null,
+  "previous": null,
+  "data": [
+    {
+      "id": "warehouse-uuid",
+      "name": "Main Warehouse",
+      "branch": {
+        "id": "branch-uuid",
+        "name": "Main Branch",
+        "business_id": "business-uuid",
+        "address": "42 Food Street",
+        "phone_number": "01700000001",
+        "branch_manager": null,
+        "opening_time": "09:00:00",
+        "closing_time": "22:00:00",
+        "vat_tax_percentage": "5.00",
+        "map_url": "https://maps.example.com/main",
+        "status": "active",
+        "created_at": "2026-10-11T00:00:00Z",
+        "updated_at": "2026-10-11T00:00:00Z"
+      },
+      "business_id": "business-uuid",
+      "address": "42 Food Street",
+      "phone_number": "01700000004",
+      "warehouse_incharge": {
+        "id": "staff-uuid",
+        "user_id": "user-uuid",
+        "full_name": "Warehouse Incharge",
+        "business_id": "business-uuid",
+        "branch_id": "branch-uuid",
+        "email": "warehouse@example.com",
+        "phone": "01700000005",
+        "join_date": "2026-10-11",
+        "role": "WAREHOUSE_INCHARGE",
+        "status": "active",
+        "created_at": "2026-10-11T00:00:00Z",
+        "updated_at": "2026-10-11T00:00:00Z"
+      },
+      "map_url": "https://maps.example.com/warehouse",
+      "is_default_sale_warehouse": true,
+      "status": "active",
+      "created_at": "2026-10-11T00:00:00Z",
+      "updated_at": "2026-10-11T00:00:00Z"
+    }
+  ]
+}
+```
+
+### Get Warehouse
+
+Endpoint:
+
+`GET /api/warehouses/{id}/`
+
+Permission: Super Admin or Business Admin for own business
+
+Response body:
+
+```json
+{
+  "success": true,
+  "message": "Data retrieved successfully",
+  "data": {
+    "id": "warehouse-uuid",
+    "name": "Main Warehouse",
+    "branch": {},
+    "business_id": "business-uuid",
+    "address": "42 Food Street",
+    "phone_number": "01700000004",
+    "warehouse_incharge": {},
+    "map_url": "https://maps.example.com/warehouse",
+    "is_default_sale_warehouse": true,
+    "status": "active",
+    "created_at": "2026-10-11T00:00:00Z",
+    "updated_at": "2026-10-11T00:00:00Z"
+  }
+}
+```
+
+### Create Warehouse
+
+Endpoint:
+
+`POST /api/warehouses/`
+
+Permission: Business Admin only
+
+Request body:
+
+```json
+{
+  "name": "Main Warehouse",
+  "branch_id": "branch-uuid",
+  "address": "42 Food Street",
+  "phone_number": "01700000004",
+  "warehouse_incharge_id": "staff-uuid",
+  "map_url": "https://maps.example.com/warehouse",
+  "is_default_sale_warehouse": true,
+  "status": "active"
+}
+```
+
+Response body:
+
+```json
+{
+  "success": true,
+  "message": "Created successfully",
+  "data": {
+    "id": "warehouse-uuid",
+    "name": "Main Warehouse",
+    "branch": {},
+    "business_id": "business-uuid",
+    "address": "42 Food Street",
+    "phone_number": "01700000004",
+    "warehouse_incharge": {},
+    "map_url": "https://maps.example.com/warehouse",
+    "is_default_sale_warehouse": true,
+    "status": "active",
+    "created_at": "2026-10-11T00:00:00Z",
+    "updated_at": "2026-10-11T00:00:00Z"
+  }
+}
+```
+
+Notes:
+
+| Field | Required | Notes |
+| --- | --- | --- |
+| `name` | Yes | Warehouse name. |
+| `branch_id` | Yes | Branch must belong to the authenticated business admin's business. |
+| `address` | No | Warehouse address. |
+| `phone_number` | No | Warehouse contact number. |
+| `warehouse_incharge_id` | No | Must be an active `WAREHOUSE_INCHARGE` staff member in the same branch and business. Use `null` to clear it. |
+| `map_url` | No | Warehouse map URL. |
+| `is_default_sale_warehouse` | No | Only one default sale warehouse is allowed per branch. |
+| `status` | No | `active` or `inactive`. Defaults to `active`. |
+
+Validation:
+
+| Status | Reason |
+| --- | --- |
+| `400` | Invalid branch, invalid incharge, duplicate default sale warehouse for the branch, invalid UUID filter, or invalid boolean filter. |
+| `403` | User is not a business admin for create, update, or delete. |
+
+### Update Warehouse
+
+Endpoint:
+
+`PUT /api/warehouses/{id}/`
+
+`PATCH /api/warehouses/{id}/`
+
+Permission: Business Admin only, for own business branch
+
+Request body:
+
+```json
+{
+  "name": "Updated Warehouse",
+  "phone_number": "01700000006",
+  "warehouse_incharge_id": null,
+  "is_default_sale_warehouse": false,
+  "status": "inactive"
+}
+```
+
+Response body:
+
+```json
+{
+  "success": true,
+  "message": "Updated successfully",
+  "data": {
+    "id": "warehouse-uuid",
+    "name": "Updated Warehouse",
+    "branch": {},
+    "business_id": "business-uuid",
+    "address": "42 Food Street",
+    "phone_number": "01700000006",
+    "warehouse_incharge": null,
+    "map_url": "https://maps.example.com/warehouse",
+    "is_default_sale_warehouse": false,
+    "status": "inactive",
+    "created_at": "2026-10-11T00:00:00Z",
+    "updated_at": "2026-10-11T00:00:00Z"
+  }
+}
+```
+
+### Delete Warehouse
+
+Endpoint:
+
+`DELETE /api/warehouses/{id}/`
+
+Permission: Business Admin only, for own business branch
+
+Response body:
+
+```json
+{
+  "success": true,
+  "message": "Deleted successfully",
+  "data": []
+}
+```
+
+## Staff Management
+
+Staff endpoints are available at `/api/staff/`.
+
+Permission behavior:
+
+| User role | Access |
+| --- | --- |
+| Super Admin | Can list/retrieve all staff. Cannot create, update, or delete. |
+| Business Admin | Can create, list, retrieve, update, and delete staff for their own business. |
+| Manager | Can create, list, retrieve, update, and delete staff only for branches where they are the active branch manager. |
+| Other roles | No access. |
+
+Staff creation automatically creates a linked user account. The staff username is the staff email, the user role matches the staff role, and the default password is `12345678`.
+
+Staff creation is blocked when the current business plan has reached its `staffs` limit. A `null` limit means unlimited staff.
+
+### List Staff
+
+Endpoint:
+
+`GET /api/staff/`
+
+Permission: Super Admin, Business Admin, or assigned active Manager
+
+Query parameters:
+
+| Name | Notes |
+| --- | --- |
+| `branch_id` | Optional branch UUID filter. |
+| `business_id` | Optional business UUID filter. Business admins/managers still only see allowed records. |
+| `role` | Optional staff role filter. |
+| `status` | Optional `active` or `inactive` filter. |
+| `search` | Searches full name, email, phone, and branch name. |
+| `ordering` | One of `full_name`, `join_date`, `role`, `status`, `created_at`, `updated_at`; prefix with `-` for descending. |
+| `page`, `page_size` | Pagination. |
+
+Response body:
+
+```json
+{
+  "success": true,
+  "message": "Data retrieved successfully",
+  "count": 1,
+  "total_pages": 1,
+  "current_page": 1,
+  "next": null,
+  "previous": null,
+  "data": [
+    {
+      "id": "staff-uuid",
+      "user_id": "user-uuid",
+      "full_name": "Test Staff",
+      "business_id": "business-uuid",
+      "branch_id": "branch-uuid",
+      "email": "staff@example.com",
+      "phone": "01700000002",
+      "join_date": "2026-10-11",
+      "role": "WAITER",
+      "status": "active",
+      "created_at": "2026-10-11T00:00:00Z",
+      "updated_at": "2026-10-11T00:00:00Z"
+    }
+  ]
+}
+```
+
+### Get Staff
+
+Endpoint:
+
+`GET /api/staff/{id}/`
+
+Permission: Super Admin, Business Admin for own business, or assigned active Manager for managed branch
+
+Response body:
+
+```json
+{
+  "success": true,
+  "message": "Data retrieved successfully",
+  "data": {
+    "id": "staff-uuid",
+    "user_id": "user-uuid",
+    "full_name": "Test Staff",
+    "business_id": "business-uuid",
+    "branch_id": "branch-uuid",
+    "email": "staff@example.com",
+    "phone": "01700000002",
+    "join_date": "2026-10-11",
+    "role": "WAITER",
+    "status": "active",
+    "created_at": "2026-10-11T00:00:00Z",
+    "updated_at": "2026-10-11T00:00:00Z"
+  }
+}
+```
+
+### Create Staff
+
+Endpoint:
+
+`POST /api/staff/`
+
+Permission: Business Admin or assigned active Manager
+
+Request body:
+
+```json
+{
+  "full_name": "Test Staff",
+  "branch_id": "branch-uuid",
+  "email": "staff@example.com",
+  "phone": "01700000002",
+  "join_date": "2026-10-11",
+  "role": "WAITER",
+  "status": "active"
+}
+```
+
+Response body:
+
+```json
+{
+    "success": true,
+    "message": "Created successfully",
+    "data": {
+        "id": "8cb67167-3c2e-4ba5-b798-b8c65e2cce6e",
+        "user_id": "user-uuid",
+        "full_name": "Test Staff",
+        "business_id": "0924f6b7-c78b-41e1-b70a-b3d22a23cb00",
+        "branch_id": "96806f83-7690-4657-a27e-9a9e7f893596",
+        "email": "staff@example.com",
+        "phone": "01700000002",
+        "join_date": "2026-10-11",
+        "role": "WAITER",
+        "status": "active",
+        "created_at": "2026-10-11T18:33:49.802848Z",
+        "updated_at": "2026-10-11T18:33:49.802862Z"
+    }
+}
+```
+
+Notes:
+
+| Field | Required | Notes |
+| --- | --- | --- |
+| `full_name` | Yes | Staff full name. |
+| `branch_id` | No for Business Admin; yes for Manager | If provided, branch must belong to the authenticated business. Managers can only use branches they manage. |
+| `email` | Yes | Must be unique inside the business and not already used by another user account. This becomes the staff login username. |
+| `phone` | No | Staff phone number. |
+| `join_date` | Yes | Format: `YYYY-MM-DD`. |
+| `role` | No | One of `BUSINESS_ADMIN`, `MANAGER`, `CASHIER`, `WAITER`, `KITCHEN`, `INVENTORY_MANAGER`, `WAREHOUSE_INCHARGE`. Defaults to `WAITER`. |
+| `status` | No | `active` or `inactive`. Defaults to `active`. |
+
+Validation:
+
+| Status | Reason |
+| --- | --- |
+| `400` | Invalid branch, invalid email/date, duplicate staff email in business, email already used by another user account, invalid role/status, or staff plan limit reached. |
+| `403` | User is not a business admin or assigned active branch manager. |
+
+### Update Staff
+
+Endpoint:
+
+`PUT /api/staff/{id}/`
+
+`PATCH /api/staff/{id}/`
+
+Permission: Business Admin for own business, or assigned active Manager for managed branch
+
+Request body:
+
+```json
+{
+  "full_name": "Renamed Staff",
+  "phone": "01700000003",
+  "status": "inactive"
+}
+```
+
+Response body:
+
+```json
+{
+  "success": true,
+  "message": "Updated successfully",
+  "data": {
+    "id": "staff-uuid",
+    "user_id": "user-uuid",
+    "full_name": "Renamed Staff",
+    "business_id": "business-uuid",
+    "branch_id": "branch-uuid",
+    "email": "staff@example.com",
+    "phone": "01700000003",
+    "join_date": "2026-10-11",
+    "role": "WAITER",
+    "status": "inactive",
+    "created_at": "2026-10-11T00:00:00Z",
+    "updated_at": "2026-10-11T00:00:00Z"
+  }
+}
+```
+
+### Delete Staff
+
+Endpoint:
+
+`DELETE /api/staff/{id}/`
+
+Permission: Business Admin for own business, or assigned active Manager for managed branch
+
+Response body:
+
+```json
+{
+  "success": true,
+  "message": "Deleted successfully",
+  "data": []
+}
+```
+
 ## Menu Management
 
 Menu endpoints follow the same ownership policy as branches and tables.
@@ -1881,7 +2353,7 @@ Validation highlights:
 
 ## Tested Coverage
 
-The API suite in `users_auth/tests.py` covers:
+The API test files cover:
 
 | Area           | Tested endpoints                                                                           |
 | -------------- | ------------------------------------------------------------------------------------------ |
@@ -1893,18 +2365,21 @@ The API suite in `users_auth/tests.py` covers:
 | Subscriptions  | List, retrieve, current, billing history.                                                  |
 | Branches       | List, create, retrieve, business ownership visibility, super admin write denial.           |
 | Tables         | List, create, retrieve, own-branch validation, super admin write denial.                   |
+| Warehouses     | List, create, retrieve, update, delete, filters, permissions, incharge validation, default warehouse constraint. |
+| Staff          | List, create, retrieve, update, delete, permissions, branch scope, duplicate email, plan limits. |
 | Menu Management | Category, item, variant, addon, modifier, combo, offer creation and ownership validation. |
 | Permissions    | Business admin is denied super-admin plan writes; super admin is denied branch/table writes. |
 
-Test command used locally:
+Focused API test commands used locally:
 
 ```powershell
-$env:DEBUG='True'; ..\venv\Scripts\python.exe manage.py test
+$env:DEBUG='True'; ..\venv\Scripts\python.exe manage.py test staff_management
+$env:DEBUG='True'; ..\venv\Scripts\python.exe manage.py test branches.test_warehouses
 ```
 
-Latest result:
+Focused API test results:
 
 ```text
-Ran 17 tests
-OK
+staff_management: Found 9 tests, blocked before execution by PostgreSQL authentication failure for user "stokogen_restaurant_backend_user".
+branches.test_warehouses: Found 6 tests, blocked before execution by PostgreSQL authentication failure for user "stokogen_restaurant_backend_user".
 ```

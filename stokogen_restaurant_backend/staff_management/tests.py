@@ -40,6 +40,12 @@ class StaffAPITests(APITestCase):
                     business_id=str(self.other_business.pk)), format="json")
                 self.assertEqual(response.status_code, 201, response.data)
                 self.assertEqual(response.data["data"]["business_id"], str(self.business.pk))
+                self.assertIsNotNone(response.data["data"]["user_id"])
+                staff_user = User.objects.get(pk=response.data["data"]["user_id"])
+                self.assertEqual(staff_user.email, f"staff{index}@example.com")
+                self.assertEqual(staff_user.username, f"staff{index}@example.com")
+                self.assertEqual(staff_user.role, "WAITER")
+                self.assertTrue(staff_user.check_password("12345678"))
 
     def test_other_roles_and_unassigned_manager_cannot_write(self):
         staff = self.create_staff()

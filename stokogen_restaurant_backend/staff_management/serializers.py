@@ -6,6 +6,8 @@ from users_auth.models import User
 
 
 class StaffSerializer(serializers.ModelSerializer):
+    DEFAULT_PASSWORD = "12345678"
+
     business_id = serializers.UUIDField(read_only=True)
     branch_id = serializers.PrimaryKeyRelatedField(
         source="branch", queryset=BranchModel.objects.all(), required=False, allow_null=True
@@ -44,5 +46,40 @@ class StaffSerializer(serializers.ModelSerializer):
             duplicate = duplicate.exclude(pk=self.instance.pk)
         if duplicate.exists():
             raise serializers.ValidationError({"email": "Staff with this email already exists in this business."})
+
+        user_duplicate = User.objects.filter(email__iexact=email) | User.objects.filter(username__iexact=email)
+        if self.instance and self.instance.user_id:
+            user_duplicate = user_duplicate.exclude(pk=self.instance.user_id)
+        if user_duplicate.exists():
+            raise serializers.ValidationError({"email": "A user with this email already exists."})
+
         attrs["business"] = business
         return attrs
+
+    def create(self, validated_data):
+        email = validated_data["email"]
+        role = validated_data.get("role", StaffModel.Role.WAITER)
+        status = validated_data.get("status", "active")
+        user = User(email=email, username=email, role=role, is_active=status == "active")
+        user.set_password(self.DEFAULT_PASSWORD)
+        user.save()
+        return StaffModel.objects.create(user=user, **validated_data)
+
+    def update(self, instance, validated_data):
+        staff = super().update(instance, validated_data)
+        if staff.user_id:
+            update_fields = []
+            if staff.user.email != staff.email:
+                staff.user.email = staff.email
+                staff.user.username = staff.email
+                update_fields.extend(("email", "username"))
+            if staff.user.role != staff.role:
+                staff.user.role = staff.role
+                update_fields.append("role")
+            is_active = staff.status == "active"
+            if staff.user.is_active != is_active:
+                staff.user.is_active = is_active
+                update_fields.append("is_active")
+            if update_fields:
+                staff.user.save(update_fields=update_fields)
+        return staff

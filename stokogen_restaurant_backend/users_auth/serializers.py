@@ -52,7 +52,7 @@ class TokenUserSerializer(UserSerializer):
 
     def get_staff_role(self, obj):
         staff = getattr(obj, "staff_profile", None)
-        return staff.role.name if staff and staff.role_id else None
+        return staff.role if staff else None
 
 
 def get_tokens_for_user(user):
