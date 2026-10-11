@@ -2775,61 +2775,97 @@ Response body:
 
 ```json
 {
-  "success": true,
-  "message": "Created successfully",
-  "data": {
-    "id": "order-uuid",
-    "order_number": "ORD-20261012-0001",
-    "branch": {},
-    "customer": {},
-    "table": {},
-    "waiter": {},
-    "order_by": {
-      "id": "user-uuid",
-      "username": "owner@example.com",
-      "email": "owner@example.com",
-      "role": "BUSINESS_ADMIN"
-    },
-    "guest_count": 2,
-    "order_type": "DINE_IN",
-    "subtotal": "220.00",
-    "discount_amount": "5.00",
-    "tax_amount": "2.00",
-    "service_charge": "3.00",
-    "delivery_charge": "0.00",
-    "paid_amount": "50.00",
-    "payable_amount": "220.00",
-    "payment_status": "PARTIAL",
-    "notes": "No onion",
-    "items": [
-      {
-        "id": "order-item-uuid",
-        "menu_item": "menu-item-uuid",
-        "variant": "variant-uuid",
-        "combo": null,
-        "item_name": "Burger - Regular",
-        "quantity": 2,
-        "unit_price": "100.00",
-        "total_price": "220.00",
-        "kitchen_status": "PENDING",
-        "note": "Well done",
-        "addons": [
-          {
-            "id": "order-item-addon-uuid",
-            "addon": "addon-uuid",
-            "name": "Cheese",
-            "price": "10.00",
-            "created_at": "2026-10-12T00:00:00Z",
-            "updated_at": "2026-10-12T00:00:00Z"
-          }
+    "success": true,
+    "message": "Created successfully",
+    "data": {
+        "id": "170ac761-f49b-4d01-bc56-e2ae90ab7ba9",
+        "order_number": "ORD-20261011-0001",
+        "branch": {
+            "id": "96806f83-7690-4657-a27e-9a9e7f893596",
+            "name": "New Main Branch",
+            "address": "42 Food Street",
+            "phone_number": "01700000001",
+            "status": "active",
+            "business_id": "0924f6b7-c78b-41e1-b70a-b3d22a23cb00",
+            "business_name": "Demo Restaurant"
+        },
+        "customer": {
+            "id": "fdaedaff-787b-40d4-8efa-3f4bdc2df401",
+            "full_name": "Customer One",
+            "email": "customer@example.com",
+            "phone": "01700000001",
+            "loyalty_points": 0,
+            "branch_id": "96806f83-7690-4657-a27e-9a9e7f893596",
+            "branch_name": "New Main Branch"
+        },
+        "table": {
+            "id": "595b8dcd-1e43-4545-bd88-04d43226b9d2",
+            "table_number": "T1",
+            "capacity": 4,
+            "status": "AVAILABLE",
+            "branch_id": "96806f83-7690-4657-a27e-9a9e7f893596",
+            "branch_name": "New Main Branch"
+        },
+        "waiter": {
+            "id": "8cb67167-3c2e-4ba5-b798-b8c65e2cce6e",
+            "user_id": null,
+            "full_name": "Test Staff",
+            "business_id": "0924f6b7-c78b-41e1-b70a-b3d22a23cb00",
+            "branch_id": "96806f83-7690-4657-a27e-9a9e7f893596",
+            "email": "staff@example.com",
+            "phone": "01700000002",
+            "join_date": "2026-10-11",
+            "role": "WAITER",
+            "status": "active",
+            "created_at": "2026-10-11T18:33:49.802848Z",
+            "updated_at": "2026-10-11T18:33:49.802862Z"
+        },
+        "order_by": {
+            "id": "687061e4-9906-47ac-ae5c-e8dd91c87715",
+            "username": "owner@example.com",
+            "email": "owner@example.com",
+            "role": "BUSINESS_ADMIN"
+        },
+        "guest_count": 2,
+        "order_type": "DINE_IN",
+        "subtotal": "24.00",
+        "discount_amount": "0.00",
+        "tax_amount": "0.00",
+        "service_charge": "0.00",
+        "delivery_charge": "0.00",
+        "paid_amount": "0.00",
+        "payable_amount": "24.00",
+        "payment_status": "UNPAID",
+        "notes": "No onion",
+        "items": [
+            {
+                "id": "0a8b4c89-8d62-45a9-bfab-c41cc8afcaba",
+                "menu_item": "269bc81d-dd3a-4da2-a6c6-0f0cfe86921f",
+                "variant": "ab3ae701-1555-4a65-83bc-5b7f8b70ce89",
+                "combo": null,
+                "item_name": "Margherita - Regular",
+                "quantity": 2,
+                "unit_price": "10.00",
+                "total_price": "24.00",
+                "kitchen_status": "PENDING",
+                "note": "Well done",
+                "addons": [
+                    {
+                        "id": "80cc2684-0776-4dc2-b2c1-949ab7406d88",
+                        "addon": "4eac7d9d-9ab1-4efb-8eef-a4583e87364d",
+                        "name": "Extra Cheese",
+                        "price": "2.00",
+                        "created_at": "2026-10-11T21:07:38.500002Z",
+                        "updated_at": "2026-10-11T21:07:38.500014Z"
+                    }
+                ],
+                "created_at": "2026-10-11T21:07:38.499326Z",
+                "updated_at": "2026-10-11T21:07:38.499339Z"
+            }
         ],
-        "created_at": "2026-10-12T00:00:00Z",
-        "updated_at": "2026-10-12T00:00:00Z"
-      }
-    ],
-    "created_at": "2026-10-12T00:00:00Z",
-    "updated_at": "2026-10-12T00:00:00Z"
-  }
+        "created_at": "2026-10-11T21:07:38.497027Z",
+        "updated_at": "2026-10-11T21:07:38.500386Z"
+    }
 }
 ```
 
