@@ -803,22 +803,6 @@ Success: `200 OK`
 
 ## Subscriptions
 
-Subscription object:
-
-```json
-{
-  "id": "subscription-uuid",
-  "user": {},
-  "plan": {},
-  "coupon": null,
-  "original_price": "29.99",
-  "discount_amount": "0.00",
-  "final_price": "29.99",
-  "start_date": "2026-10-10T00:00:00Z",
-  "end_date": "2026-11-09T00:00:00Z",
-  "is_active": true
-}
-```
 
 ### List Subscriptions
 
@@ -963,27 +947,6 @@ Success: `200 OK`
 Branch endpoints are available at `/api/branches/`.
 
 Super admins can list and retrieve branches, but cannot create, update, or delete them. Business admins can create, update, and delete branches only for their own business. The `business` is assigned automatically from the authenticated business admin.
-
-Branch object:
-
-```json
-{
-  "id": "branch-uuid",
-  "name": "Main Branch",
-  "business": {},
-  "business_id": "business-uuid",
-  "address": "42 Food Street",
-  "phone_number": "01700000001",
-  "branch_manager": null,
-  "opening_time": "09:00:00",
-  "closing_time": "22:00:00",
-  "vat_tax_percentage": "5.00",
-  "map_url": "https://maps.example.com/main",
-  "status": "active",
-  "created_at": "2026-10-10T00:00:00Z",
-  "updated_at": "2026-10-10T00:00:00Z"
-}
-```
 
 ### List Branches
 
@@ -1607,36 +1570,6 @@ Query parameters:
 | `ordering` | One of `full_name`, `join_date`, `role`, `status`, `created_at`, `updated_at`; prefix with `-` for descending. |
 | `page`, `page_size` | Pagination. |
 
-Response body:
-
-```json
-{
-  "success": true,
-  "message": "Data retrieved successfully",
-  "count": 1,
-  "total_pages": 1,
-  "current_page": 1,
-  "next": null,
-  "previous": null,
-  "data": [
-    {
-      "id": "staff-uuid",
-      "user_id": "user-uuid",
-      "full_name": "Test Staff",
-      "business_id": "business-uuid",
-      "branch_id": "branch-uuid",
-      "email": "staff@example.com",
-      "phone": "01700000002",
-      "join_date": "2026-10-11",
-      "role": "WAITER",
-      "status": "active",
-      "created_at": "2026-10-11T00:00:00Z",
-      "updated_at": "2026-10-11T00:00:00Z"
-    }
-  ]
-}
-```
-
 ### Get Staff
 
 Endpoint:
@@ -1823,33 +1756,6 @@ Query parameters:
 | `ordering` | One of `full_name`, `loyalty_points`, `created_at`, `updated_at`; prefix with `-` for descending. |
 | `page`, `page_size` | Pagination. |
 
-Response body:
-
-```json
-{
-  "success": true,
-  "message": "Data retrieved successfully",
-  "count": 1,
-  "total_pages": 1,
-  "current_page": 1,
-  "next": null,
-  "previous": null,
-  "data": [
-    {
-      "id": "customer-uuid",
-      "branch": {},
-      "full_name": "Customer One",
-      "email": "customer@example.com",
-      "phone": "01700000001",
-      "address": "42 Food Street",
-      "loyalty_points": 0,
-      "created_at": "2026-10-12T00:00:00Z",
-      "updated_at": "2026-10-12T00:00:00Z"
-    }
-  ]
-}
-```
-
 ### Get Customer
 
 Endpoint:
@@ -2001,69 +1907,11 @@ Query parameters:
 | `page`, `page_size` | Pagination. |
 
 Response body:
-
-```json
-{
-  "success": true,
-  "message": "Data retrieved successfully",
-  "count": 1,
-  "total_pages": 1,
-  "current_page": 1,
-  "next": null,
-  "previous": null,
-  "data": [
-    {
-      "id": "reservation-uuid",
-      "branch": {},
-      "customer": {},
-      "tables": [],
-      "total_table_capacity": 6,
-      "guest_name": "Walk In Guest",
-      "guest_phone": "01700000009",
-      "reservation_date": "2026-10-12",
-      "reservation_time": "19:30:00",
-      "number_of_guests": 5,
-      "status": "CONFIRMED",
-      "source": "phone",
-      "note": "Window side",
-      "created_at": "2026-10-12T00:00:00Z",
-      "updated_at": "2026-10-12T00:00:00Z"
-    }
-  ]
-}
-```
-
 ### Get Reservation
 
 Endpoint:
 
 `GET /api/reservations/{id}/`
-
-Response body:
-
-```json
-{
-  "success": true,
-  "message": "Data retrieved successfully",
-  "data": {
-    "id": "reservation-uuid",
-    "branch": {},
-    "customer": {},
-    "tables": [],
-    "total_table_capacity": 6,
-    "guest_name": "Walk In Guest",
-    "guest_phone": "01700000009",
-    "reservation_date": "2026-10-12",
-    "reservation_time": "19:30:00",
-    "number_of_guests": 5,
-    "status": "CONFIRMED",
-    "source": "phone",
-    "note": "Window side",
-    "created_at": "2026-10-12T00:00:00Z",
-    "updated_at": "2026-10-12T00:00:00Z"
-  }
-}
-```
 
 ### Create Reservation
 
