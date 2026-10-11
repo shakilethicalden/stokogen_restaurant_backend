@@ -1,6 +1,7 @@
 import uuid
 
 from django.db import models
+from django.utils import timezone
 
 
 class CustomerModel(models.Model):
@@ -71,3 +72,126 @@ class ReservationModel(models.Model):
     def __str__(self):
         guest = self.customer.full_name if self.customer else self.guest_name or "Guest"
         return f"{guest} - {self.reservation_date} {self.reservation_time}"
+
+
+class OrderModel(models.Model):
+    class OrderType(models.TextChoices):
+        DINE_IN = "DINE_IN", "Dine In"
+        TAKEAWAY = "TAKEAWAY", "Takeaway"
+        DELIVERY = "DELIVERY", "Delivery"
+        ONLINE = "ONLINE", "Online"
+
+    class PaymentStatus(models.TextChoices):
+        UNPAID = "UNPAID", "Unpaid"
+        PARTIAL = "PARTIAL", "Partial"
+        PAID = "PAID", "Paid"
+        REFUNDED = "REFUNDED", "Refunded"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    order_number = models.CharField(max_length=30, editable=False)
+    branch = models.ForeignKey("branches.BranchModel", on_delete=models.CASCADE, related_name="orders")
+    customer = models.ForeignKey(
+        "CustomerModel", on_delete=models.SET_NULL, related_name="orders", null=True, blank=True
+    )
+    table = models.ForeignKey(
+        "branches.TableModel", on_delete=models.SET_NULL, related_name="orders", null=True, blank=True
+    )
+    waiter = models.ForeignKey(
+        "staff_management.StaffModel", on_delete=models.SET_NULL, related_name="waiter_orders", null=True, blank=True
+    )
+    cashier = models.ForeignKey(
+        "staff_management.StaffModel", on_delete=models.SET_NULL, related_name="cashier_orders", null=True, blank=True
+    )
+    guest_count = models.PositiveIntegerField(null=True, blank=True)
+    order_type = models.CharField(max_length=20, choices=OrderType.choices, default=OrderType.DINE_IN)
+    subtotal = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    discount_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    tax_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    service_charge = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    delivery_charge = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    paid_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    payment_status = models.CharField(max_length=20, choices=PaymentStatus.choices, default=PaymentStatus.UNPAID)
+    notes = models.TextField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ("-created_at", "id")
+        constraints = [
+            models.UniqueConstraint(fields=("branch", "order_number"), name="unique_order_number_per_branch"),
+        ]
+
+    @property
+    def payable_amount(self):
+        return self.subtotal - self.discount_amount + self.tax_amount + self.service_charge + self.delivery_charge
+
+    def __str__(self):
+        return f"{self.order_number} - {self.branch.name}"
+
+    @classmethod
+    def generate_order_number(cls, branch):
+        date_part = timezone.localdate().strftime("%Y%m%d")
+        prefix = f"ORD-{date_part}-"
+        last_order = (
+            cls.objects.select_for_update()
+            .filter(branch=branch, order_number__startswith=prefix)
+            .order_by("-order_number")
+            .first()
+        )
+        next_number = 1
+        if last_order:
+            next_number = int(last_order.order_number.rsplit("-", 1)[-1]) + 1
+        return f"{prefix}{next_number:04d}"
+
+
+class OrderItemModel(models.Model):
+    class KitchenStatus(models.TextChoices):
+        PENDING = "PENDING", "Pending"
+        PREPARING = "PREPARING", "Preparing"
+        READY = "READY", "Ready"
+        SERVED = "SERVED", "Served"
+        CANCELLED = "CANCELLED", "Cancelled"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    order = models.ForeignKey("OrderModel", on_delete=models.CASCADE, related_name="items")
+    menu_item = models.ForeignKey(
+        "menu_management.MenuItem", on_delete=models.SET_NULL, related_name="order_items", null=True, blank=True
+    )
+    variant = models.ForeignKey(
+        "menu_management.MenuItemVariant", on_delete=models.SET_NULL, related_name="order_items", null=True, blank=True
+    )
+    combo = models.ForeignKey(
+        "menu_management.ComboMeal", on_delete=models.SET_NULL, related_name="order_items", null=True, blank=True
+    )
+    item_name = models.CharField(max_length=255)
+    quantity = models.PositiveIntegerField(default=1)
+    unit_price = models.DecimalField(max_digits=10, decimal_places=2)
+    total_price = models.DecimalField(max_digits=10, decimal_places=2)
+    kitchen_status = models.CharField(max_length=20, choices=KitchenStatus.choices, default=KitchenStatus.PENDING)
+    note = models.TextField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ("created_at", "id")
+
+    def __str__(self):
+        return f"{self.item_name} x {self.quantity}"
+
+
+class OrderItemAddonModel(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    order_item = models.ForeignKey("OrderItemModel", on_delete=models.CASCADE, related_name="addons")
+    addon = models.ForeignKey(
+        "menu_management.MenuItemAddon", on_delete=models.SET_NULL, related_name="order_item_addons", null=True, blank=True
+    )
+    name = models.CharField(max_length=100)
+    price = models.DecimalField(max_digits=8, decimal_places=2)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ("created_at", "id")
+
+    def __str__(self):
+        return f"{self.name} (+{self.price})"

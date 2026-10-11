@@ -1,9 +1,19 @@
 from django.db.models import Sum
+from decimal import Decimal
 from rest_framework import serializers
 
 from branches.models import BranchModel, TableModel
 from branches.serializers import BranchLiteSerializer, BranchSerializer, TableLiteSerializer
-from order_management.models import CustomerModel, ReservationModel
+from menu_management.models import ComboMeal, MenuItem, MenuItemAddon, MenuItemVariant
+from order_management.models import (
+    CustomerModel,
+    OrderItemAddonModel,
+    OrderItemModel,
+    OrderModel,
+    ReservationModel,
+)
+from staff_management.models import StaffModel
+from staff_management.serializers import StaffSerializer
 from users_auth.models import BusinessModel, User
 
 
@@ -204,3 +214,265 @@ class ReservationSerializer(BranchOwnedValidationMixin, serializers.ModelSeriali
         if tables is not None:
             reservation.tables.set(tables)
         return reservation
+
+
+class OrderItemAddonSerializer(serializers.ModelSerializer):
+    addon_id = serializers.PrimaryKeyRelatedField(
+        queryset=MenuItemAddon.objects.select_related("food_item", "food_item__category", "food_item__category__branch"),
+        source="addon",
+        write_only=True,
+    )
+
+    class Meta:
+        model = OrderItemAddonModel
+        fields = ("id", "addon", "addon_id", "name", "price", "created_at", "updated_at")
+        read_only_fields = ("id", "addon", "name", "price", "created_at", "updated_at")
+
+
+class OrderItemSerializer(serializers.ModelSerializer):
+    menu_item_id = serializers.PrimaryKeyRelatedField(
+        queryset=MenuItem.objects.select_related("category", "category__branch"),
+        source="menu_item",
+        write_only=True,
+        required=False,
+        allow_null=True,
+    )
+    variant_id = serializers.PrimaryKeyRelatedField(
+        queryset=MenuItemVariant.objects.select_related("food_item", "food_item__category", "food_item__category__branch"),
+        source="variant",
+        write_only=True,
+        required=False,
+        allow_null=True,
+    )
+    combo_id = serializers.PrimaryKeyRelatedField(
+        queryset=ComboMeal.objects.select_related("branch"),
+        source="combo",
+        write_only=True,
+        required=False,
+        allow_null=True,
+    )
+    addons = OrderItemAddonSerializer(many=True, required=False)
+
+    class Meta:
+        model = OrderItemModel
+        fields = (
+            "id",
+            "menu_item",
+            "menu_item_id",
+            "variant",
+            "variant_id",
+            "combo",
+            "combo_id",
+            "item_name",
+            "quantity",
+            "unit_price",
+            "total_price",
+            "kitchen_status",
+            "note",
+            "addons",
+            "created_at",
+            "updated_at",
+        )
+        read_only_fields = (
+            "id",
+            "menu_item",
+            "variant",
+            "combo",
+            "item_name",
+            "unit_price",
+            "total_price",
+            "created_at",
+            "updated_at",
+        )
+
+
+class OrderSerializer(BranchOwnedValidationMixin, serializers.ModelSerializer):
+    branch = BranchLiteSerializer(read_only=True)
+    branch_id = serializers.PrimaryKeyRelatedField(queryset=BranchModel.objects.all(), source="branch", write_only=True)
+    customer = CustomerLiteSerializer(read_only=True)
+    customer_id = serializers.PrimaryKeyRelatedField(
+        queryset=CustomerModel.objects.select_related("branch", "branch__business"),
+        source="customer",
+        write_only=True,
+        required=False,
+        allow_null=True,
+    )
+    table = TableLiteSerializer(read_only=True)
+    table_id = serializers.PrimaryKeyRelatedField(
+        queryset=TableModel.objects.select_related("branch", "branch__business"),
+        source="table",
+        write_only=True,
+        required=False,
+        allow_null=True,
+    )
+    waiter = StaffSerializer(read_only=True)
+    waiter_id = serializers.PrimaryKeyRelatedField(
+        queryset=StaffModel.objects.select_related("business", "branch"),
+        source="waiter",
+        write_only=True,
+        required=False,
+        allow_null=True,
+    )
+    cashier = StaffSerializer(read_only=True)
+    cashier_id = serializers.PrimaryKeyRelatedField(
+        queryset=StaffModel.objects.select_related("business", "branch"),
+        source="cashier",
+        write_only=True,
+        required=False,
+        allow_null=True,
+    )
+    items = OrderItemSerializer(many=True)
+    payable_amount = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
+
+    class Meta:
+        model = OrderModel
+        fields = (
+            "id",
+            "order_number",
+            "branch",
+            "branch_id",
+            "customer",
+            "customer_id",
+            "table",
+            "table_id",
+            "waiter",
+            "waiter_id",
+            "cashier",
+            "cashier_id",
+            "guest_count",
+            "order_type",
+            "subtotal",
+            "discount_amount",
+            "tax_amount",
+            "service_charge",
+            "delivery_charge",
+            "paid_amount",
+            "payable_amount",
+            "payment_status",
+            "notes",
+            "items",
+            "created_at",
+            "updated_at",
+        )
+        read_only_fields = ("id", "order_number", "branch", "customer", "table", "waiter", "cashier", "subtotal", "payment_status", "created_at", "updated_at")
+        validators = []
+
+    def validate(self, attrs):
+        branch = attrs.get("branch", getattr(self.instance, "branch", None))
+        self.validate_owned_branch(branch)
+        customer = attrs.get("customer", getattr(self.instance, "customer", None))
+        table = attrs.get("table", getattr(self.instance, "table", None))
+        waiter = attrs.get("waiter", getattr(self.instance, "waiter", None))
+        cashier = attrs.get("cashier", getattr(self.instance, "cashier", None))
+        order_type = attrs.get("order_type", getattr(self.instance, "order_type", OrderModel.OrderType.DINE_IN))
+        items = attrs.get("items")
+
+        if not self.instance and not items:
+            raise serializers.ValidationError({"items": "At least one order item is required."})
+        if branch and customer and customer.branch_id != branch.id:
+            raise serializers.ValidationError({"customer_id": "Customer must belong to the selected branch."})
+        if branch and table and table.branch_id != branch.id:
+            raise serializers.ValidationError({"table_id": "Table must belong to the selected branch."})
+        if order_type == OrderModel.OrderType.DINE_IN and not table:
+            raise serializers.ValidationError({"table_id": "Table is required for dine-in orders."})
+        self._validate_staff(waiter, branch, StaffModel.Role.WAITER, "waiter_id")
+        self._validate_staff(cashier, branch, StaffModel.Role.CASHIER, "cashier_id")
+        if items is not None:
+            self._validate_items(items, branch)
+        return attrs
+
+    def _validate_staff(self, staff, branch, role, field):
+        if not staff:
+            return
+        if staff.branch_id != branch.id or staff.role != role or staff.status != "active":
+            raise serializers.ValidationError({field: f"Select an active {role} staff member in this branch."})
+
+    def _validate_items(self, items, branch):
+        for item in items:
+            menu_item = item.get("menu_item")
+            variant = item.get("variant")
+            combo = item.get("combo")
+            if bool(combo) == bool(menu_item):
+                raise serializers.ValidationError({"items": "Each item must use either menu_item_id or combo_id."})
+            if menu_item and menu_item.category.branch_id != branch.id:
+                raise serializers.ValidationError({"menu_item_id": "Menu item must belong to the selected branch."})
+            if combo and combo.branch_id != branch.id:
+                raise serializers.ValidationError({"combo_id": "Combo must belong to the selected branch."})
+            if menu_item and not variant:
+                variant = menu_item.variants.filter(is_default=True, is_available=True, is_deleted=False).first()
+                if not variant:
+                    raise serializers.ValidationError({"variant_id": "Select a variant for this menu item."})
+                item["variant"] = variant
+            if variant and (not menu_item or variant.food_item_id != menu_item.id):
+                raise serializers.ValidationError({"variant_id": "Variant must belong to the selected menu item."})
+            for addon_data in item.get("addons", []):
+                addon = addon_data["addon"]
+                if not menu_item or addon.food_item_id != menu_item.id:
+                    raise serializers.ValidationError({"addon_id": "Addon must belong to the selected menu item."})
+
+    def _price_for_item(self, item_data):
+        combo = item_data.get("combo")
+        menu_item = item_data.get("menu_item")
+        variant = item_data.get("variant")
+        if combo:
+            return combo.name, combo.combo_price
+        if variant:
+            return f"{menu_item.name} - {variant.name}", variant.final_price
+        return menu_item.name, Decimal("0.00")
+
+    def _sync_items(self, order, items):
+        order.items.all().delete()
+        subtotal = Decimal("0.00")
+        for item_data in items:
+            addon_data = item_data.pop("addons", [])
+            quantity = item_data.get("quantity", 1)
+            item_name, unit_price = self._price_for_item(item_data)
+            addon_total = sum((data["addon"].price for data in addon_data), Decimal("0.00"))
+            total_price = (unit_price + addon_total) * quantity
+            order_item = OrderItemModel.objects.create(
+                order=order,
+                item_name=item_name,
+                unit_price=unit_price,
+                total_price=total_price,
+                **item_data,
+            )
+            for addon_item in addon_data:
+                addon = addon_item["addon"]
+                OrderItemAddonModel.objects.create(
+                    order_item=order_item,
+                    addon=addon,
+                    name=addon.name,
+                    price=addon.price,
+                )
+            subtotal += total_price
+        order.subtotal = subtotal
+        self._set_payment_status(order)
+        order.save(update_fields=("subtotal", "payment_status", "updated_at"))
+
+    def _set_payment_status(self, order):
+        payable = order.payable_amount
+        if order.paid_amount <= 0:
+            order.payment_status = OrderModel.PaymentStatus.UNPAID
+        elif order.paid_amount < payable:
+            order.payment_status = OrderModel.PaymentStatus.PARTIAL
+        else:
+            order.payment_status = OrderModel.PaymentStatus.PAID
+
+    def create(self, validated_data):
+        items = validated_data.pop("items")
+        branch = validated_data["branch"]
+        if not validated_data.get("order_number"):
+            validated_data["order_number"] = OrderModel.generate_order_number(branch)
+        order = OrderModel.objects.create(**validated_data)
+        self._sync_items(order, items)
+        return order
+
+    def update(self, instance, validated_data):
+        items = validated_data.pop("items", None)
+        for field, value in validated_data.items():
+            setattr(instance, field, value)
+        self._set_payment_status(instance)
+        instance.save()
+        if items is not None:
+            self._sync_items(instance, items)
+        return instance

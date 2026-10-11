@@ -2,7 +2,8 @@ from rest_framework import status
 from rest_framework.test import APITestCase
 
 from branches.models import BranchModel, TableModel
-from order_management.models import CustomerModel, ReservationModel
+from menu_management.models import MenuCategory, MenuItem, MenuItemAddon, MenuItemVariant
+from order_management.models import CustomerModel, OrderModel, ReservationModel
 from staff_management.models import StaffModel
 from users_auth.models import BusinessModel, User
 
@@ -26,6 +27,22 @@ class CustomerAndReservationAPITests(APITestCase):
         cls.table_one = TableModel.objects.create(branch=cls.branch, table_number="T1", capacity=2)
         cls.table_two = TableModel.objects.create(branch=cls.branch, table_number="T2", capacity=4)
         cls.other_table = TableModel.objects.create(branch=cls.other_branch, table_number="O1", capacity=4)
+        cls.waiter = StaffModel.objects.create(
+            business=cls.business, branch=cls.branch, full_name="Order Waiter",
+            email="order-waiter@example.com", join_date="2026-10-11", role=StaffModel.Role.WAITER,
+        )
+        cls.cashier = StaffModel.objects.create(
+            business=cls.business, branch=cls.branch, full_name="Order Cashier",
+            email="order-cashier@example.com", join_date="2026-10-11", role=StaffModel.Role.CASHIER,
+        )
+        cls.category = MenuCategory.objects.create(branch=cls.branch, name="Main")
+        cls.menu_item = MenuItem.objects.create(
+            category=cls.category, name="Burger", sku="BURGER-1", preparation_time=15,
+        )
+        cls.variant = MenuItemVariant.objects.create(
+            food_item=cls.menu_item, name="Regular", sku="BURGER-REG", base_price="100.00", is_default=True,
+        )
+        cls.addon = MenuItemAddon.objects.create(food_item=cls.menu_item, name="Cheese", price="10.00")
 
     def customer_payload(self, **overrides):
         data = {
@@ -187,6 +204,80 @@ class CustomerAndReservationAPITests(APITestCase):
             format="json",
         )
         self.assertEqual(response.status_code, 400)
+
+    def order_payload(self, customer=None, **overrides):
+        data = {
+            "branch_id": str(self.branch.pk),
+            "customer_id": str(customer.pk) if customer else None,
+            "table_id": str(self.table_one.pk),
+            "waiter_id": str(self.waiter.pk),
+            "cashier_id": str(self.cashier.pk),
+            "guest_count": 2,
+            "order_type": OrderModel.OrderType.DINE_IN,
+            "discount_amount": "5.00",
+            "tax_amount": "2.00",
+            "service_charge": "3.00",
+            "delivery_charge": "0.00",
+            "paid_amount": "50.00",
+            "notes": "No onion",
+            "items": [
+                {
+                    "menu_item_id": str(self.menu_item.pk),
+                    "variant_id": str(self.variant.pk),
+                    "quantity": 2,
+                    "note": "Well done",
+                    "addons": [{"addon_id": str(self.addon.pk)}],
+                }
+            ],
+        }
+        data.update(overrides)
+        return data
+
+    def test_business_admin_can_create_order_with_items_and_addons(self):
+        customer = CustomerModel.objects.create(branch=self.branch, full_name="Order Customer")
+        self.client.force_authenticate(self.owner)
+        response = self.client.post("/api/orders/", self.order_payload(customer), format="json")
+        self.assertEqual(response.status_code, 201, response.data)
+        data = response.data["data"]
+        self.assertRegex(data["order_number"], r"^ORD-\d{8}-0001$")
+        self.assertEqual(data["subtotal"], "220.00")
+        self.assertEqual(data["payable_amount"], "220.00")
+        self.assertEqual(data["payment_status"], OrderModel.PaymentStatus.PARTIAL)
+        self.assertEqual(data["items"][0]["item_name"], "Burger - Regular")
+        self.assertEqual(data["items"][0]["unit_price"], "100.00")
+        self.assertEqual(data["items"][0]["total_price"], "220.00")
+        self.assertEqual(data["items"][0]["addons"][0]["name"], "Cheese")
+        self.table_one.refresh_from_db()
+        self.assertEqual(self.table_one.status, TableModel.TableStatus.OCCUPIED)
+
+    def test_order_number_is_serial_per_branch_and_payment_releases_table(self):
+        customer = CustomerModel.objects.create(branch=self.branch, full_name="Order Customer")
+        self.client.force_authenticate(self.owner)
+        first = self.client.post("/api/orders/", self.order_payload(customer, paid_amount="0.00"), format="json")
+        second = self.client.post("/api/orders/", self.order_payload(customer, table_id=str(self.table_two.pk), paid_amount="220.00"), format="json")
+        self.assertEqual(first.status_code, 201, first.data)
+        self.assertEqual(second.status_code, 201, second.data)
+        self.assertTrue(first.data["data"]["order_number"].endswith("0001"))
+        self.assertTrue(second.data["data"]["order_number"].endswith("0002"))
+        self.assertEqual(second.data["data"]["payment_status"], OrderModel.PaymentStatus.PAID)
+        self.table_two.refresh_from_db()
+        self.assertEqual(self.table_two.status, TableModel.TableStatus.AVAILABLE)
+
+    def test_order_validation(self):
+        customer = CustomerModel.objects.create(branch=self.branch, full_name="Order Customer")
+        self.client.force_authenticate(self.owner)
+        self.assertEqual(
+            self.client.post("/api/orders/", self.order_payload(customer, table_id=str(self.other_table.pk)), format="json").status_code,
+            400,
+        )
+        self.assertEqual(
+            self.client.post("/api/orders/", self.order_payload(customer, waiter_id=str(self.cashier.pk)), format="json").status_code,
+            400,
+        )
+        self.assertEqual(
+            self.client.post("/api/orders/", self.order_payload(customer, items=[]), format="json").status_code,
+            400,
+        )
         response = self.client.post(
             "/api/reservations/",
             {

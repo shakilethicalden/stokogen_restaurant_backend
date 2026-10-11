@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from order_management.models import CustomerModel, ReservationModel
+from order_management.models import CustomerModel, OrderItemAddonModel, OrderItemModel, OrderModel, ReservationModel
 
 
 @admin.register(CustomerModel)
@@ -16,3 +16,32 @@ class ReservationAdmin(admin.ModelAdmin):
     list_filter = ("status", "source", "reservation_date", "branch")
     search_fields = ("customer__full_name", "customer__email", "customer__phone", "branch__name", "note")
     filter_horizontal = ("tables",)
+
+
+class OrderItemAddonInline(admin.TabularInline):
+    model = OrderItemAddonModel
+    extra = 0
+    readonly_fields = ("name", "price")
+
+
+class OrderItemInline(admin.TabularInline):
+    model = OrderItemModel
+    extra = 0
+    readonly_fields = ("item_name", "unit_price", "total_price")
+
+
+@admin.register(OrderModel)
+class OrderAdmin(admin.ModelAdmin):
+    list_display = ("order_number", "branch", "table", "customer", "order_type", "payment_status", "subtotal", "paid_amount", "created_at")
+    list_filter = ("order_type", "payment_status", "branch", "created_at")
+    search_fields = ("order_number", "customer__full_name", "customer__phone", "table__table_number", "notes")
+    readonly_fields = ("order_number", "subtotal", "payment_status")
+    inlines = (OrderItemInline,)
+
+
+@admin.register(OrderItemModel)
+class OrderItemAdmin(admin.ModelAdmin):
+    list_display = ("order", "item_name", "quantity", "unit_price", "total_price", "kitchen_status")
+    list_filter = ("kitchen_status",)
+    search_fields = ("order__order_number", "item_name", "note")
+    inlines = (OrderItemAddonInline,)

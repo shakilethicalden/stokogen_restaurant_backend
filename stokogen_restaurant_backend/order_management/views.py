@@ -7,8 +7,14 @@ from branches.models import TableModel
 from core.utils.pagination import BasePagination
 from core.utils.plan_limits import get_plan_limit
 from core.utils.viewsets import BaseModelViewSet
-from order_management.models import CustomerModel, ReservationModel
-from order_management.serializers import CustomerSerializer, ReservationSerializer, get_user_business, get_user_staff
+from order_management.models import CustomerModel, OrderModel, ReservationModel
+from order_management.serializers import (
+    CustomerSerializer,
+    OrderSerializer,
+    ReservationSerializer,
+    get_user_business,
+    get_user_staff,
+)
 from users_auth.models import User
 
 
@@ -153,3 +159,88 @@ class ReservationViewSet(OrderManagementAccessMixin, BaseModelViewSet):
                 release_ids.append(table_id)
         if release_ids:
             TableModel.objects.filter(id__in=release_ids).update(status=TableModel.TableStatus.AVAILABLE)
+
+
+class OrderViewSet(OrderManagementAccessMixin, BaseModelViewSet):
+    serializer_class = OrderSerializer
+    filter_backends = (filters.SearchFilter, filters.OrderingFilter)
+    search_fields = (
+        "order_number",
+        "customer__full_name",
+        "customer__phone",
+        "table__table_number",
+        "waiter__full_name",
+        "cashier__full_name",
+        "notes",
+        "items__item_name",
+    )
+    ordering_fields = ("order_number", "created_at", "updated_at", "subtotal", "paid_amount", "payment_status", "order_type")
+    ordering = ("-created_at", "id")
+
+    def get_queryset(self):
+        queryset = (
+            OrderModel.objects.select_related(
+                "branch",
+                "branch__business",
+                "customer",
+                "customer__branch",
+                "table",
+                "table__branch",
+                "waiter",
+                "cashier",
+            )
+            .prefetch_related("items", "items__addons")
+            .distinct()
+        )
+        for param in ("branch_id", "customer_id", "table_id", "waiter_id", "cashier_id"):
+            value = self.request.query_params.get(param)
+            if value:
+                queryset = queryset.filter(**{param: serializers.UUIDField().run_validation(value)})
+        for param in ("order_type", "payment_status"):
+            value = self.request.query_params.get(param)
+            if value:
+                queryset = queryset.filter(**{param: value})
+        return self.scope_queryset_to_user(queryset)
+
+    def _sync_table_status(self, order, previous_table_id=None):
+        touched_ids = {table_id for table_id in (previous_table_id, order.table_id) if table_id}
+        if order.order_type == OrderModel.OrderType.DINE_IN and order.table_id:
+            TableModel.objects.filter(pk=order.table_id).update(status=TableModel.TableStatus.OCCUPIED)
+        for table_id in touched_ids - {order.table_id}:
+            if not OrderModel.objects.filter(
+                table_id=table_id,
+                order_type=OrderModel.OrderType.DINE_IN,
+                payment_status__in=(OrderModel.PaymentStatus.UNPAID, OrderModel.PaymentStatus.PARTIAL),
+            ).exclude(pk=order.pk).exists():
+                TableModel.objects.filter(pk=table_id).update(status=TableModel.TableStatus.AVAILABLE)
+        if order.payment_status == OrderModel.PaymentStatus.PAID and order.table_id:
+            if not OrderModel.objects.filter(
+                table_id=order.table_id,
+                order_type=OrderModel.OrderType.DINE_IN,
+                payment_status__in=(OrderModel.PaymentStatus.UNPAID, OrderModel.PaymentStatus.PARTIAL),
+            ).exclude(pk=order.pk).exists():
+                TableModel.objects.filter(pk=order.table_id).update(status=TableModel.TableStatus.AVAILABLE)
+
+    @transaction.atomic
+    def perform_create(self, serializer):
+        order = serializer.save()
+        self._sync_table_status(order)
+
+    @transaction.atomic
+    def perform_update(self, serializer):
+        previous_table_id = serializer.instance.table_id
+        order = serializer.save()
+        self._sync_table_status(order, previous_table_id)
+
+    @transaction.atomic
+    def perform_destroy(self, instance):
+        table_id = instance.table_id
+        pk = instance.pk
+        instance.delete()
+        if table_id and not OrderModel.objects.filter(
+            table_id=table_id,
+            order_type=OrderModel.OrderType.DINE_IN,
+            payment_status__in=(OrderModel.PaymentStatus.UNPAID, OrderModel.PaymentStatus.PARTIAL),
+        ).exclude(pk=pk).exists():
+            TableModel.objects.filter(pk=table_id).update(status=TableModel.TableStatus.AVAILABLE)
+

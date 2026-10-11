@@ -1726,320 +1726,6 @@ Response body:
 }
 ```
 
-## Order Management
-
-Customer endpoints are available at `/api/customers/`.
-
-Reservation endpoints are available at `/api/reservations/`.
-
-Permission behavior:
-
-| User role | Access |
-| --- | --- |
-| Super Admin | Can list/retrieve all customers and reservations. Cannot create, update, or delete. |
-| Business Admin | Can create, list, retrieve, update, and delete customers/reservations for their own business branches. |
-| Active branch staff | Can create, list, retrieve, update, and delete customers/reservations for their assigned branch. |
-| Other roles | No access. |
-
-### List Customers
-
-Endpoint:
-
-`GET /api/customers/`
-
-Query parameters:
-
-| Name | Notes |
-| --- | --- |
-| `branch_id` | Optional branch UUID filter. |
-| `search` | Searches full name, email, phone, address, and branch name. |
-| `ordering` | One of `full_name`, `loyalty_points`, `created_at`, `updated_at`; prefix with `-` for descending. |
-| `page`, `page_size` | Pagination. |
-
-### Get Customer
-
-Endpoint:
-
-`GET /api/customers/{id}/`
-
-### Create Customer
-
-Endpoint:
-
-`POST /api/customers/`
-
-Request body:
-
-```json
-{
-  "branch_id": "branch-uuid",
-  "full_name": "Customer One",
-  "email": "customer@example.com",
-  "phone": "01700000001",
-  "address": "42 Food Street"
-}
-```
-
-Response body:
-
-```json
-{
-    "success": true,
-    "message": "Created successfully",
-    "data": {
-        "id": "fdaedaff-787b-40d4-8efa-3f4bdc2df401",
-        "branch": {
-            "id": "96806f83-7690-4657-a27e-9a9e7f893596",
-            "name": "New Main Branch",
-            "business": {
-                "id": "0924f6b7-c78b-41e1-b70a-b3d22a23cb00",
-                "user_details": {
-                    "id": "687061e4-9906-47ac-ae5c-e8dd91c87715",
-                    "username": "owner@example.com",
-                    "email": "owner@example.com",
-                    "role": "BUSINESS_ADMIN"
-                },
-                "name": "Demo Restaurant",
-                "contact_person": "Business Owner",
-                "email": "restaurant@example.com",
-                "phone_number": "01700000001",
-                "is_active": true
-            },
-            "business_id": "0924f6b7-c78b-41e1-b70a-b3d22a23cb00",
-            "address": "42 Food Street",
-            "phone_number": "01700000001",
-            "branch_manager": {
-                "id": "4a94eae7-07f7-4041-b29c-dc27bbc6ceac",
-                "user_id": "3e0508e3-8a6c-4cba-aec6-d645cb82fa0e",
-                "full_name": "New Staff with manager",
-                "business_id": "0924f6b7-c78b-41e1-b70a-b3d22a23cb00",
-                "branch_id": "96806f83-7690-4657-a27e-9a9e7f893596",
-                "email": "staff3@example.com",
-                "phone": "017000000023",
-                "join_date": "2026-10-11",
-                "role": "MANAGER",
-                "status": "active",
-                "created_at": "2026-10-11T18:47:22.102191Z",
-                "updated_at": "2026-10-11T18:47:22.102204Z"
-            },
-            "opening_time": "09:00:00",
-            "closing_time": "22:00:00",
-            "vat_tax_percentage": "5.00",
-            "map_url": "https://maps.example.com/main",
-            "status": "active",
-            "created_at": "2026-10-11T18:15:54.521506Z",
-            "updated_at": "2026-10-11T18:47:54.939690Z"
-        },
-        "full_name": "Customer One",
-        "email": "customer@example.com",
-        "phone": "01700000001",
-        "address": "42 Food Street",
-        "loyalty_points": 0,
-        "created_at": "2026-10-11T20:11:23.395494Z",
-        "updated_at": "2026-10-11T20:11:23.395510Z"
-    }
-}
-```
-
-Notes:
-
-| Field | Required | Notes |
-| --- | --- | --- |
-| `branch_id` | Yes | Must be an allowed branch for the authenticated user. |
-| `full_name` | Yes | Customer full name. |
-| `email` | No | Must be unique inside the branch when provided. |
-| `phone` | No | Must be unique inside the branch when provided. |
-| `address` | No | Customer address. |
-| `loyalty_points` | Read-only | Returned in responses only. New customers always start at `0`. |
-
-Customer creation is blocked when the current business plan has reached its `customers` limit. A `null` limit means unlimited customers.
-
-### Update Customer
-
-Endpoint:
-
-`PUT /api/customers/{id}/`
-
-`PATCH /api/customers/{id}/`
-
-Request body:
-
-```json
-{
-  "phone": "01700000002",
-  "address": "Updated Address"
-}
-```
-
-### Delete Customer
-
-Endpoint:
-
-`DELETE /api/customers/{id}/`
-
-Response body:
-
-```json
-{
-  "success": true,
-  "message": "Deleted successfully",
-  "data": []
-}
-```
-
-### List Reservations
-
-Endpoint:
-
-`GET /api/reservations/`
-
-Query parameters:
-
-| Name | Notes |
-| --- | --- |
-| `branch_id` | Optional branch UUID filter. |
-| `customer_id` | Optional customer UUID filter. |
-| `reservation_date` | Optional date filter, format `YYYY-MM-DD`. |
-| `status` | Optional `PENDING`, `CONFIRMED`, `CANCELLED`, or `COMPLETED`. |
-| `source` | Optional `phone`, `web`, `app`, or `walk_in`. |
-| `search` | Searches customer name/email/phone, note, branch name, and table number. |
-| `ordering` | One of `reservation_date`, `reservation_time`, `number_of_guests`, `status`, `source`, `created_at`, `updated_at`; prefix with `-` for descending. |
-| `page`, `page_size` | Pagination. |
-
-Response body:
-### Get Reservation
-
-Endpoint:
-
-`GET /api/reservations/{id}/`
-
-### Create Reservation
-
-Endpoint:
-
-`POST /api/reservations/`
-
-Request body:
-
-```json
-{
-  "branch_id": "branch-uuid",
-  "customer_id": "customer-uuid",
-  "table_ids": ["table-uuid-1", "table-uuid-2"],
-  "guest_name": "Walk In Guest",
-  "guest_phone": "01700000009",
-  "reservation_date": "2026-10-12",
-  "reservation_time": "19:30:00",
-  "number_of_guests": 5,
-  "status": "CONFIRMED",
-  "source": "phone",
-  "note": "Window side"
-}
-```
-
-Response body:
-
-```json
-{
-    "success": true,
-    "message": "Created successfully",
-    "data": {
-        "id": "1ed9f030-347b-49d2-ab78-c802e6f49939",
-        "branch": {
-            "id": "96806f83-7690-4657-a27e-9a9e7f893596",
-            "name": "New Main Branch",
-            "address": "42 Food Street",
-            "phone_number": "01700000001",
-            "status": "active",
-            "business_id": "0924f6b7-c78b-41e1-b70a-b3d22a23cb00",
-            "business_name": "Demo Restaurant"
-        },
-        "customer": {
-            "id": "fdaedaff-787b-40d4-8efa-3f4bdc2df401",
-            "full_name": "Customer One",
-            "email": "customer@example.com",
-            "phone": "01700000001",
-            "loyalty_points": 0,
-            "branch_id": "96806f83-7690-4657-a27e-9a9e7f893596",
-            "branch_name": "New Main Branch"
-        },
-        "tables": [
-            {
-                "id": "595b8dcd-1e43-4545-bd88-04d43226b9d2",
-                "table_number": "T1",
-                "capacity": 4,
-                "status": "RESERVED",
-                "branch_id": "96806f83-7690-4657-a27e-9a9e7f893596",
-                "branch_name": "New Main Branch"
-            }
-        ],
-        "total_table_capacity": 4,
-        "guest_name": "Walk In Guest",
-        "guest_phone": "01700000009",
-        "reservation_date": "2026-10-12",
-        "reservation_time": "19:30:00",
-        "number_of_guests": 4,
-        "status": "CONFIRMED",
-        "source": "phone",
-        "note": "Window side",
-        "created_at": "2026-10-11T20:13:38.671513Z",
-        "updated_at": "2026-10-11T20:13:38.671524Z"
-    }
-}
-```
-
-Notes:
-
-| Field | Required | Notes |
-| --- | --- | --- |
-| `branch_id` | Yes | Must be an allowed branch for the authenticated user. |
-| `customer_id` | No | Customer must belong to the selected branch. Can be `null` when guest details are provided. |
-| `guest_name` | Conditionally | Required with `guest_phone` when `customer_id` is not provided. |
-| `guest_phone` | Conditionally | Required with `guest_name` when `customer_id` is not provided. |
-| `table_ids` | No | Select one or more tables, or leave empty/null and assign tables later. `table` is also accepted as a single table UUID or list. |
-| `reservation_date` | Yes | Format: `YYYY-MM-DD`. |
-| `reservation_time` | Yes | Format: `HH:MM:SS`. |
-| `number_of_guests` | Yes | When tables are selected, total table capacity must be equal to or greater than this number. |
-| `status` | No | `PENDING`, `CONFIRMED`, `CANCELLED`, or `COMPLETED`. Defaults to `PENDING`. |
-| `source` | No | `phone`, `web`, `app`, or `walk_in`. The typo value `walik_in` is accepted and saved as `walk_in`. |
-| `note` | No | Reservation note. |
-
-When a reservation is `PENDING` or `CONFIRMED`, selected tables are marked `RESERVED`. When it becomes `CANCELLED`, `COMPLETED`, or is deleted, tables are released back to `AVAILABLE` if no other active reservation uses them. Reservations can be created without tables and assigned later.
-
-### Update Reservation
-
-Endpoint:
-
-`PUT /api/reservations/{id}/`
-
-`PATCH /api/reservations/{id}/`
-
-Request body:
-
-```json
-{
-  "table_ids": ["table-uuid-2"],
-  "number_of_guests": 4,
-  "status": "CONFIRMED"
-}
-```
-
-### Delete Reservation
-
-Endpoint:
-
-`DELETE /api/reservations/{id}/`
-
-Response body:
-
-```json
-{
-  "success": true,
-  "message": "Deleted successfully",
-  "data": []
-}
-```
-
 ## Menu Management
 
 Menu endpoints follow the same ownership policy as branches and tables.
@@ -2700,6 +2386,524 @@ Validation highlights:
 | Applied offer items/categories must belong to the offer branch. | Offers |
 | Start date cannot be after end date. | Offers and combo meals |
 
+## Order Management
+
+Customer endpoints are available at `/api/customers/`.
+
+Reservation endpoints are available at `/api/reservations/`.
+
+Permission behavior:
+
+| User role | Access |
+| --- | --- |
+| Super Admin | Can list/retrieve all customers and reservations. Cannot create, update, or delete. |
+| Business Admin | Can create, list, retrieve, update, and delete customers/reservations for their own business branches. |
+| Active branch staff | Can create, list, retrieve, update, and delete customers/reservations for their assigned branch. |
+| Other roles | No access. |
+
+### List Customers
+
+Endpoint:
+
+`GET /api/customers/`
+
+Query parameters:
+
+| Name | Notes |
+| --- | --- |
+| `branch_id` | Optional branch UUID filter. |
+| `search` | Searches full name, email, phone, address, and branch name. |
+| `ordering` | One of `full_name`, `loyalty_points`, `created_at`, `updated_at`; prefix with `-` for descending. |
+| `page`, `page_size` | Pagination. |
+
+### Get Customer
+
+Endpoint:
+
+`GET /api/customers/{id}/`
+
+### Create Customer
+
+Endpoint:
+
+`POST /api/customers/`
+
+Request body:
+
+```json
+{
+  "branch_id": "branch-uuid",
+  "full_name": "Customer One",
+  "email": "customer@example.com",
+  "phone": "01700000001",
+  "address": "42 Food Street"
+}
+```
+
+Response body:
+
+```json
+{
+    "success": true,
+    "message": "Created successfully",
+    "data": {
+        "id": "fdaedaff-787b-40d4-8efa-3f4bdc2df401",
+        "branch": {
+            "id": "96806f83-7690-4657-a27e-9a9e7f893596",
+            "name": "New Main Branch",
+            "business": {
+                "id": "0924f6b7-c78b-41e1-b70a-b3d22a23cb00",
+                "user_details": {
+                    "id": "687061e4-9906-47ac-ae5c-e8dd91c87715",
+                    "username": "owner@example.com",
+                    "email": "owner@example.com",
+                    "role": "BUSINESS_ADMIN"
+                },
+                "name": "Demo Restaurant",
+                "contact_person": "Business Owner",
+                "email": "restaurant@example.com",
+                "phone_number": "01700000001",
+                "is_active": true
+            },
+            "business_id": "0924f6b7-c78b-41e1-b70a-b3d22a23cb00",
+            "address": "42 Food Street",
+            "phone_number": "01700000001",
+            "branch_manager": {
+                "id": "4a94eae7-07f7-4041-b29c-dc27bbc6ceac",
+                "user_id": "3e0508e3-8a6c-4cba-aec6-d645cb82fa0e",
+                "full_name": "New Staff with manager",
+                "business_id": "0924f6b7-c78b-41e1-b70a-b3d22a23cb00",
+                "branch_id": "96806f83-7690-4657-a27e-9a9e7f893596",
+                "email": "staff3@example.com",
+                "phone": "017000000023",
+                "join_date": "2026-10-11",
+                "role": "MANAGER",
+                "status": "active",
+                "created_at": "2026-10-11T18:47:22.102191Z",
+                "updated_at": "2026-10-11T18:47:22.102204Z"
+            },
+            "opening_time": "09:00:00",
+            "closing_time": "22:00:00",
+            "vat_tax_percentage": "5.00",
+            "map_url": "https://maps.example.com/main",
+            "status": "active",
+            "created_at": "2026-10-11T18:15:54.521506Z",
+            "updated_at": "2026-10-11T18:47:54.939690Z"
+        },
+        "full_name": "Customer One",
+        "email": "customer@example.com",
+        "phone": "01700000001",
+        "address": "42 Food Street",
+        "loyalty_points": 0,
+        "created_at": "2026-10-11T20:11:23.395494Z",
+        "updated_at": "2026-10-11T20:11:23.395510Z"
+    }
+}
+```
+
+Notes:
+
+| Field | Required | Notes |
+| --- | --- | --- |
+| `branch_id` | Yes | Must be an allowed branch for the authenticated user. |
+| `full_name` | Yes | Customer full name. |
+| `email` | No | Must be unique inside the branch when provided. |
+| `phone` | No | Must be unique inside the branch when provided. |
+| `address` | No | Customer address. |
+| `loyalty_points` | Read-only | Returned in responses only. New customers always start at `0`. |
+
+Customer creation is blocked when the current business plan has reached its `customers` limit. A `null` limit means unlimited customers.
+
+### Update Customer
+
+Endpoint:
+
+`PUT /api/customers/{id}/`
+
+`PATCH /api/customers/{id}/`
+
+Request body:
+
+```json
+{
+  "phone": "01700000002",
+  "address": "Updated Address"
+}
+```
+
+### Delete Customer
+
+Endpoint:
+
+`DELETE /api/customers/{id}/`
+
+Response body:
+
+```json
+{
+  "success": true,
+  "message": "Deleted successfully",
+  "data": []
+}
+```
+
+### List Reservations
+
+Endpoint:
+
+`GET /api/reservations/`
+
+Query parameters:
+
+| Name | Notes |
+| --- | --- |
+| `branch_id` | Optional branch UUID filter. |
+| `customer_id` | Optional customer UUID filter. |
+| `reservation_date` | Optional date filter, format `YYYY-MM-DD`. |
+| `status` | Optional `PENDING`, `CONFIRMED`, `CANCELLED`, or `COMPLETED`. |
+| `source` | Optional `phone`, `web`, `app`, or `walk_in`. |
+| `search` | Searches customer name/email/phone, note, branch name, and table number. |
+| `ordering` | One of `reservation_date`, `reservation_time`, `number_of_guests`, `status`, `source`, `created_at`, `updated_at`; prefix with `-` for descending. |
+| `page`, `page_size` | Pagination. |
+
+Response body:
+### Get Reservation
+
+Endpoint:
+
+`GET /api/reservations/{id}/`
+
+### Create Reservation
+
+Endpoint:
+
+`POST /api/reservations/`
+
+Request body:
+
+```json
+{
+  "branch_id": "branch-uuid",
+  "customer_id": "customer-uuid",
+  "table_ids": ["table-uuid-1", "table-uuid-2"],
+  "guest_name": "Walk In Guest",
+  "guest_phone": "01700000009",
+  "reservation_date": "2026-10-12",
+  "reservation_time": "19:30:00",
+  "number_of_guests": 5,
+  "status": "CONFIRMED",
+  "source": "phone",
+  "note": "Window side"
+}
+```
+
+Response body:
+
+```json
+{
+    "success": true,
+    "message": "Created successfully",
+    "data": {
+        "id": "1ed9f030-347b-49d2-ab78-c802e6f49939",
+        "branch": {
+            "id": "96806f83-7690-4657-a27e-9a9e7f893596",
+            "name": "New Main Branch",
+            "address": "42 Food Street",
+            "phone_number": "01700000001",
+            "status": "active",
+            "business_id": "0924f6b7-c78b-41e1-b70a-b3d22a23cb00",
+            "business_name": "Demo Restaurant"
+        },
+        "customer": {
+            "id": "fdaedaff-787b-40d4-8efa-3f4bdc2df401",
+            "full_name": "Customer One",
+            "email": "customer@example.com",
+            "phone": "01700000001",
+            "loyalty_points": 0,
+            "branch_id": "96806f83-7690-4657-a27e-9a9e7f893596",
+            "branch_name": "New Main Branch"
+        },
+        "tables": [
+            {
+                "id": "595b8dcd-1e43-4545-bd88-04d43226b9d2",
+                "table_number": "T1",
+                "capacity": 4,
+                "status": "RESERVED",
+                "branch_id": "96806f83-7690-4657-a27e-9a9e7f893596",
+                "branch_name": "New Main Branch"
+            }
+        ],
+        "total_table_capacity": 4,
+        "guest_name": "Walk In Guest",
+        "guest_phone": "01700000009",
+        "reservation_date": "2026-10-12",
+        "reservation_time": "19:30:00",
+        "number_of_guests": 4,
+        "status": "CONFIRMED",
+        "source": "phone",
+        "note": "Window side",
+        "created_at": "2026-10-11T20:13:38.671513Z",
+        "updated_at": "2026-10-11T20:13:38.671524Z"
+    }
+}
+```
+
+Notes:
+
+| Field | Required | Notes |
+| --- | --- | --- |
+| `branch_id` | Yes | Must be an allowed branch for the authenticated user. |
+| `customer_id` | No | Customer must belong to the selected branch. Can be `null` when guest details are provided. |
+| `guest_name` | Conditionally | Required with `guest_phone` when `customer_id` is not provided. |
+| `guest_phone` | Conditionally | Required with `guest_name` when `customer_id` is not provided. |
+| `table_ids` | No | Select one or more tables, or leave empty/null and assign tables later. `table` is also accepted as a single table UUID or list. |
+| `reservation_date` | Yes | Format: `YYYY-MM-DD`. |
+| `reservation_time` | Yes | Format: `HH:MM:SS`. |
+| `number_of_guests` | Yes | When tables are selected, total table capacity must be equal to or greater than this number. |
+| `status` | No | `PENDING`, `CONFIRMED`, `CANCELLED`, or `COMPLETED`. Defaults to `PENDING`. |
+| `source` | No | `phone`, `web`, `app`, or `walk_in`. The typo value `walik_in` is accepted and saved as `walk_in`. |
+| `note` | No | Reservation note. |
+
+When a reservation is `PENDING` or `CONFIRMED`, selected tables are marked `RESERVED`. When it becomes `CANCELLED`, `COMPLETED`, or is deleted, tables are released back to `AVAILABLE` if no other active reservation uses them. Reservations can be created without tables and assigned later.
+
+### Update Reservation
+
+Endpoint:
+
+`PUT /api/reservations/{id}/`
+
+`PATCH /api/reservations/{id}/`
+
+Request body:
+
+```json
+{
+  "table_ids": ["table-uuid-2"],
+  "number_of_guests": 4,
+  "status": "CONFIRMED"
+}
+```
+
+### Delete Reservation
+
+Endpoint:
+
+`DELETE /api/reservations/{id}/`
+
+Response body:
+
+```json
+{
+  "success": true,
+  "message": "Deleted successfully",
+  "data": []
+}
+```
+
+### Restaurant Order Flow
+
+Typical order flow:
+
+1. Create or select a customer. For walk-in orders, `customer_id` can be omitted.
+2. For dine-in orders, select a table and waiter.
+3. Create the order with `items`. Each item references either a menu item/variant or a combo.
+4. Addons are submitted under each item. The API snapshots addon name and price.
+5. The API generates `order_number`, calculates `subtotal`, item totals, `payable_amount`, and `payment_status`.
+6. Kitchen tracks each order item using `kitchen_status`.
+7. Cashier updates `paid_amount`; when the order is fully paid, the table is released back to `AVAILABLE`.
+
+### List Orders
+
+Endpoint:
+
+`GET /api/orders/`
+
+Query parameters:
+
+| Name | Notes |
+| --- | --- |
+| `branch_id` | Optional branch UUID filter. |
+| `customer_id` | Optional customer UUID filter. |
+| `table_id` | Optional table UUID filter. |
+| `waiter_id` | Optional waiter staff UUID filter. |
+| `cashier_id` | Optional cashier staff UUID filter. |
+| `order_type` | Optional `DINE_IN`, `TAKEAWAY`, `DELIVERY`, or `ONLINE`. |
+| `payment_status` | Optional `UNPAID`, `PARTIAL`, `PAID`, or `REFUNDED`. |
+| `search` | Searches order number, customer name/phone, table number, waiter, cashier, notes, and item name. |
+| `ordering` | One of `order_number`, `created_at`, `updated_at`, `subtotal`, `paid_amount`, `payment_status`, `order_type`; prefix with `-` for descending. |
+| `page`, `page_size` | Pagination. |
+
+### Create Order
+
+Endpoint:
+
+`POST /api/orders/`
+
+Request body:
+
+```json
+{
+  "branch_id": "branch-uuid",
+  "customer_id": "customer-uuid",
+  "table_id": "table-uuid",
+  "waiter_id": "waiter-staff-uuid",
+  "cashier_id": "cashier-staff-uuid",
+  "guest_count": 2,
+  "order_type": "DINE_IN",
+  "discount_amount": "5.00",
+  "tax_amount": "2.00",
+  "service_charge": "3.00",
+  "delivery_charge": "0.00",
+  "paid_amount": "50.00",
+  "notes": "No onion",
+  "items": [
+    {
+      "menu_item_id": "menu-item-uuid",
+      "variant_id": "variant-uuid",
+      "quantity": 2,
+      "note": "Well done",
+      "addons": [
+        {
+          "addon_id": "addon-uuid"
+        }
+      ]
+    }
+  ]
+}
+```
+
+Response body:
+
+```json
+{
+  "success": true,
+  "message": "Created successfully",
+  "data": {
+    "id": "order-uuid",
+    "order_number": "ORD-20261012-0001",
+    "branch": {},
+    "customer": {},
+    "table": {},
+    "waiter": {},
+    "cashier": {},
+    "guest_count": 2,
+    "order_type": "DINE_IN",
+    "subtotal": "220.00",
+    "discount_amount": "5.00",
+    "tax_amount": "2.00",
+    "service_charge": "3.00",
+    "delivery_charge": "0.00",
+    "paid_amount": "50.00",
+    "payable_amount": "220.00",
+    "payment_status": "PARTIAL",
+    "notes": "No onion",
+    "items": [
+      {
+        "id": "order-item-uuid",
+        "menu_item": "menu-item-uuid",
+        "variant": "variant-uuid",
+        "combo": null,
+        "item_name": "Burger - Regular",
+        "quantity": 2,
+        "unit_price": "100.00",
+        "total_price": "220.00",
+        "kitchen_status": "PENDING",
+        "note": "Well done",
+        "addons": [
+          {
+            "id": "order-item-addon-uuid",
+            "addon": "addon-uuid",
+            "name": "Cheese",
+            "price": "10.00",
+            "created_at": "2026-10-12T00:00:00Z",
+            "updated_at": "2026-10-12T00:00:00Z"
+          }
+        ],
+        "created_at": "2026-10-12T00:00:00Z",
+        "updated_at": "2026-10-12T00:00:00Z"
+      }
+    ],
+    "created_at": "2026-10-12T00:00:00Z",
+    "updated_at": "2026-10-12T00:00:00Z"
+  }
+}
+```
+
+Notes:
+
+| Field | Required | Notes |
+| --- | --- | --- |
+| `order_number` | Read-only | Generated per branch and date as `ORD-YYYYMMDD-0001`, `ORD-YYYYMMDD-0002`, etc. |
+| `customer_id` | No | Customer must belong to the selected branch when provided. |
+| `table_id` | Required for dine-in | Table must belong to the selected branch. |
+| `waiter_id` | No | Must be an active `WAITER` staff member in the selected branch. |
+| `cashier_id` | No | Must be an active `CASHIER` staff member in the selected branch. |
+| `order_type` | No | `DINE_IN`, `TAKEAWAY`, `DELIVERY`, or `ONLINE`. Defaults to `DINE_IN`. |
+| `subtotal` | Read-only | Sum of all item totals. |
+| `payment_status` | Read-only | Automatically becomes `UNPAID`, `PARTIAL`, or `PAID` based on `paid_amount` and payable amount. |
+| `items` | Yes | At least one item is required when creating an order. |
+| `menu_item_id` / `combo_id` | One required | Each item must use either a menu item or a combo, not both. |
+| `variant_id` | Required for menu items | If omitted, the default available variant is used when one exists. |
+| `addons` | No | Addons must belong to the selected menu item. Addon name and price are snapshotted. |
+| `kitchen_status` | No | `PENDING`, `PREPARING`, `READY`, `SERVED`, or `CANCELLED`. Defaults to `PENDING`. |
+
+For dine-in orders, the selected table is marked `OCCUPIED` while the order is unpaid or partially paid. When the order becomes fully paid, the table is released back to `AVAILABLE` if no other open dine-in order uses it.
+
+### Get Order
+
+Endpoint:
+
+`GET /api/orders/{id}/`
+
+Response body follows the same shape as the create order response.
+
+### Update Order
+
+Endpoint:
+
+`PUT /api/orders/{id}/`
+
+`PATCH /api/orders/{id}/`
+
+Request body example:
+
+```json
+{
+  "paid_amount": "220.00",
+  "items": [
+    {
+      "menu_item_id": "menu-item-uuid",
+      "variant_id": "variant-uuid",
+      "quantity": 2,
+      "kitchen_status": "READY",
+      "addons": [
+        {
+          "addon_id": "addon-uuid"
+        }
+      ]
+    }
+  ]
+}
+```
+
+When `items` is sent on update, the order item list is replaced and totals are recalculated. To update only payment or notes, omit `items`.
+
+### Delete Order
+
+Endpoint:
+
+`DELETE /api/orders/{id}/`
+
+Response body:
+
+```json
+{
+  "success": true,
+  "message": "Deleted successfully",
+  "data": []
+}
+```
+
 ## Tested Coverage
 
 The API test files cover:
@@ -2716,7 +2920,7 @@ The API test files cover:
 | Tables         | List, create, retrieve, own-branch validation, super admin write denial.                   |
 | Warehouses     | List, create, retrieve, update, delete, filters, permissions, incharge validation, default warehouse constraint. |
 | Staff          | List, create, retrieve, update, delete, permissions, branch scope, duplicate email, plan limits. |
-| Order Management | Customer CRUD, reservation CRUD, branch scope, staff scope, multiple tables, table capacity, table status sync. |
+| Order Management | Customer CRUD, reservation CRUD, order CRUD, branch scope, staff scope, multiple tables, order number sequencing, item/addon pricing, payment status, table status sync. |
 | Menu Management | Category, item, variant, addon, modifier, combo, offer creation and ownership validation. |
 | Permissions    | Business admin is denied super-admin plan writes; super admin is denied branch/table writes. |
 
@@ -2733,5 +2937,5 @@ Focused API test results:
 ```text
 staff_management: Found 9 tests, blocked before execution by PostgreSQL authentication failure for user "stokogen_restaurant_backend_user".
 branches.test_warehouses: Found 6 tests, blocked before execution by PostgreSQL authentication failure for user "stokogen_restaurant_backend_user".
-order_management: Ran 8 tests, OK.
+order_management: Ran 11 tests, OK.
 ```
