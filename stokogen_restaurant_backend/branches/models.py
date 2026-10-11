@@ -10,7 +10,7 @@ class BranchModel(models.Model):
     address = models.TextField(null=True, blank=True)
     phone_number = models.CharField(max_length=20, null=True, blank=True)
     branch_manager = models.ForeignKey(
-        "employee_management.StaffModel",
+        "staff_management.StaffModel",
         on_delete=models.SET_NULL,
         related_name="managed_branches",
         null=True,
@@ -62,7 +62,7 @@ class WarehouseModel(models.Model):
     address = models.TextField(null=True, blank=True)
     phone_number = models.CharField(max_length=20, null=True, blank=True)
     warehouse_incharge = models.ForeignKey(
-        'employee_management.StaffModel',
+        'staff_management.StaffModel',
         on_delete=models.SET_NULL,
         related_name="managed_warehouses",
         null=True,

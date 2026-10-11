@@ -150,7 +150,7 @@ class UsersAuthAPITests(APITestCase):
                 "description": "Business monthly plan",
                 "price": "79.99",
                 "plan_order_id": 2,
-                "limits": [{"code": "employees", "limit_value": 25}],
+                "limits": [{"code": "staffs", "limit_value": 25}],
             },
             format="json",
         )
@@ -181,7 +181,7 @@ class UsersAuthAPITests(APITestCase):
 
         created = self.client.post(
             "/api/plan-limits/",
-            {"plan_id": str(self.plan.id), "code": "employees", "limit_value": 10},
+            {"plan_id": str(self.plan.id), "code": "staffs", "limit_value": 10},
             format="json",
         )
         self.assertEqual(created.status_code, status.HTTP_201_CREATED)

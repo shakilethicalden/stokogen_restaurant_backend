@@ -28,7 +28,7 @@ Example POST body:
 may omit or clear `branch_id`; managers must supply an assigned branch. The server
 derives the business and prevents transfers between businesses. Email must be
 unique within the business, ignoring case. Creation respects the plan's
-`employees` limit. Roles and statuses use the StaffModel choices.
+`staffs` limit. Roles and statuses use the StaffModel choices.
 
 `id`, `business_id`, `user_id`, and timestamps are read-only. Staff records do not
 create login accounts or change authentication roles.
@@ -132,7 +132,7 @@ missing or inaccessible records return 404.
 
 ## Database migration
 
-The users_auth, branches, and employee_management migration history is included
+The users_auth, branches, and staff_management migration history is included
 with this change. Apply migrations before using these APIs:
 
 ```sh

@@ -1,7 +1,7 @@
 from rest_framework import serializers
 
 from branches.models import BranchModel
-from employee_management.models import StaffModel
+from staff_management.models import StaffModel
 from users_auth.models import User
 
 

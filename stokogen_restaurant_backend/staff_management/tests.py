@@ -1,7 +1,7 @@
 from rest_framework.test import APITestCase
 
 from branches.models import BranchModel
-from employee_management.models import StaffModel
+from staff_management.models import StaffModel
 from users_auth.models import BusinessModel, PlanLimitModel, PlanModel, User
 
 
@@ -109,11 +109,11 @@ class StaffAPITests(APITestCase):
         self.assertEqual(self.client.patch(f"/api/staff/{other.pk}/", {"email": staff.email}).status_code, 400)
         self.assertEqual(self.client.get("/api/staff/?branch_id=invalid").status_code, 400)
 
-    def test_plan_employee_limit(self):
+    def test_plan_staff_limit(self):
         plan = PlanModel.objects.create(name="Starter", price=10)
         self.business.plan = plan
         self.business.save()
-        PlanLimitModel.objects.create(plan=plan, code="employees", label="Employees", limit_value=0)
+        PlanLimitModel.objects.create(plan=plan, code="staffs", label="Staffs", limit_value=0)
         for user in (self.owner, self.manager):
             self.client.force_authenticate(user)
             self.assertEqual(self.client.post("/api/staff/", self.payload()).status_code, 400)

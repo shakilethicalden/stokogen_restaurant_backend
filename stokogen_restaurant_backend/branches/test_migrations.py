@@ -13,7 +13,7 @@ class BranchManagerMigrationTests(TransactionTestCase):
         old_apps = executor.loader.project_state(self.old_target).apps
         User = old_apps.get_model("users_auth", "User")
         Business = old_apps.get_model("users_auth", "BusinessModel")
-        Staff = old_apps.get_model("employee_management", "StaffModel")
+        Staff = old_apps.get_model("staff_management", "StaffModel")
         Branch = old_apps.get_model("branches", "BranchModel")
         user = User.objects.create(username="legacy-manager", role="MANAGER")
         business = Business.objects.create(name="Legacy")

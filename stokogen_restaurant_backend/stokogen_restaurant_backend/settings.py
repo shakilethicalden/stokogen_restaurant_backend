@@ -34,7 +34,7 @@ INSTALLED_APPS = [
     "users_auth",
     "branches",
     "menu_management",
-    "employee_management",
+    "staff_management",
 ]
 
 MIDDLEWARE = [

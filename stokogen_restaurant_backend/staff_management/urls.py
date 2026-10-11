@@ -1,6 +1,6 @@
 from rest_framework.routers import DefaultRouter
 
-from employee_management.views import StaffViewSet
+from staff_management.views import StaffViewSet
 
 
 router = DefaultRouter()

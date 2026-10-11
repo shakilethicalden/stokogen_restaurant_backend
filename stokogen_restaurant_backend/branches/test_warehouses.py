@@ -1,7 +1,7 @@
 from rest_framework.test import APITestCase
 
 from branches.models import BranchModel, WarehouseModel
-from employee_management.models import StaffModel
+from staff_management.models import StaffModel
 from users_auth.models import BusinessModel, User
 
 

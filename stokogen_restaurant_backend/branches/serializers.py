@@ -1,8 +1,8 @@
 from rest_framework import serializers
 
 from branches.models import BranchModel, TableModel, WarehouseModel
-from employee_management.models import StaffModel
-from employee_management.serializers import StaffSerializer
+from staff_management.models import StaffModel
+from staff_management.serializers import StaffSerializer
 from users_auth.models import BusinessModel, User
 from users_auth.serializers import BusinessLiteSerializer
 

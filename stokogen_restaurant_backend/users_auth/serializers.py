@@ -23,36 +23,36 @@ class UserSerializer(serializers.ModelSerializer):
 
 class TokenUserSerializer(UserSerializer):
     business_id = serializers.SerializerMethodField()
-    employee_id = serializers.SerializerMethodField()
+    staff_id = serializers.SerializerMethodField()
     branch_id = serializers.SerializerMethodField()
-    employee_role = serializers.SerializerMethodField()
+    staff_role = serializers.SerializerMethodField()
 
     class Meta(UserSerializer.Meta):
         fields = UserSerializer.Meta.fields + (
             "business_id",
-            "employee_id",
+            "staff_id",
             "branch_id",
-            "employee_role",
+            "staff_role",
         )
 
     def get_business_id(self, obj):
         business = getattr(obj, "business_owner", None)
         if business:
             return str(business.id)
-        employee = getattr(obj, "employee_profile", None)
-        return str(employee.business_id) if employee else None
+        staff = getattr(obj, "staff_profile", None)
+        return str(staff.business_id) if staff else None
 
-    def get_employee_id(self, obj):
-        employee = getattr(obj, "employee_profile", None)
-        return str(employee.id) if employee else None
+    def get_staff_id(self, obj):
+        staff = getattr(obj, "staff_profile", None)
+        return str(staff.id) if staff else None
 
     def get_branch_id(self, obj):
-        employee = getattr(obj, "employee_profile", None)
-        return str(employee.branch_id) if employee and employee.branch_id else None
+        staff = getattr(obj, "staff_profile", None)
+        return str(staff.branch_id) if staff and staff.branch_id else None
 
-    def get_employee_role(self, obj):
-        employee = getattr(obj, "employee_profile", None)
-        return employee.role.name if employee and employee.role_id else None
+    def get_staff_role(self, obj):
+        staff = getattr(obj, "staff_profile", None)
+        return staff.role.name if staff and staff.role_id else None
 
 
 def get_tokens_for_user(user):

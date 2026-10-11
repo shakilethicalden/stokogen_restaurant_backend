@@ -73,9 +73,9 @@ Success: `201 Created`
     "email": "superadmin@example.com",
     "role": "SUPER_ADMIN",
     "business_id": null,
-    "employee_id": null,
+    "staff_id": null,
     "branch_id": null,
-    "employee_role": null
+    "staff_role": null
   }
 }
 ```
@@ -114,9 +114,9 @@ Success: `200 OK`
     "email": "superadmin@example.com",
     "role": "SUPER_ADMIN",
     "business_id": null,
-    "employee_id": null,
+    "staff_id": null,
     "branch_id": null,
-    "employee_role": null
+    "staff_role": null
   },
   "tokens": {
     "refresh": "jwt-refresh-token",
@@ -166,9 +166,9 @@ Success: `200 OK`
     "email": "owner@example.com",
     "role": "BUSINESS_ADMIN",
     "business_id": "business-uuid",
-    "employee_id": null,
+    "staff_id": null,
     "branch_id": null,
-    "employee_role": null
+    "staff_role": null
   }
 }
 ```
@@ -236,10 +236,37 @@ Request:
   "plan_order_id": 2,
   "limits": [
     {
-      "code": "employees",
+      "code": "staffs",
       "limit_value": 25
     }
   ]
+}
+```
+Return Response:
+```json
+{
+    "success": true,
+    "message": "Created successfully",
+    "data": {
+        "id": "1311f648-c126-40cd-8916-e4672c96eb74",
+        "name": "Business",
+        "billing_cycle": "monthly",
+        "description": "Business monthly plan",
+        "price": "79.99",
+        "plan_order_id": 2,
+        "limits": [
+            {
+                "id": "97b50871-036e-4b44-b912-1c3977547b15",
+                "plan_name": "Business",
+                "code": "staffs",
+                "label": "Staffs",
+                "limit_value": 25,
+                "is_unlimited": false
+            }
+        ],
+        "created_at": "2026-10-11T17:47:24.925921Z",
+        "updated_at": "2026-10-11T17:47:24.925954Z"
+    }
 }
 ```
 
@@ -301,7 +328,7 @@ Available limit codes:
 | ------------------- | --------------- |
 | `products`        | Products        |
 | `branches`        | Branches        |
-| `employees`       | Employees       |
+| `staffs`          | Staffs       |
 | `customers`       | Customers       |
 | `suppliers`       | Suppliers       |
 | `purchase_orders` | Purchase Orders |
@@ -339,7 +366,7 @@ Request:
 ```json
 {
   "plan_id": "plan-uuid",
-  "code": "employees",
+  "code": "staffs",
   "limit_value": 10
 }
 ```
@@ -442,6 +469,51 @@ Request:
   "is_active": true
 }
 ```
+Return Response:
+```json
+{
+    "success": true,
+    "message": "Created successfully",
+    "data": {
+        "id": "476c0534-2dba-42de-aae6-4f1b0b90bd10",
+        "code": "SAVE10",
+        "description": "Ten percent off",
+        "discount_type": "percentage",
+        "discount_value": "10.00",
+        "plans": [
+            {
+                "id": "1311f648-c126-40cd-8916-e4672c96eb74",
+                "name": "Business",
+                "billing_cycle": "monthly",
+                "description": "Business monthly plan",
+                "price": "79.99",
+                "plan_order_id": 2,
+                "limits": [
+                    {
+                        "id": "97b50871-036e-4b44-b912-1c3977547b15",
+                        "plan_name": "Business",
+                        "code": "staffs",
+                        "label": "Staffs",
+                        "limit_value": 25,
+                        "is_unlimited": false
+                    }
+                ],
+                "created_at": "2026-10-11T17:47:24.925921Z",
+                "updated_at": "2026-10-11T17:47:24.925954Z"
+            }
+        ],
+        "applies_to_all_plans": false,
+        "valid_from": "2026-10-10T00:00:00Z",
+        "valid_until": "2026-12-31T23:59:59Z",
+        "usage_limit": 100,
+        "used_count": 0,
+        "is_active": true,
+        "created_by": "0e68a7c8-ebd0-4ad1-9952-1a847aa9fd18",
+        "created_at": "2026-10-11T17:50:33.151134Z",
+        "updated_at": "2026-10-11T17:50:33.151145Z"
+    }
+}
+```
 
 Notes:
 
@@ -523,6 +595,135 @@ Request:
   "coupon_code": "SAVE10"
 }
 ```
+Return Response:
+```json
+{
+    "message": "Business admin registered successfully.",
+    "user": {
+        "id": "687061e4-9906-47ac-ae5c-e8dd91c87715",
+        "username": "owner@example.com",
+        "email": "owner@example.com",
+        "role": "BUSINESS_ADMIN",
+        "business_id": "0924f6b7-c78b-41e1-b70a-b3d22a23cb00",
+        "staff_id": null,
+        "branch_id": null,
+        "staff_role": null
+    },
+    "business": {
+        "id": "0924f6b7-c78b-41e1-b70a-b3d22a23cb00",
+        "owner": {
+            "id": "687061e4-9906-47ac-ae5c-e8dd91c87715",
+            "username": "owner@example.com",
+            "email": "owner@example.com",
+            "role": "BUSINESS_ADMIN"
+        },
+        "created_by": null,
+        "name": "Demo Restaurant",
+        "contact_person": "Business Owner",
+        "address": "42 Food Street",
+        "phone_number": "01700000001",
+        "email": "restaurant@example.com",
+        "website": "https://restaurant.example.com",
+        "plan": {
+            "id": "1311f648-c126-40cd-8916-e4672c96eb74",
+            "name": "Business",
+            "billing_cycle": "monthly",
+            "description": "Business monthly plan",
+            "price": "79.99",
+            "plan_order_id": 2,
+            "limits": [
+                {
+                    "id": "97b50871-036e-4b44-b912-1c3977547b15",
+                    "plan_name": "Business",
+                    "code": "staffs",
+                    "label": "Staffs",
+                    "limit_value": 25,
+                    "is_unlimited": false
+                }
+            ],
+            "created_at": "2026-10-11T17:47:24.925921Z",
+            "updated_at": "2026-10-11T17:47:24.925954Z"
+        },
+        "subscription": {
+            "id": "39a18141-0f38-4dbd-8ac8-79d18d8b8246",
+            "user": {
+                "id": "687061e4-9906-47ac-ae5c-e8dd91c87715",
+                "username": "owner@example.com",
+                "email": "owner@example.com",
+                "role": "BUSINESS_ADMIN"
+            },
+            "plan": {
+                "id": "1311f648-c126-40cd-8916-e4672c96eb74",
+                "name": "Business",
+                "billing_cycle": "monthly",
+                "description": "Business monthly plan",
+                "price": "79.99",
+                "plan_order_id": 2,
+                "limits": [
+                    {
+                        "id": "97b50871-036e-4b44-b912-1c3977547b15",
+                        "plan_name": "Business",
+                        "code": "staffs",
+                        "label": "Staffs",
+                        "limit_value": 25,
+                        "is_unlimited": false
+                    }
+                ],
+                "created_at": "2026-10-11T17:47:24.925921Z",
+                "updated_at": "2026-10-11T17:47:24.925954Z"
+            },
+            "coupon": {
+                "id": "476c0534-2dba-42de-aae6-4f1b0b90bd10",
+                "code": "SAVE10",
+                "description": "Ten percent off",
+                "discount_type": "percentage",
+                "discount_value": "10.00",
+                "plans": [
+                    {
+                        "id": "1311f648-c126-40cd-8916-e4672c96eb74",
+                        "name": "Business",
+                        "billing_cycle": "monthly",
+                        "description": "Business monthly plan",
+                        "price": "79.99",
+                        "plan_order_id": 2,
+                        "limits": [
+                            {
+                                "id": "97b50871-036e-4b44-b912-1c3977547b15",
+                                "plan_name": "Business",
+                                "code": "staffs",
+                                "label": "Staffs",
+                                "limit_value": 25,
+                                "is_unlimited": false
+                            }
+                        ],
+                        "created_at": "2026-10-11T17:47:24.925921Z",
+                        "updated_at": "2026-10-11T17:47:24.925954Z"
+                    }
+                ],
+                "applies_to_all_plans": false,
+                "valid_from": "2026-10-10T00:00:00Z",
+                "valid_until": "2026-12-31T23:59:59Z",
+                "usage_limit": 100,
+                "used_count": 1,
+                "is_active": true,
+                "created_by": "0e68a7c8-ebd0-4ad1-9952-1a847aa9fd18",
+                "created_at": "2026-10-11T17:50:33.151134Z",
+                "updated_at": "2026-10-11T17:51:38.381726Z"
+            },
+            "original_price": "79.99",
+            "discount_amount": "8.00",
+            "final_price": "71.99",
+            "start_date": "2026-10-11T17:51:38.379624Z",
+            "end_date": "2026-11-10T17:51:38.379196Z",
+            "is_active": true
+        },
+        "joined_date": "2026-10-11T17:51:38.382611Z",
+        "is_active": true,
+        "created_at": "2026-10-11T17:51:38.382624Z",
+        "updated_at": "2026-10-11T17:51:38.382629Z"
+    }
+}
+```
 
 Notes:
 
@@ -549,9 +750,9 @@ Success: `201 Created`
     "email": "owner@example.com",
     "role": "BUSINESS_ADMIN",
     "business_id": "business-uuid",
-    "employee_id": null,
+    "staff_id": null,
     "branch_id": null,
-    "employee_role": null
+    "staff_role": null
   },
   "business": {
     "id": "business-uuid",

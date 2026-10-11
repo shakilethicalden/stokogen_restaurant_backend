@@ -5,7 +5,7 @@ from branches.models import BranchModel, TableModel, WarehouseModel
 
 @admin.register(BranchModel)
 class BranchAdmin(admin.ModelAdmin):
-    list_display = ("name", "business", "phone_number", "branch_manager", "status", "created_at")
+    list_display = ("name", "business", "phone_number", "status", "created_at")
     list_filter = ("status", "business")
     search_fields = ("name", "business__name", "phone_number", "address")
     ordering = ("-created_at",)

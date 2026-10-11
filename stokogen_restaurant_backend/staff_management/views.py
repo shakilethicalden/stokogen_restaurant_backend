@@ -5,9 +5,9 @@ from rest_framework.permissions import IsAuthenticated
 from core.utils.pagination import BasePagination
 from core.utils.plan_limits import get_plan_limit
 from core.utils.viewsets import BaseModelViewSet
-from employee_management.models import StaffModel
-from employee_management.permissions import StaffPermission
-from employee_management.serializers import StaffSerializer
+from staff_management.models import StaffModel
+from staff_management.permissions import StaffPermission
+from staff_management.serializers import StaffSerializer
 from users_auth.models import BusinessModel, User
 
 
@@ -48,9 +48,9 @@ class StaffViewSet(BaseModelViewSet):
         business = BusinessModel.objects.select_for_update().get(
             pk=serializer.validated_data["business"].pk
         )
-        limit = get_plan_limit(business.plan, "employees")
+        limit = get_plan_limit(business.plan, "staffs")
         if limit is not None and business.staff.count() >= limit:
-            raise serializers.ValidationError({"employees": "Employee limit reached for the current plan."})
+            raise serializers.ValidationError({"staffs": "Staff limit reached for the current plan."})
         # Recheck uniqueness after locking the business for concurrent creates.
         if business.staff.filter(email__iexact=serializer.validated_data["email"]).exists():
             raise serializers.ValidationError({"email": "Staff with this email already exists in this business."})
