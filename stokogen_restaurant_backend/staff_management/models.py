@@ -14,7 +14,7 @@ class StaffModel(models.Model):
     user = models.OneToOneField("users_auth.User", on_delete=models.CASCADE, related_name="staff_profile", null=True, blank=True)
     full_name = models.CharField(max_length=255)
     business = models.ForeignKey("users_auth.BusinessModel", on_delete=models.CASCADE, related_name="staff")
-    branch = models.ForeignKey("branches.BranchModel", on_delete=models.SET_NULL, related_name="staff", null=True)
+    # branch = models.ForeignKey("branches.BranchModel", on_delete=models.SET_NULL, related_name="staff", null=True)
     email = models.EmailField()
     phone = models.CharField(max_length=20, null=True, blank=True)
     join_date = models.DateField()
