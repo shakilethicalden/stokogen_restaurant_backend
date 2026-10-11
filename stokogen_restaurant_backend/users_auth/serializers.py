@@ -202,6 +202,7 @@ class BusinessAdminRegisterSerializer(serializers.Serializer):
 
         business = BusinessModel.objects.create(
             owner=user,
+            created_by=self._get_created_by_user(user),
             plan=plan,
             subscription=subscription,
             **business_data,
@@ -211,6 +212,12 @@ class BusinessAdminRegisterSerializer(serializers.Serializer):
         self.business = business
         self.subscription = subscription
         return business
+
+    def _get_created_by_user(self, fallback_user):
+        request = self.context.get("request")
+        if request and request.user and request.user.is_authenticated:
+            return request.user
+        return fallback_user
 
 
 class LoginSerializer(serializers.Serializer):
@@ -463,27 +470,23 @@ class SubscriptionSerializer(serializers.ModelSerializer):
 
 
 class BusinessSerializer(serializers.ModelSerializer):
-    owner = UserSerializer(read_only=True)
     created_by = UserSerializer(read_only=True)
-    plan = PlanSerializer(read_only=True)
     subscription = SubscriptionSerializer(read_only=True)
 
     class Meta:
         model = BusinessModel
         fields = (
             "id",
-            "owner",
-            "created_by",
             "name",
             "contact_person",
             "address",
             "phone_number",
             "email",
             "website",
-            "plan",
             "subscription",
             "joined_date",
             "is_active",
+            "created_by",
             "created_at",
             "updated_at",
         )
@@ -565,8 +568,6 @@ class BusinessSubscriptionChangeSerializer(serializers.Serializer):
 class BusinessSubscriptionBillingHistorySerializer(serializers.ModelSerializer):
     business_id = serializers.UUIDField(source="id")
     business_name = serializers.CharField(source="name")
-    owner = UserSerializer(read_only=True)
-    current_plan = PlanSerializer(source="plan", read_only=True)
     billing_history = serializers.SerializerMethodField()
 
     class Meta:
@@ -574,8 +575,6 @@ class BusinessSubscriptionBillingHistorySerializer(serializers.ModelSerializer):
         fields = (
             "business_id",
             "business_name",
-            "owner",
-            "current_plan",
             "billing_history",
         )
 

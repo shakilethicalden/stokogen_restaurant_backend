@@ -99,6 +99,10 @@ class UsersAuthAPITests(APITestCase):
         self.assertEqual(business_register.data["user"]["username"], "newbusinessadmin@example.com")
         self.assertEqual(business_register.data["business"]["name"], "New Restaurant")
         self.assertEqual(business_register.data["business"]["contact_person"], "New Owner")
+        self.assertEqual(
+            business_register.data["business"]["created_by"]["email"],
+            "newbusinessadmin@example.com",
+        )
         self.assertNotIn("subscription", business_register.data)
         self.assertNotIn("tokens", business_register.data)
         self.assertIsNotNone(business_register.data["business"]["subscription"]["start_date"])

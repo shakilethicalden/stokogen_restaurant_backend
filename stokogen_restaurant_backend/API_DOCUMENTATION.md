@@ -579,6 +579,7 @@ Permission: Public
 Creates a `BUSINESS_ADMIN` user, business profile, and optional initial subscription when `plan_id` is supplied.
 The user `username` is generated from the submitted `email`.
 The new business admin password is set automatically to `12345678`.
+For public self-registration, `business.created_by` is set to the newly created business admin. If an authenticated user calls this endpoint, `business.created_by` is set to that authenticated user.
 
 Request:
 
@@ -600,56 +601,29 @@ Return Response:
 {
     "message": "Business admin registered successfully.",
     "user": {
-        "id": "687061e4-9906-47ac-ae5c-e8dd91c87715",
-        "username": "owner@example.com",
-        "email": "owner@example.com",
+        "id": "47e1a51c-7549-48b1-b7fe-2971c2fc210b",
+        "username": "owner3@example.com",
+        "email": "owner3@example.com",
         "role": "BUSINESS_ADMIN",
-        "business_id": "0924f6b7-c78b-41e1-b70a-b3d22a23cb00",
+        "business_id": "8773398a-ab92-4804-8dda-edb808d14805",
         "staff_id": null,
         "branch_id": null,
         "staff_role": null
     },
     "business": {
-        "id": "0924f6b7-c78b-41e1-b70a-b3d22a23cb00",
-        "owner": {
-            "id": "687061e4-9906-47ac-ae5c-e8dd91c87715",
-            "username": "owner@example.com",
-            "email": "owner@example.com",
-            "role": "BUSINESS_ADMIN"
-        },
-        "created_by": null,
-        "name": "Demo Restaurant",
-        "contact_person": "Business Owner",
+        "id": "8773398a-ab92-4804-8dda-edb808d14805",
+        "name": "Demo3 Restaurant",
+        "contact_person": "Business Owner3",
         "address": "42 Food Street",
-        "phone_number": "01700000001",
-        "email": "restaurant@example.com",
+        "phone_number": "017000000301",
+        "email": "restaurant3@example.com",
         "website": "https://restaurant.example.com",
-        "plan": {
-            "id": "1311f648-c126-40cd-8916-e4672c96eb74",
-            "name": "Business",
-            "billing_cycle": "monthly",
-            "description": "Business monthly plan",
-            "price": "79.99",
-            "plan_order_id": 2,
-            "limits": [
-                {
-                    "id": "97b50871-036e-4b44-b912-1c3977547b15",
-                    "plan_name": "Business",
-                    "code": "staffs",
-                    "label": "Staffs",
-                    "limit_value": 25,
-                    "is_unlimited": false
-                }
-            ],
-            "created_at": "2026-10-11T17:47:24.925921Z",
-            "updated_at": "2026-10-11T17:47:24.925954Z"
-        },
         "subscription": {
-            "id": "39a18141-0f38-4dbd-8ac8-79d18d8b8246",
+            "id": "e1dbeeb4-fe53-42c7-b09f-e7ba8e5b4ee4",
             "user": {
-                "id": "687061e4-9906-47ac-ae5c-e8dd91c87715",
-                "username": "owner@example.com",
-                "email": "owner@example.com",
+                "id": "47e1a51c-7549-48b1-b7fe-2971c2fc210b",
+                "username": "owner3@example.com",
+                "email": "owner3@example.com",
                 "role": "BUSINESS_ADMIN"
             },
             "plan": {
@@ -704,23 +678,29 @@ Return Response:
                 "valid_from": "2026-10-10T00:00:00Z",
                 "valid_until": "2026-12-31T23:59:59Z",
                 "usage_limit": 100,
-                "used_count": 1,
+                "used_count": 3,
                 "is_active": true,
                 "created_by": "0e68a7c8-ebd0-4ad1-9952-1a847aa9fd18",
                 "created_at": "2026-10-11T17:50:33.151134Z",
-                "updated_at": "2026-10-11T17:51:38.381726Z"
+                "updated_at": "2026-10-11T18:08:37.389944Z"
             },
             "original_price": "79.99",
             "discount_amount": "8.00",
             "final_price": "71.99",
-            "start_date": "2026-10-11T17:51:38.379624Z",
-            "end_date": "2026-11-10T17:51:38.379196Z",
+            "start_date": "2026-10-11T18:08:37.389530Z",
+            "end_date": "2026-11-10T18:08:37.389248Z",
             "is_active": true
         },
-        "joined_date": "2026-10-11T17:51:38.382611Z",
+        "joined_date": "2026-10-11T18:08:37.390476Z",
         "is_active": true,
-        "created_at": "2026-10-11T17:51:38.382624Z",
-        "updated_at": "2026-10-11T17:51:38.382629Z"
+        "created_by": {
+            "id": "0e68a7c8-ebd0-4ad1-9952-1a847aa9fd18",
+            "username": "shakil@ethicalden.com",
+            "email": "shakil@ethicalden.com",
+            "role": "SUPER_ADMIN"
+        },
+        "created_at": "2026-10-11T18:08:37.390489Z",
+        "updated_at": "2026-10-11T18:08:37.390494Z"
     }
 }
 ```
@@ -738,43 +718,6 @@ Notes:
 | `business_website`               | No       | URL or blank/null.                                                                     |
 | `plan_id`                        | No       | If present, creates the first subscription.                                            |
 | `coupon_code`                    | No       | Requires `plan_id`; coupon must be active, valid for the plan, and under usage limit. |
-
-Success: `201 Created`
-
-```json
-{
-  "message": "Business admin registered successfully.",
-  "user": {
-    "id": "uuid",
-    "username": "owner@example.com",
-    "email": "owner@example.com",
-    "role": "BUSINESS_ADMIN",
-    "business_id": "business-uuid",
-    "staff_id": null,
-    "branch_id": null,
-    "staff_role": null
-  },
-  "business": {
-    "id": "business-uuid",
-    "name": "Demo Restaurant",
-    "contact_person": "Business Owner",
-    "address": "42 Food Street",
-    "phone_number": "01700000001",
-    "email": "restaurant@example.com",
-    "website": "https://restaurant.example.com",
-    "subscription": {
-      "id": "subscription-uuid",
-      "original_price": "29.99",
-      "discount_amount": "3.00",
-      "final_price": "26.99",
-      "start_date": "2026-10-10T00:00:00Z",
-      "end_date": "2026-11-09T00:00:00Z",
-      "is_active": true
-    },
-    "is_active": true
-  }
-}
-```
 
 Validation:
 
@@ -929,17 +872,89 @@ Success: `200 OK`
 
 ```json
 {
-  "success": true,
-  "message": "Subscription billing history retrieved successfully",
-  "data": [
-    {
-      "business_id": "business-uuid",
-      "business_name": "Demo Restaurant",
-      "owner": {},
-      "current_plan": {},
-      "billing_history": []
-    }
-  ]
+    "success": true,
+    "message": "Subscription billing history retrieved successfully",
+    "data": [
+        {
+            "business_id": "0924f6b7-c78b-41e1-b70a-b3d22a23cb00",
+            "business_name": "Demo Restaurant",
+            "billing_history": [
+                {
+                    "id": "39a18141-0f38-4dbd-8ac8-79d18d8b8246",
+                    "user": {
+                        "id": "687061e4-9906-47ac-ae5c-e8dd91c87715",
+                        "username": "owner@example.com",
+                        "email": "owner@example.com",
+                        "role": "BUSINESS_ADMIN"
+                    },
+                    "plan": {
+                        "id": "1311f648-c126-40cd-8916-e4672c96eb74",
+                        "name": "Business",
+                        "billing_cycle": "monthly",
+                        "description": "Business monthly plan",
+                        "price": "79.99",
+                        "plan_order_id": 2,
+                        "limits": [
+                            {
+                                "id": "97b50871-036e-4b44-b912-1c3977547b15",
+                                "plan_name": "Business",
+                                "code": "staffs",
+                                "label": "Staffs",
+                                "limit_value": 25,
+                                "is_unlimited": false
+                            }
+                        ],
+                        "created_at": "2026-10-11T17:47:24.925921Z",
+                        "updated_at": "2026-10-11T17:47:24.925954Z"
+                    },
+                    "coupon": {
+                        "id": "476c0534-2dba-42de-aae6-4f1b0b90bd10",
+                        "code": "SAVE10",
+                        "description": "Ten percent off",
+                        "discount_type": "percentage",
+                        "discount_value": "10.00",
+                        "plans": [
+                            {
+                                "id": "1311f648-c126-40cd-8916-e4672c96eb74",
+                                "name": "Business",
+                                "billing_cycle": "monthly",
+                                "description": "Business monthly plan",
+                                "price": "79.99",
+                                "plan_order_id": 2,
+                                "limits": [
+                                    {
+                                        "id": "97b50871-036e-4b44-b912-1c3977547b15",
+                                        "plan_name": "Business",
+                                        "code": "staffs",
+                                        "label": "Staffs",
+                                        "limit_value": 25,
+                                        "is_unlimited": false
+                                    }
+                                ],
+                                "created_at": "2026-10-11T17:47:24.925921Z",
+                                "updated_at": "2026-10-11T17:47:24.925954Z"
+                            }
+                        ],
+                        "applies_to_all_plans": false,
+                        "valid_from": "2026-10-10T00:00:00Z",
+                        "valid_until": "2026-12-31T23:59:59Z",
+                        "usage_limit": 100,
+                        "used_count": 3,
+                        "is_active": true,
+                        "created_by": "0e68a7c8-ebd0-4ad1-9952-1a847aa9fd18",
+                        "created_at": "2026-10-11T17:50:33.151134Z",
+                        "updated_at": "2026-10-11T18:08:37.389944Z"
+                    },
+                    "original_price": "79.99",
+                    "discount_amount": "8.00",
+                    "final_price": "71.99",
+                    "start_date": "2026-10-11T17:51:38.379624Z",
+                    "end_date": "2026-11-10T17:51:38.379196Z",
+                    "is_active": true
+                }
+            ]
+        }
+    ]
 }
 ```
 
