@@ -2714,7 +2714,7 @@ Typical order flow:
 4. Addons are submitted under each item. The API snapshots addon name and price.
 5. The API generates `order_number`, calculates `subtotal`, item totals, `payable_amount`, and `payment_status`.
 6. Kitchen tracks each order item using `kitchen_status`.
-7. The logged-in user is stored automatically as `order_by`; when `paid_amount` covers the payable amount, the table is released back to `AVAILABLE`.
+7. The logged-in user is stored automatically as `order_by`. Record payments through `/api/payments/`; completed payments determine `paid_amount` and `payment_status`. Fully paid orders release their table if no other unpaid or partially paid dine-in order uses it.
 
 ### List Orders
 
@@ -2884,7 +2884,9 @@ Notes:
 | `order_by` | Read-only | Automatically set to the logged-in user who creates the order. |
 | `order_type` | No | `DINE_IN`, `TAKEAWAY`, `DELIVERY`, or `ONLINE`. Defaults to `DINE_IN`. |
 | `subtotal` | Read-only | Sum of all item totals. |
-| `payment_status` | Read-only | Automatically becomes `UNPAID`, `PARTIAL`, or `PAID` based on `paid_amount` and payable amount. |
+| `paid_amount` | Create only | Optional initial payment for compatibility, recorded as a completed `OTHER` payment. Must be non-negative and cannot exceed the payable amount. On update, use `/api/payments/` instead; sending this field returns 400. |
+| `payments` | Read-only | Array of payment records, newest first, in order list/detail/create/update responses. Use the payments API to write records. |
+| `payment_status` | Read-only | Derived from completed payments: `UNPAID`, `PARTIAL`, `PAID`, or `REFUNDED`. See Payment Status and Order Totals below. |
 | `items` | Yes | At least one item is required when creating an order. |
 | `menu_item_id` / `combo_id` | One required | Each item must use either a menu item or a combo, not both. |
 | `variant_id` | Required for menu items | If omitted, the default available variant is used when one exists. |
@@ -2913,7 +2915,6 @@ Request body example:
 
 ```json
 {
-  "paid_amount": "220.00",
   "items": [
     {
       "menu_item_id": "menu-item-uuid",
@@ -2930,7 +2931,7 @@ Request body example:
 }
 ```
 
-When `items` is sent on update, the order item list is replaced and totals are recalculated. To update only payment or notes, omit `items`.
+When `items` is sent on update, the order item list is replaced and totals are recalculated. To update only notes, omit `items`. Update payments using `/api/payments/{id}/`. An order with payment records cannot change branch, and updates that reduce its payable amount below completed payments return 400 and roll back. Discount, tax, service charge, delivery charge, and initial paid amount must be non-negative.
 
 ### Delete Order
 
@@ -2947,6 +2948,143 @@ Response body:
   "data": []
 }
 ```
+
+### Payments
+
+Payments record collections against a restaurant order. One order can have multiple payments, including split payments using different methods. These endpoints record payments and refund status; they do not charge a card, contact a payment provider, or send money back to a customer.
+
+All endpoints require `Authorization: Bearer <access-token>`. Business admins can manage payments for their own business; active staff can manage payments in their assigned branch. Super admins have read-only access. Other businesses' and branches' records are excluded from lists and return 404 on detail/update/delete requests. An inaccessible `order_id` on creation returns 400.
+
+| Method | Endpoint | Result |
+| --- | --- | --- |
+| GET | `/api/payments/` | Paginated payment list (200). |
+| POST | `/api/payments/` | Create a payment (201). |
+| GET | `/api/payments/{id}/` | Retrieve a payment (200). |
+| PUT | `/api/payments/{id}/` | Replace writable payment fields (200); supply `order_id`, `amount`, and `payment_method`. |
+| PATCH | `/api/payments/{id}/` | Update selected fields (200). |
+| DELETE | `/api/payments/{id}/` | Delete the record and recalculate the order (200). |
+
+Deleting an order also deletes its related payment records. Deleting a payment removes the record rather than recording a refund; use `status: REFUNDED` to retain it.
+
+#### Payment Fields
+
+| Field | Required | Notes |
+| --- | --- | --- |
+| `id` | Read-only | Payment UUID. |
+| `order_id` | Yes | Order UUID; cannot be changed to another order after creation. Returned in responses too. |
+| `order_number`, `branch_id` | Read-only | Taken from the associated order. |
+| `amount` | Yes | Positive decimal with at most 10 total digits and 2 decimal places. Minimum `0.01`. |
+| `payment_method` | Yes | `CASH`, `CARD`, `MOBILE_BANKING`, `BANK_TRANSFER`, or `OTHER`. |
+| `status` | No | `PENDING`, `COMPLETED`, `FAILED`, or `REFUNDED`. Defaults to `COMPLETED`. |
+| `transaction_reference` | No | Optional reference, up to 255 characters; defaults to an empty string. References are not unique or idempotency keys. |
+| `notes` | No | Optional text; defaults to an empty string. |
+| `received_by` | Read-only | UUID of the user who created the payment; nullable if that user is deleted. |
+| `created_at`, `updated_at` | Read-only | Timestamps. |
+
+#### List and Filter Payments
+
+Example: `GET /api/payments/?order_id=order-uuid&status=COMPLETED&ordering=-created_at`
+
+| Parameter | Notes |
+| --- | --- |
+| `order_id` | Filter by order UUID. |
+| `branch_id` | Filter by branch UUID within the caller's access scope. |
+| `status` | Filter by payment status. |
+| `payment_method` | Filter by payment method. |
+| `search` | Search order number, transaction reference, and notes. |
+| `ordering` | `amount`, `status`, `payment_method`, `created_at`, or `updated_at`; prefix with `-` for descending. Default: newest first. |
+| `page`, `page_size` | Standard API pagination. |
+
+Lists use the existing paginated response format. Invalid UUID filters return 400.
+
+#### Create Payment
+
+`POST /api/payments/`
+
+```json
+{
+  "order_id": "order-uuid",
+  "amount": "100.00",
+  "payment_method": "CASH",
+  "status": "COMPLETED",
+  "transaction_reference": "POS-001",
+  "notes": "First part of split payment"
+}
+```
+
+Response (201; UUID and timestamp values below are illustrative):
+
+```json
+{
+  "success": true,
+  "message": "Created successfully",
+  "data": {
+    "id": "payment-uuid",
+    "order_id": "order-uuid",
+    "order_number": "ORD-20261012-0001",
+    "branch_id": "branch-uuid",
+    "amount": "100.00",
+    "payment_method": "CASH",
+    "status": "COMPLETED",
+    "transaction_reference": "POS-001",
+    "notes": "First part of split payment",
+    "received_by": "user-uuid",
+    "created_at": "2026-10-12T10:00:00Z",
+    "updated_at": "2026-10-12T10:00:00Z"
+  }
+}
+```
+
+Retrieve and update return the same `data` shape with `Data retrieved successfully` and `Updated successfully` respectively. Order responses include these records in their read-only `payments` array; orders without records return `payments: []`.
+
+#### Update or Refund Payment
+
+To confirm a pending payment: `PATCH /api/payments/{id}/`
+
+```json
+{"status": "COMPLETED", "transaction_reference": "BANK-123"}
+```
+
+To record a full refund of one payment: `PATCH /api/payments/{id}/`
+
+```json
+{"status": "REFUNDED", "notes": "Payment refunded to customer"}
+```
+
+The refund status excludes that payment's entire amount from the paid total. Separate partial-refund records and payment-provider processing are not implemented. Payment fields can be corrected through PUT/PATCH; this is a mutable record API.
+
+Delete response:
+
+```json
+{"success": true, "message": "Deleted successfully", "data": []}
+```
+
+#### Payment Status and Order Totals
+
+Only `COMPLETED` payments count toward `order.paid_amount`. Pending, failed, and refunded payments do not count. Order status is `PAID` when a positive completed total equals the payable amount, `PARTIAL` when it is positive but below the payable amount, and `UNPAID` when it is zero. If the completed total is zero and at least one refunded record exists, order status is `REFUNDED`. A zero-value order without completed payments remains `UNPAID`.
+
+Creation, updates, and deletion recalculate totals within a database transaction while locking the order row. Completed totals cannot exceed the payable amount. Invalid writes are rolled back, including changes to order items and totals. Fully paid and fully refunded orders release their table unless another unpaid or partially paid dine-in order occupies it; deleting or changing a payment can make the order unpaid again and mark its table `OCCUPIED`.
+
+Existing orders with a positive `paid_amount` but no payment records receive an `OTHER` opening payment on their first order update or payment creation. This preserves their previous balance. A positive initial `paid_amount` submitted when creating an order is recorded the same way. For explicit payment methods and references, create the order with zero paid amount, then create payment records.
+
+Example overpayment error (400):
+
+```json
+{"amount": "Completed payments cannot exceed the order payable amount."}
+```
+
+Sending `paid_amount` on order update returns 400 with guidance to use the payments API. Unauthenticated requests return 401; disallowed writes return 403.
+
+#### Database Setup
+
+This repository ignores migration files. Generate and apply migrations in an environment with the project's complete migration history before using the payment endpoints:
+
+```powershell
+..\venv\Scripts\python.exe manage.py makemigrations order_management
+..\venv\Scripts\python.exe manage.py migrate
+```
+
+The supplied checkout had missing historical migrations for several apps. Local initial migrations were generated to validate against a fresh test database. For an existing deployment, restore its actual migration history before generating the incremental payment migration; do not replace that history with newly generated initial migrations. The application database was not migrated during this implementation.
 
 ## Tested Coverage
 
@@ -2965,6 +3103,7 @@ The API test files cover:
 | Warehouses     | List, create, retrieve, update, delete, filters, permissions, incharge validation, default warehouse constraint. |
 | Staff          | List, create, retrieve, update, delete, permissions, branch scope, duplicate email, plan limits. |
 | Order Management | Customer CRUD, reservation CRUD, order CRUD, branch scope, staff scope, multiple tables, order number sequencing, item/addon pricing, payment status, table status sync. |
+| Payments | CRUD, nested order payments, pending/completed/refunded totals, overpayment rollback, legacy balances, immutable order links, branch/staff scope, super admin write denial, authentication, filtering, and table occupancy. |
 | Menu Management | Category, item, variant, addon, modifier, combo, offer creation and ownership validation. |
 | Permissions    | Business admin is denied super-admin plan writes; super admin is denied branch/table writes. |
 
@@ -2981,5 +3120,5 @@ Focused API test results:
 ```text
 staff_management: Found 9 tests, blocked before execution by PostgreSQL authentication failure for user "stokogen_restaurant_backend_user".
 branches.test_warehouses: Found 6 tests, blocked before execution by PostgreSQL authentication failure for user "stokogen_restaurant_backend_user".
-order_management: Ran 11 tests, OK.
+order_management: Ran 17 tests, OK (SQLite, 2026-10-12).
 ```

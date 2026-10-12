@@ -7,10 +7,12 @@ from branches.models import TableModel
 from core.utils.pagination import BasePagination
 from core.utils.plan_limits import get_plan_limit
 from core.utils.viewsets import BaseModelViewSet
-from order_management.models import CustomerModel, OrderModel, ReservationModel
+from order_management.models import CustomerModel, OrderModel, PaymentModel, ReservationModel
+from order_management.payments import sync_payment_totals
 from order_management.serializers import (
     CustomerSerializer,
     OrderSerializer,
+    PaymentSerializer,
     ReservationSerializer,
     get_user_business,
     get_user_staff,
@@ -190,7 +192,7 @@ class OrderViewSet(OrderManagementAccessMixin, BaseModelViewSet):
                 "waiter",
                 "order_by",
             )
-            .prefetch_related("items", "items__addons")
+            .prefetch_related("items", "items__addons", "payments")
             .distinct()
         )
         for param in ("branch_id", "customer_id", "table_id", "waiter_id", "order_by_id"):
@@ -214,7 +216,7 @@ class OrderViewSet(OrderManagementAccessMixin, BaseModelViewSet):
                 payment_status__in=(OrderModel.PaymentStatus.UNPAID, OrderModel.PaymentStatus.PARTIAL),
             ).exclude(pk=order.pk).exists():
                 TableModel.objects.filter(pk=table_id).update(status=TableModel.TableStatus.AVAILABLE)
-        if order.payment_status == OrderModel.PaymentStatus.PAID and order.table_id:
+        if order.payment_status in (OrderModel.PaymentStatus.PAID, OrderModel.PaymentStatus.REFUNDED) and order.table_id:
             if not OrderModel.objects.filter(
                 table_id=order.table_id,
                 order_type=OrderModel.OrderType.DINE_IN,
@@ -244,4 +246,42 @@ class OrderViewSet(OrderManagementAccessMixin, BaseModelViewSet):
             payment_status__in=(OrderModel.PaymentStatus.UNPAID, OrderModel.PaymentStatus.PARTIAL),
         ).exclude(pk=pk).exists():
             TableModel.objects.filter(pk=table_id).update(status=TableModel.TableStatus.AVAILABLE)
+
+
+class PaymentViewSet(OrderManagementAccessMixin, BaseModelViewSet):
+    serializer_class = PaymentSerializer
+    filter_backends = (filters.SearchFilter, filters.OrderingFilter)
+    search_fields = ("order__order_number", "transaction_reference", "notes")
+    ordering_fields = ("amount", "status", "payment_method", "created_at", "updated_at")
+    ordering = ("-created_at", "id")
+
+    def get_queryset(self):
+        queryset = PaymentModel.objects.select_related("order", "order__branch", "received_by")
+        for param, field in (("order_id", "order_id"), ("branch_id", "order__branch_id")):
+            value = self.request.query_params.get(param)
+            if value:
+                queryset = queryset.filter(**{field: serializers.UUIDField().run_validation(value)})
+        for param in ("status", "payment_method"):
+            value = self.request.query_params.get(param)
+            if value:
+                queryset = queryset.filter(**{param: value})
+        return self.scope_queryset_to_user(queryset, branch_path="order__branch__")
+
+    @transaction.atomic
+    def perform_create(self, serializer):
+        payment = serializer.save()
+        OrderViewSet._sync_table_status(self, payment.order)
+
+    @transaction.atomic
+    def perform_update(self, serializer):
+        payment = serializer.save()
+        payment.order.refresh_from_db()
+        OrderViewSet._sync_table_status(self, payment.order)
+
+    @transaction.atomic
+    def perform_destroy(self, instance):
+        order = OrderModel.objects.select_for_update().get(pk=instance.order_id)
+        instance.delete()
+        sync_payment_totals(order)
+        OrderViewSet._sync_table_status(self, order)
 

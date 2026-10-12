@@ -1,3 +1,4 @@
+from django.db import transaction
 from django.db.models import Sum
 from decimal import Decimal
 from rest_framework import serializers
@@ -10,12 +11,14 @@ from order_management.models import (
     OrderItemAddonModel,
     OrderItemModel,
     OrderModel,
+    PaymentModel,
     ReservationModel,
 )
 from staff_management.models import StaffModel
 from staff_management.serializers import StaffSerializer
 from users_auth.models import BusinessModel, User
 from users_auth.serializers import UserSerializer
+from order_management.payments import preserve_legacy_payment, sync_payment_totals
 
 
 def get_user_business(user):
@@ -217,6 +220,44 @@ class ReservationSerializer(BranchOwnedValidationMixin, serializers.ModelSeriali
         return reservation
 
 
+class PaymentSerializer(serializers.ModelSerializer):
+    order_id = serializers.PrimaryKeyRelatedField(queryset=OrderModel.objects.select_related("branch"), source="order")
+    order_number = serializers.CharField(source="order.order_number", read_only=True)
+    branch_id = serializers.UUIDField(source="order.branch_id", read_only=True)
+
+    class Meta:
+        model = PaymentModel
+        fields = ("id", "order_id", "order_number", "branch_id", "amount", "payment_method", "status",
+                  "transaction_reference", "notes", "received_by", "created_at", "updated_at")
+        read_only_fields = ("id", "received_by", "created_at", "updated_at")
+
+    def validate_order_id(self, order):
+        if not user_can_access_branch(self.context["request"].user, order.branch):
+            raise serializers.ValidationError("This order is not available for your account.")
+        if self.instance and order.pk != self.instance.order_id:
+            raise serializers.ValidationError("A payment cannot be moved to another order.")
+        return order
+
+    @transaction.atomic
+    def create(self, validated_data):
+        order = OrderModel.objects.select_for_update().get(pk=validated_data["order"].pk)
+        self.validate_order_id(order)
+        preserve_legacy_payment(order)
+        validated_data["order"] = order
+        payment = PaymentModel.objects.create(received_by=self.context["request"].user, **validated_data)
+        sync_payment_totals(order)
+        return payment
+
+    @transaction.atomic
+    def update(self, instance, validated_data):
+        order = OrderModel.objects.select_for_update().get(pk=instance.order_id)
+        self.validate_order_id(order)
+        instance = PaymentModel.objects.get(pk=instance.pk)
+        payment = super().update(instance, validated_data)
+        sync_payment_totals(order)
+        return payment
+
+
 class OrderItemAddonSerializer(serializers.ModelSerializer):
     addon_id = serializers.PrimaryKeyRelatedField(
         queryset=MenuItemAddon.objects.select_related("food_item", "food_item__category", "food_item__category__branch"),
@@ -316,6 +357,7 @@ class OrderSerializer(BranchOwnedValidationMixin, serializers.ModelSerializer):
     )
     order_by = UserSerializer(read_only=True)
     items = OrderItemSerializer(many=True)
+    payments = PaymentSerializer(many=True, read_only=True)
     payable_amount = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
 
     class Meta:
@@ -344,6 +386,7 @@ class OrderSerializer(BranchOwnedValidationMixin, serializers.ModelSerializer):
             "payment_status",
             "notes",
             "items",
+            "payments",
             "created_at",
             "updated_at",
         )
@@ -365,6 +408,11 @@ class OrderSerializer(BranchOwnedValidationMixin, serializers.ModelSerializer):
     def validate(self, attrs):
         branch = attrs.get("branch", getattr(self.instance, "branch", None))
         self.validate_owned_branch(branch)
+        if self.instance and "paid_amount" in attrs:
+            raise serializers.ValidationError({"paid_amount": "Use the payments API to change payments."})
+        for field in ("paid_amount", "discount_amount", "tax_amount", "service_charge", "delivery_charge"):
+            if attrs.get(field, 0) < 0:
+                raise serializers.ValidationError({field: "Must be non-negative."})
         customer = attrs.get("customer", getattr(self.instance, "customer", None))
         table = attrs.get("table", getattr(self.instance, "table", None))
         waiter = attrs.get("waiter", getattr(self.instance, "waiter", None))
@@ -461,6 +509,7 @@ class OrderSerializer(BranchOwnedValidationMixin, serializers.ModelSerializer):
         else:
             order.payment_status = OrderModel.PaymentStatus.PAID
 
+    @transaction.atomic
     def create(self, validated_data):
         items = validated_data.pop("items")
         branch = validated_data["branch"]
@@ -471,9 +520,16 @@ class OrderSerializer(BranchOwnedValidationMixin, serializers.ModelSerializer):
             validated_data["order_by"] = request.user
         order = OrderModel.objects.create(**validated_data)
         self._sync_items(order, items)
+        preserve_legacy_payment(order)
+        sync_payment_totals(order)
         return order
 
+    @transaction.atomic
     def update(self, instance, validated_data):
+        instance = OrderModel.objects.select_for_update().get(pk=instance.pk)
+        preserve_legacy_payment(instance)
+        if "branch" in validated_data and validated_data["branch"].pk != instance.branch_id and instance.payments.exists():
+            raise serializers.ValidationError({"branch_id": "An order with payments cannot change branch."})
         items = validated_data.pop("items", None)
         for field, value in validated_data.items():
             setattr(instance, field, value)
@@ -481,4 +537,5 @@ class OrderSerializer(BranchOwnedValidationMixin, serializers.ModelSerializer):
         instance.save()
         if items is not None:
             self._sync_items(instance, items)
+        sync_payment_totals(instance)
         return instance
