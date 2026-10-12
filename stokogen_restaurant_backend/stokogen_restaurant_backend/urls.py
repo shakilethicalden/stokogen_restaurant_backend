@@ -9,7 +9,6 @@ urlpatterns = [
     path("api/", include("menu_management.urls")),
     path("api/", include("staff_management.urls")),
     path("api/", include("order_management.urls")),
-    path("api/", include("inventory_purchasing_management.urls")),
 ]
 
 if settings.DEBUG:
