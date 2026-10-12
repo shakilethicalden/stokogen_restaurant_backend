@@ -2390,6 +2390,526 @@ Validation highlights:
 | Applied offer items/categories must belong to the offer branch. | Offers |
 | Start date cannot be after end date. | Offers and combo meals |
 
+## Inventory & Purchasing Management
+
+Inventory endpoints are business scoped. Business admins can manage records for their own business. Active staff can work only with their assigned branch. Super admins can view records but cannot create, update, or delete inventory records.
+
+All endpoints require:
+
+```http
+Authorization: Bearer <access_token>
+Content-Type: application/json
+```
+
+Common response wrapper:
+
+```json
+{
+  "success": true,
+  "message": "Created successfully",
+  "data": {}
+}
+```
+
+### Endpoint Summary
+
+| Method | Endpoint | Notes |
+| --- | --- | --- |
+| GET, POST | `/api/ingredient-units/` | List or create ingredient units. |
+| GET, PUT, PATCH, DELETE | `/api/ingredient-units/{id}/` | Retrieve, update, or delete one unit. |
+| GET, POST | `/api/suppliers/` | List or create suppliers. |
+| GET, PUT, PATCH, DELETE | `/api/suppliers/{id}/` | Retrieve, update, or delete one supplier. |
+| GET, POST | `/api/ingredient-categories/` | List or create ingredient categories. |
+| GET, PUT, PATCH, DELETE | `/api/ingredient-categories/{id}/` | Retrieve, update, or delete one category. |
+| GET, POST | `/api/ingredients/` | List or create ingredients. |
+| GET, PUT, PATCH, DELETE | `/api/ingredients/{id}/` | Retrieve, update, or delete one ingredient. |
+| GET | `/api/ingredient-stocks/` | Read-only branch/warehouse stock list. |
+| GET | `/api/ingredient-stocks/{id}/` | Read-only stock detail. |
+| GET, POST | `/api/purchase-orders/` | List or create purchase orders. |
+| GET, PUT, PATCH, DELETE | `/api/purchase-orders/{id}/` | Retrieve, update, or delete one purchase order. |
+| GET, POST | `/api/goods-received/` | List or receive purchase order items into stock. |
+| GET, PUT, PATCH, DELETE | `/api/goods-received/{id}/` | Retrieve, update, or delete one GRN record. |
+| GET, POST | `/api/inventory-consumptions/` | List or create kitchen/production consumption. |
+| GET, PUT, PATCH, DELETE | `/api/inventory-consumptions/{id}/` | Retrieve, update, or delete one consumption record. |
+| GET, POST | `/api/kitchen-wastages/` | List or create wastage. |
+| GET, PUT, PATCH, DELETE | `/api/kitchen-wastages/{id}/` | Retrieve, update, or delete one wastage record. |
+| GET, POST | `/api/branch-transfers/` | List or create branch warehouse transfers. |
+| GET, PUT, PATCH, DELETE | `/api/branch-transfers/{id}/` | Retrieve, update, or delete one transfer. Completed transfers cannot be changed. |
+
+List endpoints support `search`, `ordering`, `page`, and `page_size`. Stock, purchase, GRN, and movement endpoints also support relevant UUID filters such as `branch_id`, `warehouse_id`, `ingredient_id`, `supplier_id`, and `purchase_ref_id`.
+
+### Ingredient Unit
+
+`POST /api/ingredient-units/`
+
+Request:
+
+```json
+{
+  "name": "Kilogram",
+  "short_name": "kg",
+  "status": "active"
+}
+```
+
+Response:
+
+```json
+{
+  "success": true,
+  "message": "Created successfully",
+  "data": {
+    "id": "unit-uuid",
+    "business_id": "business-uuid",
+    "name": "Kilogram",
+    "short_name": "kg",
+    "status": "active",
+    "created_at": "2026-10-12T10:00:00Z",
+    "updated_at": "2026-10-12T10:00:00Z"
+  }
+}
+```
+
+### Supplier
+
+`POST /api/suppliers/`
+
+Request:
+
+```json
+{
+  "name": "Fresh Supplier",
+  "contact_person": "Rahim",
+  "email": "supplier@example.com",
+  "phone": "01700000002",
+  "address": "Dhaka",
+  "tax_number": "BIN-123",
+  "opening_balance": "10.00",
+  "status": "active"
+}
+```
+
+Response:
+
+```json
+{
+  "success": true,
+  "message": "Created successfully",
+  "data": {
+    "id": "supplier-uuid",
+    "business_id": "business-uuid",
+    "name": "Fresh Supplier",
+    "contact_person": "Rahim",
+    "email": "supplier@example.com",
+    "phone": "01700000002",
+    "address": "Dhaka",
+    "tax_number": "BIN-123",
+    "opening_balance": "10.00",
+    "current_balance": "10.00",
+    "status": "active",
+    "created_at": "2026-10-12T10:00:00Z",
+    "updated_at": "2026-10-12T10:00:00Z"
+  }
+}
+```
+
+### Ingredient Category
+
+`POST /api/ingredient-categories/`
+
+Request:
+
+```json
+{
+  "name": "Vegetables",
+  "description": "Fresh kitchen vegetables",
+  "status": "active"
+}
+```
+
+Response:
+
+```json
+{
+  "success": true,
+  "message": "Created successfully",
+  "data": {
+    "id": "category-uuid",
+    "business_id": "business-uuid",
+    "name": "Vegetables",
+    "description": "Fresh kitchen vegetables",
+    "status": "active",
+    "created_at": "2026-10-12T10:00:00Z",
+    "updated_at": "2026-10-12T10:00:00Z"
+  }
+}
+```
+
+### Ingredient
+
+`POST /api/ingredients/`
+
+Request:
+
+```json
+{
+  "category_id": "category-uuid",
+  "unit_id": "unit-uuid",
+  "name": "Potato",
+  "sku": "POT-001",
+  "cost_per_unit": "5.00",
+  "reorder_level": "2.000",
+  "is_perishable": false,
+  "status": "active"
+}
+```
+
+Response:
+
+```json
+{
+  "success": true,
+  "message": "Created successfully",
+  "data": {
+    "id": "ingredient-uuid",
+    "business_id": "business-uuid",
+    "category_id": "category-uuid",
+    "unit": {
+      "id": "unit-uuid",
+      "business_id": "business-uuid",
+      "name": "Kilogram",
+      "short_name": "kg",
+      "status": "active",
+      "created_at": "2026-10-12T10:00:00Z",
+      "updated_at": "2026-10-12T10:00:00Z"
+    },
+    "unit_id": "unit-uuid",
+    "name": "Potato",
+    "sku": "POT-001",
+    "cost_per_unit": "5.00",
+    "reorder_level": "2.000",
+    "is_perishable": false,
+    "status": "active",
+    "created_at": "2026-10-12T10:00:00Z",
+    "updated_at": "2026-10-12T10:00:00Z"
+  }
+}
+```
+
+### Purchase Order
+
+Purchase numbers are generated automatically as `PUR-YYYYMMDD-0001` per business.
+
+`POST /api/purchase-orders/`
+
+Request:
+
+```json
+{
+  "branch_id": "branch-uuid",
+  "warehouse_id": "warehouse-uuid",
+  "supplier_id": "supplier-uuid",
+  "purchase_date": "2026-10-12",
+  "expected_delivery_date": "2026-10-14",
+  "status": "ORDERED",
+  "discount_amount": "0.00",
+  "tax_amount": "0.00",
+  "shipping_charge": "0.00",
+  "paid_amount": "0.00",
+  "notes": "Weekly purchase",
+  "items": [
+    {
+      "ingredient_id": "ingredient-uuid",
+      "quantity": "10.000",
+      "unit_price": "5.00",
+      "note": "Fresh stock"
+    }
+  ]
+}
+```
+
+Response:
+
+```json
+{
+  "success": true,
+  "message": "Created successfully",
+  "data": {
+    "id": "purchase-order-uuid",
+    "business": "business-uuid",
+    "purchase_number": "PUR-20261012-0001",
+    "branch": {"id": "branch-uuid", "name": "Main Branch"},
+    "branch_id": "branch-uuid",
+    "warehouse": {"id": "warehouse-uuid", "name": "Main Store"},
+    "warehouse_id": "warehouse-uuid",
+    "supplier": {"id": "supplier-uuid", "name": "Fresh Supplier"},
+    "supplier_id": "supplier-uuid",
+    "purchase_date": "2026-10-12",
+    "expected_delivery_date": "2026-10-14",
+    "status": "ORDERED",
+    "subtotal": "50.00",
+    "discount_amount": "0.00",
+    "tax_amount": "0.00",
+    "shipping_charge": "0.00",
+    "paid_amount": "0.00",
+    "payable_amount": "50.00",
+    "payment_status": "UNPAID",
+    "notes": "Weekly purchase",
+    "items": [
+      {
+        "id": "purchase-item-uuid",
+        "ingredient_id": "ingredient-uuid",
+        "quantity": "10.000",
+        "unit_price": "5.00",
+        "total_price": "50.00",
+        "received_quantity": "0.000",
+        "note": "Fresh stock"
+      }
+    ],
+    "created_by": {"id": "user-uuid", "email": "owner@example.com", "role": "BUSINESS_ADMIN"},
+    "created_at": "2026-10-12T10:00:00Z",
+    "updated_at": "2026-10-12T10:00:00Z"
+  }
+}
+```
+
+### Goods Received
+
+Goods received numbers are generated automatically as `GRN-YYYYMMDD-0001` per business. Creating a GRN updates purchase item received quantity, purchase status, and branch warehouse stock.
+
+`POST /api/goods-received/`
+
+Request:
+
+```json
+{
+  "purchase_ref_id": "purchase-order-uuid",
+  "received_date": "2026-10-12",
+  "notes": "Partial delivery",
+  "items": [
+    {
+      "purchase_item_id": "purchase-item-uuid",
+      "received_quantity": "6.000",
+      "purchase_price": "5.00"
+    }
+  ]
+}
+```
+
+Response:
+
+```json
+{
+  "success": true,
+  "message": "Created successfully",
+  "data": {
+    "id": "grn-uuid",
+    "business": "business-uuid",
+    "grn_no": "GRN-20261012-0001",
+    "purchase_ref": "purchase-order-uuid",
+    "purchase_ref_id": "purchase-order-uuid",
+    "branch": {"id": "branch-uuid", "name": "Main Branch"},
+    "warehouse": "warehouse-uuid",
+    "received_date": "2026-10-12",
+    "notes": "Partial delivery",
+    "items": [
+      {
+        "id": "grn-item-uuid",
+        "purchase_item_id": "purchase-item-uuid",
+        "received_quantity": "6.000",
+        "purchase_price": "5.00"
+      }
+    ],
+    "created_by": {"id": "user-uuid", "email": "owner@example.com", "role": "BUSINESS_ADMIN"},
+    "created_at": "2026-10-12T10:00:00Z",
+    "updated_at": "2026-10-12T10:00:00Z"
+  }
+}
+```
+
+Validation: cancelled purchases cannot be received, purchase items must belong to `purchase_ref_id`, and `received_quantity` cannot exceed the remaining quantity.
+
+### Ingredient Stock
+
+`GET /api/ingredient-stocks/?branch_id=branch-uuid&warehouse_id=warehouse-uuid`
+
+Response:
+
+```json
+{
+  "success": true,
+  "message": "Data retrieved successfully",
+  "count": 1,
+  "total_pages": 1,
+  "current_page": 1,
+  "next": null,
+  "previous": null,
+  "data": [
+    {
+      "id": "stock-uuid",
+      "branch": {"id": "branch-uuid", "name": "Main Branch"},
+      "warehouse": {"id": "warehouse-uuid", "name": "Main Store"},
+      "ingredient": {"id": "ingredient-uuid", "name": "Potato", "sku": "POT-001"},
+      "quantity": "6.000",
+      "avg_cost": "5.00",
+      "last_purchase_price": "5.00",
+      "created_at": "2026-10-12T10:00:00Z",
+      "updated_at": "2026-10-12T10:00:00Z"
+    }
+  ]
+}
+```
+
+### Inventory Consumption
+
+`POST /api/inventory-consumptions/`
+
+Request:
+
+```json
+{
+  "branch_id": "branch-uuid",
+  "warehouse_id": "warehouse-uuid",
+  "ingredient_id": "ingredient-uuid",
+  "quantity": "2.000",
+  "note": "Kitchen production"
+}
+```
+
+Response:
+
+```json
+{
+  "success": true,
+  "message": "Created successfully",
+  "data": {
+    "id": "consumption-uuid",
+    "branch_id": "branch-uuid",
+    "warehouse_id": "warehouse-uuid",
+    "ingredient_id": "ingredient-uuid",
+    "quantity": "2.000",
+    "unit_cost": "5.00",
+    "note": "Kitchen production",
+    "created_by": "user-uuid",
+    "created_at": "2026-10-12T10:00:00Z",
+    "updated_at": "2026-10-12T10:00:00Z"
+  }
+}
+```
+
+Creating consumption decreases stock. If stock is not enough, the API returns `400 Bad Request`.
+
+### Kitchen Wastage
+
+`POST /api/kitchen-wastages/`
+
+Request:
+
+```json
+{
+  "branch_id": "branch-uuid",
+  "warehouse_id": "warehouse-uuid",
+  "ingredient_id": "ingredient-uuid",
+  "quantity": "1.000",
+  "reason": "Spoiled",
+  "note": "Expired before prep"
+}
+```
+
+Response:
+
+```json
+{
+  "success": true,
+  "message": "Created successfully",
+  "data": {
+    "id": "wastage-uuid",
+    "branch_id": "branch-uuid",
+    "warehouse_id": "warehouse-uuid",
+    "ingredient_id": "ingredient-uuid",
+    "quantity": "1.000",
+    "unit_cost": "5.00",
+    "reason": "Spoiled",
+    "note": "Expired before prep",
+    "created_by": "user-uuid",
+    "created_at": "2026-10-12T10:00:00Z",
+    "updated_at": "2026-10-12T10:00:00Z"
+  }
+}
+```
+
+Creating wastage decreases stock and records a wastage stock movement.
+
+### Branch Transfer
+
+Transfer numbers are generated automatically as `TRF-YYYYMMDD-0001` per business. A transfer with `status: COMPLETED` immediately decreases source warehouse stock and increases destination warehouse stock. A draft transfer can later be patched to `COMPLETED`; completed transfers cannot be changed.
+
+`POST /api/branch-transfers/`
+
+Request:
+
+```json
+{
+  "from_branch_id": "source-branch-uuid",
+  "from_warehouse_id": "source-warehouse-uuid",
+  "to_branch_id": "destination-branch-uuid",
+  "to_warehouse_id": "destination-warehouse-uuid",
+  "transfer_date": "2026-10-12",
+  "status": "COMPLETED",
+  "notes": "Move stock to airport branch",
+  "items": [
+    {
+      "ingredient_id": "ingredient-uuid",
+      "quantity": "3.000"
+    }
+  ]
+}
+```
+
+Response:
+
+```json
+{
+  "success": true,
+  "message": "Created successfully",
+  "data": {
+    "id": "transfer-uuid",
+    "business": "business-uuid",
+    "transfer_no": "TRF-20261012-0001",
+    "from_branch_id": "source-branch-uuid",
+    "from_warehouse_id": "source-warehouse-uuid",
+    "to_branch_id": "destination-branch-uuid",
+    "to_warehouse_id": "destination-warehouse-uuid",
+    "transfer_date": "2026-10-12",
+    "status": "COMPLETED",
+    "notes": "Move stock to airport branch",
+    "items": [
+      {
+        "id": "transfer-item-uuid",
+        "ingredient_id": "ingredient-uuid",
+        "quantity": "3.000",
+        "unit_cost": "5.00",
+        "created_at": "2026-10-12T10:00:00Z",
+        "updated_at": "2026-10-12T10:00:00Z"
+      }
+    ],
+    "created_by": {"id": "user-uuid", "email": "owner@example.com", "role": "BUSINESS_ADMIN"},
+    "created_at": "2026-10-12T10:00:00Z",
+    "updated_at": "2026-10-12T10:00:00Z"
+  }
+}
+```
+
+### Inventory Validation Rules
+
+| Rule | Behavior |
+| --- | --- |
+| Business ownership | Units, suppliers, categories, ingredients, purchases, GRNs, and transfers are isolated by business. |
+| Branch access | Business admins can access all own branches; staff can access only their assigned branch. |
+| Warehouse relation | `warehouse_id` must belong to the selected `branch_id`. Transfer warehouses must belong to their matching source/destination branches. |
+| Stock availability | Consumption, wastage, and completed transfers fail with `400` if source stock is insufficient. |
+| Auto numbers | Purchase order, GRN, and transfer numbers are generated automatically per business and date. |
+
 ## Order Management
 
 Customer endpoints are available at `/api/customers/`.
@@ -3106,5 +3626,6 @@ The API test files cover:
 | Staff          | List, create, retrieve, update, delete, permissions, branch scope, duplicate email, plan limits. |
 | Order Management | Customer CRUD, reservation CRUD, order CRUD, branch scope, staff scope, multiple tables, order number sequencing, item/addon pricing, payment status, table status sync. |
 | Payments | CRUD, nested order payments, pending/completed/refunded totals, overpayment rollback, legacy balances, immutable order links, branch/staff scope, super admin write denial, authentication, filtering, and table occupancy. |
+| Inventory & Purchasing | Unit, supplier, category, ingredient creation, purchase order totals, GRN stock receiving, consumption, wastage, completed branch transfer, insufficient stock rejection, and super admin write denial. |
 | Menu Management | Category, item, variant, addon, modifier, combo, offer creation and ownership validation. |
 | Permissions    | Business admin is denied super-admin plan writes; super admin is denied branch/table writes. |

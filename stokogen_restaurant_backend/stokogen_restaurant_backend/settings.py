@@ -36,6 +36,7 @@ INSTALLED_APPS = [
     "menu_management",
     "staff_management",
     "order_management",
+    "inventory_purchasing_management",
 ]
 
 MIDDLEWARE = [
