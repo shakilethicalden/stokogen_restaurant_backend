@@ -3086,6 +3086,330 @@ This repository ignores migration files. Generate and apply migrations in an env
 
 The supplied checkout had missing historical migrations for several apps. Local initial migrations were generated to validate against a fresh test database. For an existing deployment, restore its actual migration history before generating the incremental payment migration; do not replace that history with newly generated initial migrations. The application database was not migrated during this implementation.
 
+## Inventory and Purchasing
+
+Implemented in `inventory_purchasing_management`, using the existing branch and warehouse models. This workflow covers branch suppliers and ingredients, purchase orders, partial goods receipts, ingredient stock by warehouse and batch, kitchen usage/wastage/count corrections, and payments to suppliers.
+
+### Access and Response Conventions
+
+All endpoints require `Authorization: Bearer <access-token>`.
+
+| User | Read | Write |
+| --- | --- | --- |
+| Business admin | Own business branches | Own business branches |
+| Active manager, inventory manager, warehouse incharge | Assigned branch | Assigned branch |
+| Other active branch staff | Assigned branch | No |
+| Super admin | All branches | No |
+| Inactive/unassigned staff | Empty lists | No |
+
+Inaccessible records return 404 on detail/actions. Unauthenticated requests return 401 and forbidden writes return 403. Branch-owned resources cannot be moved to another branch. Relationship fields in this app use `branch`, `supplier`, `warehouse`, and `ingredient` with UUID values in both request and response; list filters use names such as `branch_id`.
+
+Create responses return HTTP 201 with `{"success": true, "message": "Created successfully", "data": {...}}`. Retrieve/update use HTTP 200 and the existing API wrapper. Deletes return HTTP 200 with `data: []`. Custom actions use the same wrapper with their action message. Validation errors return HTTP 400 with field errors or `non_field_errors`/`detail`.
+
+Lists support `page`, `page_size` (default 10, maximum 100), `search`, and `ordering` where documented. Paginated responses contain `success`, `message`, `count`, `total_pages`, `current_page`, `next`, `previous`, and `data`. Prefix an ordering field with `-` for descending. UUID, date, and boolean filters are validated; booleans can be sent as `true` or `false`.
+
+### Restaurant Purchasing Workflow
+
+1. Create a supplier and ingredient in the branch. Choose a stable ingredient base unit: grams (`G`), millilitres (`ML`), or pieces (`PIECE`). Create/select an active branch warehouse through the warehouse API.
+2. Create a draft purchase containing quantities and supplier prices in purchase units. For example, order 2 kilograms of chicken at 200.00 per kilogram.
+3. Confirm the purchase. Its totals and items become immutable; stock remains unchanged. A missing due date is calculated from `order_date + supplier.payment_terms_days`.
+4. Receive delivered goods, possibly across multiple deliveries and batches. Receiving 0.750 KG increases ingredient stock by 750.000 G. Reject spoiled goods before entering received quantities; expired goods are rejected by the API.
+5. View stock lots ordered by earliest expiry, select a lot for kitchen usage, and record negative usage or wastage movements. A count correction uses a signed quantity and requires an explanation.
+6. Record supplier payments, including deposits after confirmation. Review outstanding purchase balances or a supplier's aggregate balance.
+
+Purchase statuses follow `DRAFT -> ORDERED -> PARTIALLY_RECEIVED -> RECEIVED`; a single complete delivery can move directly from `ORDERED` to `RECEIVED`. `DRAFT` and `ORDERED` purchases can be cancelled only before any receipt or payment. Status fields are server-controlled; use actions instead of PATCHing status.
+
+### Endpoint Summary
+
+| Resource/action | Endpoint | Methods |
+| --- | --- | --- |
+| Suppliers | `/api/suppliers/`, `/api/suppliers/{id}/` | List/create; retrieve/PUT/PATCH/delete |
+| Supplier balance | `/api/suppliers/{id}/balance/` | GET |
+| Ingredients | `/api/ingredients/`, `/api/ingredients/{id}/` | List/create; retrieve/PUT/PATCH/delete |
+| Purchases | `/api/purchases/`, `/api/purchases/{id}/` | List/create; retrieve/PUT/PATCH/delete (edits/deletes only while draft) |
+| Confirm purchase | `/api/purchases/{id}/confirm/` | POST, empty body |
+| Cancel purchase | `/api/purchases/{id}/cancel/` | POST, empty body |
+| Receive delivery | `/api/purchases/{id}/receive/` | POST |
+| Pay supplier | `/api/purchases/{id}/payments/` | POST |
+| Goods receipts | `/api/goods-receipts/`, `/api/goods-receipts/{id}/` | GET only |
+| Supplier payments | `/api/purchase-payments/`, `/api/purchase-payments/{id}/` | GET only |
+| Warehouse ingredient balances | `/api/ingredient-stock/`, `/api/ingredient-stock/{id}/` | GET only |
+| Stock lots | `/api/stock-lots/`, `/api/stock-lots/{id}/` | GET only |
+| Usage/wastage/correction | `/api/stock-lots/{id}/adjust/` | POST |
+| Stock movements | `/api/stock-movements/`, `/api/stock-movements/{id}/` | GET only |
+
+Receipts, supplier payments, and stock movements cannot be edited or deleted through the API. Django admin exposes inventory records as read-only so API stock and balance rules cannot be bypassed there.
+
+### Suppliers
+
+`POST /api/suppliers/`
+
+```json
+{
+  "branch": "branch-uuid",
+  "name": "Fresh Foods Supplier",
+  "contact_person": "Supplier Contact",
+  "email": "orders@example.com",
+  "phone": "01700000001",
+  "address": "Wholesale Market",
+  "tax_number": "SUPPLIER-TAX-ID",
+  "payment_terms_days": 7,
+  "is_active": true,
+  "notes": "Morning deliveries"
+}
+```
+
+`branch` and `name` are required. Names are unique within each branch. Other text fields default to empty strings, `payment_terms_days` defaults to 0, and `is_active` defaults to true. Responses include these fields plus read-only `id`, `created_at`, and `updated_at`. The existing business plan's `suppliers` limit applies across all its branches, including inactive suppliers.
+
+PUT requires `branch` and `name`; PATCH accepts selected fields. Suppliers referenced by purchases cannot be deleted; archive with `PATCH /api/suppliers/{id}/` and `{"is_active": false}`. Inactive suppliers cannot be used for new or newly confirmed purchases. Existing confirmed purchases can still be received and paid.
+
+### Ingredients and Units
+
+`POST /api/ingredients/`
+
+```json
+{
+  "branch": "branch-uuid",
+  "name": "Chicken Breast",
+  "sku": "CHICKEN-BREAST",
+  "category": "Meat",
+  "base_unit": "G",
+  "reorder_level": "5000.000",
+  "is_perishable": true,
+  "is_active": true,
+  "storage_instructions": "Keep refrigerated",
+  "notes": "Boneless"
+}
+```
+
+Required: `branch`, `name`, `sku`, and `base_unit`. SKUs are trimmed, uppercased, and unique per branch. `reorder_level` is non-negative and defaults to zero; `is_perishable` defaults to false and `is_active` to true. Text fields default to empty strings. Responses add read-only `id`, `created_at`, and `updated_at`.
+
+The reorder level uses the ingredient's base unit and is checked separately for each warehouse. Base units cannot change after an ingredient appears in a purchase, including a draft. Ingredients with purchasing or stock history cannot be deleted; set `is_active` to false instead. Archived ingredients cannot be added to new or newly confirmed purchases; stock and committed deliveries remain accessible.
+
+| Ingredient base unit | Allowed purchase units | Conversion to stock |
+| --- | --- | --- |
+| `G` | `G`, `KG` | 1 G = 1; 1 KG = 1000 G |
+| `ML` | `ML`, `L` | 1 ML = 1; 1 L = 1000 ML |
+| `PIECE` | `PIECE` | 1 piece = 1 piece; quantities must be whole numbers |
+
+Purchase and stock quantities allow up to three decimal places. Ingredient reorder levels and stock balances support 14 total digits; purchase quantities support 12. Weight and volume cannot be interchanged. Packs/cartons must be converted into a supported purchase unit before submission.
+
+### Create and Edit a Purchase
+
+`POST /api/purchases/`
+
+```json
+{
+  "branch": "branch-uuid",
+  "supplier": "supplier-uuid",
+  "warehouse": "warehouse-uuid",
+  "order_date": "2026-10-12",
+  "expected_delivery_date": "2026-10-13",
+  "due_date": "2026-10-19",
+  "supplier_invoice_number": "SUP-INV-1042",
+  "discount_amount": "10.00",
+  "tax_amount": "5.00",
+  "shipping_amount": "20.00",
+  "notes": "Deliver before lunch preparation",
+  "items": [
+    {
+      "ingredient": "ingredient-uuid",
+      "purchase_unit": "KG",
+      "quantity": "2.000",
+      "unit_cost": "200.00"
+    }
+  ]
+}
+```
+
+Required: `branch`, `supplier`, `warehouse`, and a non-empty `items` array. Each line requires `ingredient`, `purchase_unit`, positive `quantity`, and non-negative `unit_cost`. An ingredient can appear only once in a purchase; multiple batches are captured during receiving. Supplier, warehouse, and ingredients must be active and belong to the purchase branch. The business plan's `purchase_orders` limit counts all purchase records, including completed and cancelled records.
+
+`order_date` defaults to today's server date. Expected delivery and due dates are nullable, but cannot precede the order date. Discount, tax, and shipping default to zero and must be non-negative. Discount cannot exceed subtotal. All amounts use the restaurant's operating currency; no currency conversion is performed.
+
+The server generates a unique `PO-` number and calculates:
+
+```text
+line total = quantity × unit_cost, rounded half-up to 2 decimal places
+subtotal = sum of rounded line totals
+total_amount = subtotal - discount_amount + tax_amount + shipping_amount
+balance_due = total_amount - paid_amount
+```
+
+The response includes the writable fields above and these read-only fields:
+
+| Field | Meaning |
+| --- | --- |
+| `id`, `purchase_number` | Purchase UUID and generated reference. |
+| `status` | Initially `DRAFT`; controlled by actions and receipts. |
+| `subtotal`, `total_amount` | Calculated monetary values as decimal strings. |
+| `paid_amount`, `balance_due` | Sum of recorded supplier payments and remaining amount. |
+| `payment_status` | `UNPAID`, `PARTIAL`, or `PAID`; a zero-total purchase is `PAID`. |
+| `created_by` | Authenticated creator UUID; nullable if that user is deleted. |
+| `payments` | Recorded supplier payment objects; initially `[]`. |
+| `created_at`, `updated_at` | Timestamps. |
+
+Each response item also contains `id`, snapshotted `ingredient_name` and `base_unit`, `conversion_factor`, `received_quantity` (in purchase units, initially zero), and `total_cost`. Use its `id` when receiving deliveries. For the example above, line total and subtotal are `400.00`, total and balance due are `415.00`, and conversion factor is `1000.000`.
+
+Drafts support PUT/PATCH. PUT requires the create-required fields. Supplying `items` replaces the entire draft item list and generates new line IDs; every replacement line must include all four input fields. Omit `items` for header-only edits. Confirmed purchases reject edits and deletion. A draft deletion returns the standard delete response.
+
+`POST /api/purchases/{id}/confirm/` returns 200 with message `Purchase confirmed` and the updated purchase. No stock is added. A warehouse/ingredient stock row is initialized to zero for each ordered ingredient so low-stock reports can include it. `POST /api/purchases/{id}/cancel/` returns 200 with message `Purchase cancelled`; it never reverses received stock or payments.
+
+### Receive Goods, Batches, and Expiry Dates
+
+`POST /api/purchases/{id}/receive/`
+
+```json
+{
+  "reference": "DELIVERY-1042-A",
+  "notes": "First delivery checked by storekeeper",
+  "items": [
+    {
+      "purchase_item": "purchase-line-uuid",
+      "quantity": "0.750",
+      "batch_number": "CHICKEN-LOT-12",
+      "expiry_date": "2026-10-15"
+    }
+  ]
+}
+```
+
+`reference` (maximum 100 characters) and non-empty `items` are required. Each item requires the purchase line UUID and positive quantity **in the purchase unit**. `batch_number` is optional, maximum 100 characters. `expiry_date` is required for perishable ingredients and optional/null otherwise. An expiry date before today is rejected; stock expiring today remains usable through that date. Goods cannot be received before `order_date`.
+
+Multiple lines can reference the same purchase item to split a delivery into different batches. Their combined quantity cannot exceed the remaining ordered quantity. Each submitted line creates a distinct stock lot. A reused reference within the same purchase returns 400; retrying it never creates an additional delivery. These references provide duplicate prevention, not response replay.
+
+Example response (201; UUIDs and timestamps are illustrative):
+
+```json
+{
+  "success": true,
+  "message": "Goods received",
+  "data": {
+    "id": "receipt-uuid",
+    "purchase": "purchase-uuid",
+    "reference": "DELIVERY-1042-A",
+    "notes": "First delivery checked by storekeeper",
+    "received_by": "user-uuid",
+    "lots": [
+      {
+        "id": "lot-uuid",
+        "receipt": "receipt-uuid",
+        "purchase_item": "purchase-line-uuid",
+        "warehouse": "warehouse-uuid",
+        "ingredient": "ingredient-uuid",
+        "base_unit": "G",
+        "batch_number": "CHICKEN-LOT-12",
+        "expiry_date": "2026-10-15",
+        "received_quantity": "750.000",
+        "quantity_remaining": "750.000",
+        "created_at": "2026-10-12T10:00:00Z",
+        "updated_at": "2026-10-12T10:00:00Z"
+      }
+    ],
+    "created_at": "2026-10-12T10:00:00Z",
+    "updated_at": "2026-10-12T10:00:00Z"
+  }
+}
+```
+
+Receipt creation, line received quantities, lots, stock balances, movements, and purchase status update in one transaction. Any invalid line rolls back the entire delivery. Warehouse and purchase row locks serialize writes on databases that support row locking. Fetch the purchase again to see updated receipt quantities and status.
+
+### Stock, Kitchen Usage, Wastage, and Count Corrections
+
+`GET /api/ingredient-stock/?warehouse_id=warehouse-uuid&low_stock=true` lists registered warehouse/ingredient balances. Rows are registered when purchases are confirmed; an ingredient never ordered into a warehouse does not yet have a row there.
+
+Each stock record contains `id`, `warehouse`, `ingredient`, `ingredient_name`, `base_unit`, `quantity_on_hand`, `usable_quantity`, `reorder_level`, `low_stock`, and `updated_at`. Physical `quantity_on_hand` includes expired stock until it is written off. `usable_quantity` excludes expired lots. `low_stock` is true when usable quantity is at or below the ingredient reorder level.
+
+`GET /api/stock-lots/?warehouse_id=warehouse-uuid&in_stock=true&expired=false` returns available lots in earliest-expiry order, with undated lots last. Clients select the lot to use; the API does not automatically allocate across lots. Lot fields match the objects in receipt responses.
+
+`POST /api/stock-lots/{id}/adjust/`
+
+```json
+{
+  "quantity": "-250.000",
+  "reason": "USAGE",
+  "reference": "KITCHEN-LUNCH-001",
+  "notes": "Chicken issued for lunch preparation"
+}
+```
+
+All four fields are required. Quantities are signed **base-unit** quantities. Reasons:
+
+| Reason | Allowed quantity | Meaning |
+| --- | --- | --- |
+| `USAGE` | Negative | Ingredient issued/consumed by the kitchen; expired lots rejected. |
+| `WASTE` | Negative | Spoilage, expiry, or other wastage; expired lots allowed. |
+| `CORRECTION` | Positive or negative, never zero | Physical count reconciliation for an existing lot. |
+
+Every adjustment requires non-blank notes and a reference unique within that lot (maximum 100 characters). Quantities must not make the lot negative; PIECE movements must be whole numbers. A positive correction preserves the lot's original expiry date. Corrections do not rewrite purchase costs, receipt quantities, or supplier balances.
+
+Success returns 201, message `Stock movement recorded`, and a movement object with `id`, `lot`, `warehouse`, `ingredient`, signed `quantity`, `reason`, `reference`, `notes`, `created_by`, and `created_at`. Receipt movements are created automatically with reason `RECEIPT`. View the immutable ledger through `/api/stock-movements/`.
+
+### Supplier Payments and Balances
+
+`POST /api/purchases/{id}/payments/`
+
+```json
+{
+  "amount": "100.00",
+  "payment_method": "BANK_TRANSFER",
+  "reference": "BANK-TXN-1042",
+  "notes": "Supplier deposit"
+}
+```
+
+Required: positive `amount`, `payment_method`, and a non-blank `reference` (maximum 100 characters). Methods: `CASH`, `CARD`, `BANK_TRANSFER`, `MOBILE_BANKING`, `OTHER`. Amounts allow 14 total digits and two decimal places. `notes` is optional. Draft and cancelled purchases reject payments. A confirmed purchase may be paid before receipt; total payments cannot exceed its total amount. A duplicate reference within the purchase returns 400 without recording another payment.
+
+Success returns 201, message `Supplier payment recorded`, and `id`, `purchase`, `amount`, `payment_method`, `reference`, `notes`, `paid_by`, `created_at`, and `updated_at`. Read payments via `/api/purchase-payments/?purchase_id=...` or the purchase's nested `payments`. These are supplier payments, separate from restaurant customer payments at `/api/payments/`.
+
+`GET /api/suppliers/{id}/balance/` example:
+
+```json
+{
+  "success": true,
+  "message": "Data retrieved successfully",
+  "data": {
+    "supplier": "supplier-uuid",
+    "total_amount": "415.00",
+    "paid_amount": "100.00",
+    "balance_due": "315.00",
+    "overdue_amount": "0.00"
+  }
+}
+```
+
+Balances include confirmed, partially received, and received purchases; drafts and cancelled purchases are excluded. They represent the full confirmed purchase commitment, not only delivered goods. Overdue amount is the unpaid balance for purchases whose due date is before today. Recording a payment does not initiate a bank transfer or contact a payment provider.
+
+### List Filters and Ordering
+
+All lists support pagination and search. Default ordering is newest first, except stock lots which use earliest expiry first.
+
+| List | Additional filters | Search | Ordering fields |
+| --- | --- | --- | --- |
+| `suppliers` | `branch_id`, `is_active` | Name, contact, email, phone, tax number | `name`, `created_at`, `updated_at` |
+| `ingredients` | `branch_id`, `is_active`, `category`, `base_unit` | Name, SKU, category | `name`, `sku`, `reorder_level`, `created_at`, `updated_at` |
+| `purchases` | `branch_id`, `supplier_id`, `warehouse_id`, `status`, `date_from`, `date_to`, `outstanding` | Purchase number, supplier name, invoice number, notes | `order_date`, `due_date`, `total_amount`, `paid_amount`, `created_at`, `updated_at` |
+| `goods-receipts` | `branch_id`, `purchase_id` | Reference, purchase number | `created_at` |
+| `purchase-payments` | `branch_id`, `purchase_id`, `supplier_id` | Reference, purchase number | `created_at`, `amount` |
+| `ingredient-stock` | `branch_id`, `warehouse_id`, `ingredient_id`, `low_stock` | Ingredient name/SKU, warehouse name | `quantity_on_hand`, `usable_quantity`, `updated_at` |
+| `stock-lots` | `branch_id`, `warehouse_id`, `ingredient_id`, `receipt_id`, `expired`, `in_stock`, `expiry_before` | Batch number, ingredient name/SKU | `expiry_date`, `created_at`, `quantity_remaining` |
+| `stock-movements` | `branch_id`, `warehouse_id`, `ingredient_id`, `lot_id`, `reason` | Reference, notes | `created_at`, `quantity` |
+
+Purchase date filters are inclusive and apply to `order_date`. `outstanding=true` selects confirmed, non-cancelled purchases with a positive balance. `expiry_before` is an inclusive expiry-date filter; use `in_stock=true` to exclude depleted lots. Unknown status/category/unit strings return empty matches rather than validation errors.
+
+### Setup and Scope
+
+The app is registered in Django settings and its router is mounted under `/api/`. The repository currently ignores migration files; a local initial migration was generated and exercised against a fresh test database. With the deployment's actual existing migration history present, run:
+
+```powershell
+..\venv\Scripts\python.exe manage.py makemigrations inventory_purchasing_management
+..\venv\Scripts\python.exe manage.py migrate
+..\venv\Scripts\python.exe manage.py test inventory_purchasing_management order_management
+```
+
+The checkout's historical branch/auth/staff migrations were already incomplete; restore the deployment's real history before generating or applying production migrations. Do not replace existing production history with local initial migrations. Implementation tests use a separate SQLite test database; the application's database has not been migrated here.
+
+This API supports manual purchasing and inventory operations. Recipe-based automatic stock deduction from restaurant orders, warehouse transfers, supplier returns/credit notes, payment reversals, opening-stock imports, automatic purchase generation, and multi-currency accounting are not included. Use the explicit kitchen usage endpoint for consumption; confirmed purchases and payment records are intentionally immutable until dedicated reversal workflows are added.
+
 ## Tested Coverage
 
 The API test files cover:
@@ -3104,21 +3428,25 @@ The API test files cover:
 | Staff          | List, create, retrieve, update, delete, permissions, branch scope, duplicate email, plan limits. |
 | Order Management | Customer CRUD, reservation CRUD, order CRUD, branch scope, staff scope, multiple tables, order number sequencing, item/addon pricing, payment status, table status sync. |
 | Payments | CRUD, nested order payments, pending/completed/refunded totals, overpayment rollback, legacy balances, immutable order links, branch/staff scope, super admin write denial, authentication, filtering, and table occupancy. |
+| Inventory and Purchasing | Supplier/ingredient CRUD, draft/confirmed purchase transitions, unit conversion, partial receipts, receipt rollback and duplicate prevention, expiry, usage/waste/corrections, supplier payments/balances, history protection, branch/role access, list filters, and plan limits. |
 | Menu Management | Category, item, variant, addon, modifier, combo, offer creation and ownership validation. |
 | Permissions    | Business admin is denied super-admin plan writes; super admin is denied branch/table writes. |
 
-Focused API test commands used locally:
+API test commands used locally:
 
 ```powershell
 $env:DEBUG='True'; ..\venv\Scripts\python.exe manage.py test staff_management
 $env:DEBUG='True'; ..\venv\Scripts\python.exe manage.py test branches.test_warehouses
 $env:DEBUG='True'; ..\venv\Scripts\python.exe manage.py test order_management
+$env:DEBUG='True'; ..\venv\Scripts\python.exe manage.py test inventory_purchasing_management order_management branches.tests branches.test_warehouses staff_management menu_management users_auth --noinput
 ```
 
-Focused API test results:
+Latest API test results (SQLite, 2026-10-12):
 
 ```text
-staff_management: Found 9 tests, blocked before execution by PostgreSQL authentication failure for user "stokogen_restaurant_backend_user".
-branches.test_warehouses: Found 6 tests, blocked before execution by PostgreSQL authentication failure for user "stokogen_restaurant_backend_user".
-order_management: Ran 17 tests, OK (SQLite, 2026-10-12).
+Selected API suites above: Ran 64 tests, OK.
+Django system check: no issues.
+makemigrations --check --dry-run: no changes detected.
 ```
+
+The historical migration test in `branches.test_migrations` is outside this API test run; the checkout lacks the original migration chain it targets. PostgreSQL concurrency behavior was not exercised by the SQLite tests.

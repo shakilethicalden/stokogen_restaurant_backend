@@ -1,4 +1,5 @@
-from rest_framework import status, viewsets
+from django.db.models.deletion import ProtectedError
+from rest_framework import serializers, status, viewsets
 from core.utils.api_response import api_response
 
 
@@ -34,7 +35,12 @@ class BaseModelViewSet(viewsets.ModelViewSet):
         )
 
     def destroy(self, request, *args, **kwargs):
-        super().destroy(request, *args, **kwargs)
+        try:
+            super().destroy(request, *args, **kwargs)
+        except ProtectedError:
+            raise serializers.ValidationError({
+                "detail": "This record has related history and cannot be deleted. Deactivate it instead."
+            })
         return api_response(
             success=True,
             message="Deleted successfully",
