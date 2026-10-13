@@ -259,6 +259,27 @@ class CustomerAndReservationAPITests(APITestCase):
         self.table_two.refresh_from_db()
         self.assertEqual(self.table_two.status, TableModel.TableStatus.AVAILABLE)
 
+    def test_occupied_table_blocks_new_order_until_released(self):
+        customer = CustomerModel.objects.create(branch=self.branch, full_name="Order Customer")
+        self.client.force_authenticate(self.owner)
+        first = self.client.post("/api/orders/", self.order_payload(customer, paid_amount="0.00"), format="json")
+        self.assertEqual(first.status_code, 201, first.data)
+        self.table_one.refresh_from_db()
+        self.assertEqual(self.table_one.status, TableModel.TableStatus.OCCUPIED)
+
+        blocked = self.client.post("/api/orders/", self.order_payload(customer, paid_amount="0.00"), format="json")
+        self.assertEqual(blocked.status_code, 400, blocked.data)
+        self.assertIn("table_id", blocked.data)
+
+        release = self.client.post(f'/api/orders/{first.data["data"]["id"]}/release-table/', format="json")
+        self.assertEqual(release.status_code, 200, release.data)
+        self.assertEqual(release.data["data"]["table_status"], TableModel.TableStatus.AVAILABLE)
+        self.table_one.refresh_from_db()
+        self.assertEqual(self.table_one.status, TableModel.TableStatus.AVAILABLE)
+
+        second = self.client.post("/api/orders/", self.order_payload(customer, paid_amount="0.00"), format="json")
+        self.assertEqual(second.status_code, 201, second.data)
+
     def test_order_validation(self):
         customer = CustomerModel.objects.create(branch=self.branch, full_name="Order Customer")
         self.client.force_authenticate(self.owner)

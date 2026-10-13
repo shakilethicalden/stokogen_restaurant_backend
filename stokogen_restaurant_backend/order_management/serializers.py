@@ -427,6 +427,10 @@ class OrderSerializer(BranchOwnedValidationMixin, serializers.ModelSerializer):
             raise serializers.ValidationError({"table_id": "Table must belong to the selected branch."})
         if order_type == OrderModel.OrderType.DINE_IN and not table:
             raise serializers.ValidationError({"table_id": "Table is required for dine-in orders."})
+        if order_type == OrderModel.OrderType.DINE_IN and table:
+            is_same_table = bool(self.instance and self.instance.table_id == table.id)
+            if not is_same_table and table.status != TableModel.TableStatus.AVAILABLE:
+                raise serializers.ValidationError({"table_id": "This table is not available for a new dine-in order."})
         self._validate_staff(waiter, branch, StaffModel.Role.WAITER, "waiter_id")
         if items is not None:
             self._validate_items(items, branch)

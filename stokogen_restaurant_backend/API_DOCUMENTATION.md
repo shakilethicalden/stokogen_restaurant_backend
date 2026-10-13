@@ -3234,7 +3234,9 @@ Typical order flow:
 4. Addons are submitted under each item. The API snapshots addon name and price.
 5. The API generates `order_number`, calculates `subtotal`, item totals, `payable_amount`, and `payment_status`.
 6. Kitchen tracks each order item using `kitchen_status`.
-7. The logged-in user is stored automatically as `order_by`. Record payments through `/api/payments/`; completed payments determine `paid_amount` and `payment_status`. Fully paid orders release their table if no other unpaid or partially paid dine-in order uses it.
+7. The logged-in user is stored automatically as `order_by`. Record payments through `/api/payments/`; completed payments determine `paid_amount` and `payment_status`.
+8. For dine-in orders, the selected table must be `AVAILABLE`. After order creation, the table becomes `OCCUPIED` so another dine-in order cannot be created on that table until it is released.
+9. Fully paid orders release their table automatically if no other unpaid or partially paid dine-in order uses it. Staff can also release the table manually after service by calling `/api/orders/{id}/release-table/`.
 
 ### List Orders
 
@@ -3326,7 +3328,7 @@ Response body:
             "id": "595b8dcd-1e43-4545-bd88-04d43226b9d2",
             "table_number": "T1",
             "capacity": 4,
-            "status": "AVAILABLE",
+            "status": "OCCUPIED",
             "branch_id": "96806f83-7690-4657-a27e-9a9e7f893596",
             "branch_name": "New Main Branch"
         },
@@ -3399,7 +3401,7 @@ Notes:
 | --- | --- | --- |
 | `order_number` | Read-only | Generated per branch and date as `ORD-YYYYMMDD-0001`, `ORD-YYYYMMDD-0002`, etc. |
 | `customer_id` | No | Customer must belong to the selected branch when provided. |
-| `table_id` | Required for dine-in | Table must belong to the selected branch. |
+| `table_id` | Required for dine-in | Table must belong to the selected branch and must be `AVAILABLE` for a new dine-in order. |
 | `waiter_id` | No | Must be an active `WAITER` staff member in the selected branch. |
 | `order_by` | Read-only | Automatically set to the logged-in user who creates the order. |
 | `order_type` | No | `DINE_IN`, `TAKEAWAY`, `DELIVERY`, or `ONLINE`. Defaults to `DINE_IN`. |
@@ -3413,7 +3415,17 @@ Notes:
 | `addons` | No | Addons must belong to the selected menu item. Addon name and price are snapshotted. |
 | `kitchen_status` | No | `PENDING`, `PREPARING`, `READY`, `SERVED`, or `CANCELLED`. Defaults to `PENDING`. |
 
-For dine-in orders, the selected table is marked `OCCUPIED` while the order is unpaid or partially paid. When the order becomes fully paid, the table is released back to `AVAILABLE` if no other open dine-in order uses it.
+For dine-in orders, the selected table is marked `OCCUPIED` after order creation. A new dine-in order cannot be created with that table until the table becomes `AVAILABLE`. When the order becomes fully paid, the table is released back to `AVAILABLE` if no other open dine-in order uses it.
+
+Example occupied table error:
+
+```json
+{
+  "table_id": [
+    "This table is not available for a new dine-in order."
+  ]
+}
+```
 
 ### Get Order
 
@@ -3468,6 +3480,32 @@ Response body:
   "data": []
 }
 ```
+
+### Release Order Table
+
+Use this endpoint after the customer finishes service and leaves the table. It changes the order's table back to `AVAILABLE` so a new dine-in order can be created for that table.
+
+Endpoint:
+
+`POST /api/orders/{id}/release-table/`
+
+Request body: no body required.
+
+Response body:
+
+```json
+{
+  "success": true,
+  "message": "Table released successfully",
+  "data": {
+    "order_id": "order-uuid",
+    "table_id": "table-uuid",
+    "table_status": "AVAILABLE"
+  }
+}
+```
+
+If the order has no table, the API returns `400 Bad Request`. If another open dine-in order is already using the same table, the table is not released.
 
 ### Payments
 
@@ -3624,7 +3662,7 @@ The API test files cover:
 | Tables         | List, create, retrieve, own-branch validation, super admin write denial.                   |
 | Warehouses     | List, create, retrieve, update, delete, filters, permissions, incharge validation, default warehouse constraint. |
 | Staff          | List, create, retrieve, update, delete, permissions, branch scope, duplicate email, plan limits. |
-| Order Management | Customer CRUD, reservation CRUD, order CRUD, branch scope, staff scope, multiple tables, order number sequencing, item/addon pricing, payment status, table status sync. |
+| Order Management | Customer CRUD, reservation CRUD, order CRUD, branch scope, staff scope, multiple tables, order number sequencing, item/addon pricing, payment status, occupied table blocking, table release endpoint, and table status sync. |
 | Payments | CRUD, nested order payments, pending/completed/refunded totals, overpayment rollback, legacy balances, immutable order links, branch/staff scope, super admin write denial, authentication, filtering, and table occupancy. |
 | Inventory & Purchasing | Unit, supplier, category, ingredient creation, purchase order totals, GRN stock receiving, consumption, wastage, completed branch transfer, insufficient stock rejection, and super admin write denial. |
 | Menu Management | Category, item, variant, addon, modifier, combo, offer creation and ownership validation. |

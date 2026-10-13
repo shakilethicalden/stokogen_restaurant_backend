@@ -1,4 +1,5 @@
 from django.db import transaction
+from rest_framework.decorators import action
 from rest_framework import filters, serializers, status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -246,6 +247,40 @@ class OrderViewSet(OrderManagementAccessMixin, BaseModelViewSet):
             payment_status__in=(OrderModel.PaymentStatus.UNPAID, OrderModel.PaymentStatus.PARTIAL),
         ).exclude(pk=pk).exists():
             TableModel.objects.filter(pk=table_id).update(status=TableModel.TableStatus.AVAILABLE)
+
+    @action(detail=True, methods=("post",), url_path="release-table")
+    @transaction.atomic
+    def release_table(self, request, *args, **kwargs):
+        if not self._user_can_write():
+            return Response(
+                {"detail": "Only business admins and active branch staff can release tables."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        order = self.get_object()
+        if not order.table_id:
+            return Response({"detail": "This order has no table to release."}, status=status.HTTP_400_BAD_REQUEST)
+        if OrderModel.objects.filter(
+            table_id=order.table_id,
+            order_type=OrderModel.OrderType.DINE_IN,
+            payment_status__in=(OrderModel.PaymentStatus.UNPAID, OrderModel.PaymentStatus.PARTIAL),
+        ).exclude(pk=order.pk).exists():
+            return Response(
+                {"detail": "This table has another open dine-in order and cannot be released."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        TableModel.objects.filter(pk=order.table_id).update(status=TableModel.TableStatus.AVAILABLE)
+        order.table.refresh_from_db()
+        return Response(
+            {
+                "success": True,
+                "message": "Table released successfully",
+                "data": {
+                    "order_id": str(order.id),
+                    "table_id": str(order.table_id),
+                    "table_status": order.table.status,
+                },
+            }
+        )
 
 
 class PaymentViewSet(OrderManagementAccessMixin, BaseModelViewSet):
