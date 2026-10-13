@@ -1,6 +1,6 @@
 # Stokogen Restaurant Backend API Documentation
 
-Base URL: 
+Base URL:
 
 ```
 https://stokogenrestuapi.mrshakil.com
@@ -88,8 +88,8 @@ Registration endpoints do not issue JWT tokens. Use `POST /api/auth/login/` afte
 
 Validation:
 
-| Status  | Reason                                                                                                   |
-| ------- | -------------------------------------------------------------------------------------------------------- |
+| Status  | Reason                                                                               |
+| ------- | ------------------------------------------------------------------------------------ |
 | `400` | Passwords do not match, password too short, duplicate email, or invalid field value. |
 
 ### Login
@@ -246,7 +246,9 @@ Request:
   ]
 }
 ```
+
 Return Response:
+
 ```json
 {
     "success": true,
@@ -332,7 +334,7 @@ Available limit codes:
 | ------------------- | --------------- |
 | `products`        | Products        |
 | `branches`        | Branches        |
-| `staffs`          | Staffs       |
+| `staffs`          | Staffs          |
 | `customers`       | Customers       |
 | `suppliers`       | Suppliers       |
 | `purchase_orders` | Purchase Orders |
@@ -473,7 +475,9 @@ Request:
   "is_active": true
 }
 ```
+
 Return Response:
+
 ```json
 {
     "success": true,
@@ -600,7 +604,9 @@ Request:
   "coupon_code": "SAVE10"
 }
 ```
+
 Return Response:
+
 ```json
 {
     "message": "Business admin registered successfully.",
@@ -711,24 +717,23 @@ Return Response:
 
 Notes:
 
-| Field                              | Required | Notes                                                                                  |
-| ---------------------------------- | -------- | -------------------------------------------------------------------------------------- |
-| `email`                          | Yes      | User email; must be unique. This value is also saved as `username`.                    |
-| `business_name`                  | Yes      | Must be unique.                                                                        |
-| `contact_person`                 | Yes      | Main contact person for the business.                                                  |
-| `business_address`               | Yes      | Business address.                                                                      |
-| `business_phone_number`          | Yes      | Must be unique.                                                                        |
-| `business_email`                 | Yes      | Business email; must be unique.                                                        |
-| `business_website`               | No       | URL or blank/null.                                                                     |
-| `plan_id`                        | No       | If present, creates the first subscription.                                            |
-| `coupon_code`                    | No       | Requires `plan_id`; coupon must be active, valid for the plan, and under usage limit. |
+| Field                     | Required | Notes                                                                                  |
+| ------------------------- | -------- | -------------------------------------------------------------------------------------- |
+| `email`                 | Yes      | User email; must be unique. This value is also saved as`username`.                   |
+| `business_name`         | Yes      | Must be unique.                                                                        |
+| `contact_person`        | Yes      | Main contact person for the business.                                                  |
+| `business_address`      | Yes      | Business address.                                                                      |
+| `business_phone_number` | Yes      | Must be unique.                                                                        |
+| `business_email`        | Yes      | Business email; must be unique.                                                        |
+| `business_website`      | No       | URL or blank/null.                                                                     |
+| `plan_id`               | No       | If present, creates the first subscription.                                            |
+| `coupon_code`           | No       | Requires`plan_id`; coupon must be active, valid for the plan, and under usage limit. |
 
 Validation:
 
-| Status  | Reason                                                                                                            |
-| ------- | ----------------------------------------------------------------------------------------------------------------- |
-| `400` | Duplicate user/business data, invalid plan, invalid coupon, or coupon used without `plan_id`. |
-
+| Status  | Reason                                                                                         |
+| ------- | ---------------------------------------------------------------------------------------------- |
+| `400` | Duplicate user/business data, invalid plan, invalid coupon, or coupon used without`plan_id`. |
 
 Business object:
 
@@ -806,7 +811,6 @@ Success: `200 OK`
 ```
 
 ## Subscriptions
-
 
 ### List Subscriptions
 
@@ -1033,12 +1037,13 @@ Request:
 
 Notes:
 
-| Field | Required | Notes |
-| --- | --- | --- |
-| `branch_manager` | No | Staff UUID for an active staff member with `MANAGER` role in the same business. `branch_manager_id` is also accepted. Use `null` to remove the branch manager. |
-| `status` | No | `active` or `inactive`. Defaults to `active`. |
+| Field              | Required | Notes                                                                                                                                                               |
+| ------------------ | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `branch_manager` | No       | Staff UUID for an active staff member with`MANAGER` role in the same business. `branch_manager_id` is also accepted. Use `null` to remove the branch manager. |
+| `status`         | No       | `active` or `inactive`. Defaults to `active`.                                                                                                                 |
 
 Return Response:
+
 ```json
 {
     "success": true,
@@ -1117,6 +1122,7 @@ Business admins can create, update, and delete tables only for branches in their
 
 `GET /api/tables/`
 Return Response:
+
 ```json
 {
     "success": true,
@@ -1172,19 +1178,19 @@ Return Response:
 
 Behavior:
 
-| User role | Result |
-| --- | --- |
-| Super Admin | All tables, newest first. |
+| User role      | Result                                            |
+| -------------- | ------------------------------------------------- |
+| Super Admin    | All tables, newest first.                         |
 | Business Admin | Only tables in the authenticated user's business. |
 
 Query parameters:
 
-| Name | Notes |
-| --- | --- |
-| `branch_id` | Optional branch UUID filter. |
-| `search` | Searches table number, branch name, and business name. |
-| `ordering` | One of `table_number`, `capacity`, `status`, `created_at`, `updated_at`; prefix with `-` for descending. |
-| `page`, `page_size` | Pagination. |
+| Name                    | Notes                                                                                                               |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `branch_id`           | Optional branch UUID filter.                                                                                        |
+| `search`              | Searches table number, branch name, and business name.                                                              |
+| `ordering`            | One of`table_number`, `capacity`, `status`, `created_at`, `updated_at`; prefix with `-` for descending. |
+| `page`, `page_size` | Pagination.                                                                                                         |
 
 ### Get Table
 
@@ -1213,7 +1219,9 @@ Request:
   "table_location": "VIP"
 }
 ```
+
 Return Response:
+
 ```json
 {
     "success": true,
@@ -1294,11 +1302,11 @@ Warehouse endpoints are available at `/api/warehouses/`.
 
 Permission behavior:
 
-| User role | Access |
-| --- | --- |
-| Super Admin | Can list/retrieve all warehouses. Cannot create, update, or delete. |
+| User role      | Access                                                                                        |
+| -------------- | --------------------------------------------------------------------------------------------- |
+| Super Admin    | Can list/retrieve all warehouses. Cannot create, update, or delete.                           |
 | Business Admin | Can create, list, retrieve, update, and delete warehouses for branches in their own business. |
-| Other roles | No access. |
+| Other roles    | No access.                                                                                    |
 
 ### List Warehouses
 
@@ -1310,15 +1318,15 @@ Permission: Super Admin or Business Admin
 
 Query parameters:
 
-| Name | Notes |
-| --- | --- |
-| `branch_id` | Optional branch UUID filter. |
-| `business_id` | Optional business UUID filter. Business admins still only see their own business data. |
-| `status` | Optional `active` or `inactive` filter. |
-| `is_default_sale_warehouse` | Optional boolean filter: `true` or `false`. |
-| `search` | Searches warehouse name, address, phone number, branch name, and warehouse incharge full name. |
-| `ordering` | One of `name`, `status`, `is_default_sale_warehouse`, `created_at`, `updated_at`; prefix with `-` for descending. |
-| `page`, `page_size` | Pagination. |
+| Name                          | Notes                                                                                                                        |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `branch_id`                 | Optional branch UUID filter.                                                                                                 |
+| `business_id`               | Optional business UUID filter. Business admins still only see their own business data.                                       |
+| `status`                    | Optional`active` or `inactive` filter.                                                                                   |
+| `is_default_sale_warehouse` | Optional boolean filter:`true` or `false`.                                                                               |
+| `search`                    | Searches warehouse name, address, phone number, branch name, and warehouse incharge full name.                               |
+| `ordering`                  | One of`name`, `status`, `is_default_sale_warehouse`, `created_at`, `updated_at`; prefix with `-` for descending. |
+| `page`, `page_size`       | Pagination.                                                                                                                  |
 
 Response body:
 
@@ -1456,23 +1464,23 @@ Response body:
 
 Notes:
 
-| Field | Required | Notes |
-| --- | --- | --- |
-| `name` | Yes | Warehouse name. |
-| `branch_id` | Yes | Branch must belong to the authenticated business admin's business. |
-| `address` | No | Warehouse address. |
-| `phone_number` | No | Warehouse contact number. |
-| `warehouse_incharge_id` | No | Must be an active `WAREHOUSE_INCHARGE` staff member in the same branch and business. Use `null` to clear it. |
-| `map_url` | No | Warehouse map URL. |
-| `is_default_sale_warehouse` | No | Only one default sale warehouse is allowed per branch. |
-| `status` | No | `active` or `inactive`. Defaults to `active`. |
+| Field                         | Required | Notes                                                                                                           |
+| ----------------------------- | -------- | --------------------------------------------------------------------------------------------------------------- |
+| `name`                      | Yes      | Warehouse name.                                                                                                 |
+| `branch_id`                 | Yes      | Branch must belong to the authenticated business admin's business.                                              |
+| `address`                   | No       | Warehouse address.                                                                                              |
+| `phone_number`              | No       | Warehouse contact number.                                                                                       |
+| `warehouse_incharge_id`     | No       | Must be an active`WAREHOUSE_INCHARGE` staff member in the same branch and business. Use `null` to clear it. |
+| `map_url`                   | No       | Warehouse map URL.                                                                                              |
+| `is_default_sale_warehouse` | No       | Only one default sale warehouse is allowed per branch.                                                          |
+| `status`                    | No       | `active` or `inactive`. Defaults to `active`.                                                             |
 
 Validation:
 
-| Status | Reason |
-| --- | --- |
+| Status  | Reason                                                                                                                             |
+| ------- | ---------------------------------------------------------------------------------------------------------------------------------- |
 | `400` | Invalid branch, invalid incharge, duplicate default sale warehouse for the branch, invalid UUID filter, or invalid boolean filter. |
-| `403` | User is not a business admin for create, update, or delete. |
+| `403` | User is not a business admin for create, update, or delete.                                                                        |
 
 ### Update Warehouse
 
@@ -1543,12 +1551,12 @@ Staff endpoints are available at `/api/staff/`.
 
 Permission behavior:
 
-| User role | Access |
-| --- | --- |
-| Super Admin | Can list/retrieve all staff. Cannot create, update, or delete. |
-| Business Admin | Can create, list, retrieve, update, and delete staff for their own business. |
-| Manager | Can create, list, retrieve, update, and delete staff only for branches where they are the active branch manager. |
-| Other roles | No access. |
+| User role      | Access                                                                                                           |
+| -------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Super Admin    | Can list/retrieve all staff. Cannot create, update, or delete.                                                   |
+| Business Admin | Can create, list, retrieve, update, and delete staff for their own business.                                     |
+| Manager        | Can create, list, retrieve, update, and delete staff only for branches where they are the active branch manager. |
+| Other roles    | No access.                                                                                                       |
 
 Staff creation automatically creates a linked user account. The staff username is the staff email, the user role matches the staff role, and the default password is `12345678`.
 
@@ -1564,15 +1572,15 @@ Permission: Super Admin, Business Admin, or assigned active Manager
 
 Query parameters:
 
-| Name | Notes |
-| --- | --- |
-| `branch_id` | Optional branch UUID filter. |
-| `business_id` | Optional business UUID filter. Business admins/managers still only see allowed records. |
-| `role` | Optional staff role filter. |
-| `status` | Optional `active` or `inactive` filter. |
-| `search` | Searches full name, email, phone, and branch name. |
-| `ordering` | One of `full_name`, `join_date`, `role`, `status`, `created_at`, `updated_at`; prefix with `-` for descending. |
-| `page`, `page_size` | Pagination. |
+| Name                    | Notes                                                                                                                       |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `branch_id`           | Optional branch UUID filter.                                                                                                |
+| `business_id`         | Optional business UUID filter. Business admins/managers still only see allowed records.                                     |
+| `role`                | Optional staff role filter.                                                                                                 |
+| `status`              | Optional`active` or `inactive` filter.                                                                                  |
+| `search`              | Searches full name, email, phone, and branch name.                                                                          |
+| `ordering`            | One of`full_name`, `join_date`, `role`, `status`, `created_at`, `updated_at`; prefix with `-` for descending. |
+| `page`, `page_size` | Pagination.                                                                                                                 |
 
 ### Get Staff
 
@@ -1652,22 +1660,22 @@ Response body:
 
 Notes:
 
-| Field | Required | Notes |
-| --- | --- | --- |
-| `full_name` | Yes | Staff full name. |
-| `branch_id` | No for Business Admin; yes for Manager | If provided, branch must belong to the authenticated business. Managers can only use branches they manage. |
-| `email` | Yes | Must be unique inside the business and not already used by another user account. This becomes the staff login username. |
-| `phone` | No | Staff phone number. |
-| `join_date` | Yes | Format: `YYYY-MM-DD`. |
-| `role` | No | One of `BUSINESS_ADMIN`, `MANAGER`, `CASHIER`, `WAITER`, `KITCHEN`, `INVENTORY_MANAGER`, `WAREHOUSE_INCHARGE`. Defaults to `WAITER`. |
-| `status` | No | `active` or `inactive`. Defaults to `active`. |
+| Field         | Required                               | Notes                                                                                                                                               |
+| ------------- | -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `full_name` | Yes                                    | Staff full name.                                                                                                                                    |
+| `branch_id` | No for Business Admin; yes for Manager | If provided, branch must belong to the authenticated business. Managers can only use branches they manage.                                          |
+| `email`     | Yes                                    | Must be unique inside the business and not already used by another user account. This becomes the staff login username.                             |
+| `phone`     | No                                     | Staff phone number.                                                                                                                                 |
+| `join_date` | Yes                                    | Format:`YYYY-MM-DD`.                                                                                                                              |
+| `role`      | No                                     | One of`BUSINESS_ADMIN`, `MANAGER`, `CASHIER`, `WAITER`, `KITCHEN`, `INVENTORY_MANAGER`, `WAREHOUSE_INCHARGE`. Defaults to `WAITER`. |
+| `status`    | No                                     | `active` or `inactive`. Defaults to `active`.                                                                                                 |
 
 Validation:
 
-| Status | Reason |
-| --- | --- |
+| Status  | Reason                                                                                                                                                               |
+| ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `400` | Invalid branch, invalid email/date, duplicate staff email in business, email already used by another user account, invalid role/status, or staff plan limit reached. |
-| `403` | User is not a business admin or assigned active branch manager. |
+| `403` | User is not a business admin or assigned active branch manager.                                                                                                      |
 
 ### Update Staff
 
@@ -1734,9 +1742,9 @@ Response body:
 
 Menu endpoints follow the same ownership policy as branches and tables.
 
-| User role | Access |
-| --- | --- |
-| Super Admin | Can list/retrieve all menu resources. Cannot create, update, or delete. |
+| User role      | Access                                                                                         |
+| -------------- | ---------------------------------------------------------------------------------------------- |
+| Super Admin    | Can list/retrieve all menu resources. Cannot create, update, or delete.                        |
 | Business Admin | Can list/retrieve/create/update/delete menu resources only for branches in their own business. |
 
 All delete operations are soft deletes using `is_deleted=true`; deleted records are hidden from API lists.
@@ -1744,17 +1752,17 @@ Category, menu item, and combo meal `slug` values are generated automatically fr
 
 ### Endpoint Summary
 
-| Resource | Endpoint | Common filters |
-| --- | --- | --- |
-| Menu Categories | `/api/menu-categories/` | `branch_id`, `search`, `ordering`, `page`, `page_size` |
-| Menu Items | `/api/menu-items/` | `branch_id`, `category_id`, `search`, `ordering`, `page`, `page_size` |
-| Menu Item Variants | `/api/menu-item-variants/` | `food_item_id`, `search`, `ordering`, `page`, `page_size` |
-| Menu Item Addons | `/api/menu-item-addons/` | `food_item_id`, `search`, `ordering`, `page`, `page_size` |
-| Modifier Groups | `/api/modifier-groups/` | `food_item_id`, `search`, `ordering`, `page`, `page_size` |
-| Modifier Options | `/api/modifier-options/` | `group_id`, `search`, `ordering`, `page`, `page_size` |
-| Combo Meals | `/api/combo-meals/` | `branch_id`, `search`, `ordering`, `page`, `page_size` |
-| Combo Items | `/api/combo-items/` | `combo_id`, `search`, `ordering`, `page`, `page_size` |
-| Offers | `/api/offers/` | `branch_id`, `search`, `ordering`, `page`, `page_size` |
+| Resource           | Endpoint                     | Common filters                                                                    |
+| ------------------ | ---------------------------- | --------------------------------------------------------------------------------- |
+| Menu Categories    | `/api/menu-categories/`    | `branch_id`, `search`, `ordering`, `page`, `page_size`                  |
+| Menu Items         | `/api/menu-items/`         | `branch_id`, `category_id`, `search`, `ordering`, `page`, `page_size` |
+| Menu Item Variants | `/api/menu-item-variants/` | `food_item_id`, `search`, `ordering`, `page`, `page_size`               |
+| Menu Item Addons   | `/api/menu-item-addons/`   | `food_item_id`, `search`, `ordering`, `page`, `page_size`               |
+| Modifier Groups    | `/api/modifier-groups/`    | `food_item_id`, `search`, `ordering`, `page`, `page_size`               |
+| Modifier Options   | `/api/modifier-options/`   | `group_id`, `search`, `ordering`, `page`, `page_size`                   |
+| Combo Meals        | `/api/combo-meals/`        | `branch_id`, `search`, `ordering`, `page`, `page_size`                  |
+| Combo Items        | `/api/combo-items/`        | `combo_id`, `search`, `ordering`, `page`, `page_size`                   |
+| Offers             | `/api/offers/`             | `branch_id`, `search`, `ordering`, `page`, `page_size`                  |
 
 ### Menu Categories
 
@@ -2381,14 +2389,14 @@ Response body:
 
 Validation highlights:
 
-| Rule | Applies to |
-| --- | --- |
-| IDs must belong to the authenticated business admin's branch/business. | All menu writes |
-| `min_select` cannot be greater than `max_select`. | Modifier groups |
-| Combo item menu item must belong to the combo branch. | Combo items |
-| Variant must belong to the selected menu item. | Combo items |
-| Applied offer items/categories must belong to the offer branch. | Offers |
-| Start date cannot be after end date. | Offers and combo meals |
+| Rule                                                                   | Applies to             |
+| ---------------------------------------------------------------------- | ---------------------- |
+| IDs must belong to the authenticated business admin's branch/business. | All menu writes        |
+| `min_select` cannot be greater than `max_select`.                  | Modifier groups        |
+| Combo item menu item must belong to the combo branch.                  | Combo items            |
+| Variant must belong to the selected menu item.                         | Combo items            |
+| Applied offer items/categories must belong to the offer branch.        | Offers                 |
+| Start date cannot be after end date.                                   | Offers and combo meals |
 
 ## Inventory & Purchasing Management
 
@@ -2413,28 +2421,28 @@ Common response wrapper:
 
 ### Endpoint Summary
 
-| Method | Endpoint | Notes |
-| --- | --- | --- |
-| GET, POST | `/api/ingredient-units/` | List or create ingredient units. |
-| GET, PUT, PATCH, DELETE | `/api/ingredient-units/{id}/` | Retrieve, update, or delete one unit. |
-| GET, POST | `/api/suppliers/` | List or create suppliers. |
-| GET, PUT, PATCH, DELETE | `/api/suppliers/{id}/` | Retrieve, update, or delete one supplier. |
-| GET, POST | `/api/ingredient-categories/` | List or create ingredient categories. |
-| GET, PUT, PATCH, DELETE | `/api/ingredient-categories/{id}/` | Retrieve, update, or delete one category. |
-| GET, POST | `/api/ingredients/` | List or create ingredients. |
-| GET, PUT, PATCH, DELETE | `/api/ingredients/{id}/` | Retrieve, update, or delete one ingredient. |
-| GET | `/api/ingredient-stocks/` | Read-only branch/warehouse stock list. |
-| GET | `/api/ingredient-stocks/{id}/` | Read-only stock detail. |
-| GET, POST | `/api/purchase-orders/` | List or create purchase orders. |
-| GET, PUT, PATCH, DELETE | `/api/purchase-orders/{id}/` | Retrieve, update, or delete one purchase order. |
-| GET, POST | `/api/goods-received/` | List or receive purchase order items into stock. |
-| GET, PUT, PATCH, DELETE | `/api/goods-received/{id}/` | Retrieve, update, or delete one GRN record. |
-| GET, POST | `/api/inventory-consumptions/` | List or create kitchen/production consumption. |
-| GET, PUT, PATCH, DELETE | `/api/inventory-consumptions/{id}/` | Retrieve, update, or delete one consumption record. |
-| GET, POST | `/api/kitchen-wastages/` | List or create wastage. |
-| GET, PUT, PATCH, DELETE | `/api/kitchen-wastages/{id}/` | Retrieve, update, or delete one wastage record. |
-| GET, POST | `/api/branch-transfers/` | List or create branch warehouse transfers. |
-| GET, PUT, PATCH, DELETE | `/api/branch-transfers/{id}/` | Retrieve, update, or delete one transfer. Completed transfers cannot be changed. |
+| Method                  | Endpoint                              | Notes                                                                            |
+| ----------------------- | ------------------------------------- | -------------------------------------------------------------------------------- |
+| GET, POST               | `/api/ingredient-units/`            | List or create ingredient units.                                                 |
+| GET, PUT, PATCH, DELETE | `/api/ingredient-units/{id}/`       | Retrieve, update, or delete one unit.                                            |
+| GET, POST               | `/api/suppliers/`                   | List or create suppliers.                                                        |
+| GET, PUT, PATCH, DELETE | `/api/suppliers/{id}/`              | Retrieve, update, or delete one supplier.                                        |
+| GET, POST               | `/api/ingredient-categories/`       | List or create ingredient categories.                                            |
+| GET, PUT, PATCH, DELETE | `/api/ingredient-categories/{id}/`  | Retrieve, update, or delete one category.                                        |
+| GET, POST               | `/api/ingredients/`                 | List or create ingredients.                                                      |
+| GET, PUT, PATCH, DELETE | `/api/ingredients/{id}/`            | Retrieve, update, or delete one ingredient.                                      |
+| GET                     | `/api/ingredient-stocks/`           | Read-only branch/warehouse stock list.                                           |
+| GET                     | `/api/ingredient-stocks/{id}/`      | Read-only stock detail.                                                          |
+| GET, POST               | `/api/purchase-orders/`             | List or create purchase orders.                                                  |
+| GET, PUT, PATCH, DELETE | `/api/purchase-orders/{id}/`        | Retrieve, update, or delete one purchase order.                                  |
+| GET, POST               | `/api/goods-received/`              | List or receive purchase order items into stock.                                 |
+| GET, PUT, PATCH, DELETE | `/api/goods-received/{id}/`         | Retrieve, update, or delete one GRN record.                                      |
+| GET, POST               | `/api/inventory-consumptions/`      | List or create kitchen/production consumption.                                   |
+| GET, PUT, PATCH, DELETE | `/api/inventory-consumptions/{id}/` | Retrieve, update, or delete one consumption record.                              |
+| GET, POST               | `/api/kitchen-wastages/`            | List or create wastage.                                                          |
+| GET, PUT, PATCH, DELETE | `/api/kitchen-wastages/{id}/`       | Retrieve, update, or delete one wastage record.                                  |
+| GET, POST               | `/api/branch-transfers/`            | List or create branch warehouse transfers.                                       |
+| GET, PUT, PATCH, DELETE | `/api/branch-transfers/{id}/`       | Retrieve, update, or delete one transfer. Completed transfers cannot be changed. |
 
 List endpoints support `search`, `ordering`, `page`, and `page_size`. Stock, purchase, GRN, and movement endpoints also support relevant UUID filters such as `branch_id`, `warehouse_id`, `ingredient_id`, `supplier_id`, and `purchase_ref_id`.
 
@@ -2902,13 +2910,13 @@ Response:
 
 ### Inventory Validation Rules
 
-| Rule | Behavior |
-| --- | --- |
-| Business ownership | Units, suppliers, categories, ingredients, purchases, GRNs, and transfers are isolated by business. |
-| Branch access | Business admins can access all own branches; staff can access only their assigned branch. |
+| Rule               | Behavior                                                                                                                                   |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| Business ownership | Units, suppliers, categories, ingredients, purchases, GRNs, and transfers are isolated by business.                                        |
+| Branch access      | Business admins can access all own branches; staff can access only their assigned branch.                                                  |
 | Warehouse relation | `warehouse_id` must belong to the selected `branch_id`. Transfer warehouses must belong to their matching source/destination branches. |
-| Stock availability | Consumption, wastage, and completed transfers fail with `400` if source stock is insufficient. |
-| Auto numbers | Purchase order, GRN, and transfer numbers are generated automatically per business and date. |
+| Stock availability | Consumption, wastage, and completed transfers fail with`400` if source stock is insufficient.                                            |
+| Auto numbers       | Purchase order, GRN, and transfer numbers are generated automatically per business and date.                                               |
 
 ## Order Management
 
@@ -2918,12 +2926,12 @@ Reservation endpoints are available at `/api/reservations/`.
 
 Permission behavior:
 
-| User role | Access |
-| --- | --- |
-| Super Admin | Can list/retrieve all customers and reservations. Cannot create, update, or delete. |
-| Business Admin | Can create, list, retrieve, update, and delete customers/reservations for their own business branches. |
-| Active branch staff | Can create, list, retrieve, update, and delete customers/reservations for their assigned branch. |
-| Other roles | No access. |
+| User role           | Access                                                                                                 |
+| ------------------- | ------------------------------------------------------------------------------------------------------ |
+| Super Admin         | Can list/retrieve all customers and reservations. Cannot create, update, or delete.                    |
+| Business Admin      | Can create, list, retrieve, update, and delete customers/reservations for their own business branches. |
+| Active branch staff | Can create, list, retrieve, update, and delete customers/reservations for their assigned branch.       |
+| Other roles         | No access.                                                                                             |
 
 ### List Customers
 
@@ -2933,12 +2941,12 @@ Endpoint:
 
 Query parameters:
 
-| Name | Notes |
-| --- | --- |
-| `branch_id` | Optional branch UUID filter. |
-| `search` | Searches full name, email, phone, address, and branch name. |
-| `ordering` | One of `full_name`, `loyalty_points`, `created_at`, `updated_at`; prefix with `-` for descending. |
-| `page`, `page_size` | Pagination. |
+| Name                    | Notes                                                                                                      |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `branch_id`           | Optional branch UUID filter.                                                                               |
+| `search`              | Searches full name, email, phone, address, and branch name.                                                |
+| `ordering`            | One of`full_name`, `loyalty_points`, `created_at`, `updated_at`; prefix with `-` for descending. |
+| `page`, `page_size` | Pagination.                                                                                                |
 
 ### Get Customer
 
@@ -3027,14 +3035,14 @@ Response body:
 
 Notes:
 
-| Field | Required | Notes |
-| --- | --- | --- |
-| `branch_id` | Yes | Must be an allowed branch for the authenticated user. |
-| `full_name` | Yes | Customer full name. |
-| `email` | No | Must be unique inside the branch when provided. |
-| `phone` | No | Must be unique inside the branch when provided. |
-| `address` | No | Customer address. |
-| `loyalty_points` | Read-only | Returned in responses only. New customers always start at `0`. |
+| Field              | Required  | Notes                                                           |
+| ------------------ | --------- | --------------------------------------------------------------- |
+| `branch_id`      | Yes       | Must be an allowed branch for the authenticated user.           |
+| `full_name`      | Yes       | Customer full name.                                             |
+| `email`          | No        | Must be unique inside the branch when provided.                 |
+| `phone`          | No        | Must be unique inside the branch when provided.                 |
+| `address`        | No        | Customer address.                                               |
+| `loyalty_points` | Read-only | Returned in responses only. New customers always start at`0`. |
 
 Customer creation is blocked when the current business plan has reached its `customers` limit. A `null` limit means unlimited customers.
 
@@ -3079,18 +3087,19 @@ Endpoint:
 
 Query parameters:
 
-| Name | Notes |
-| --- | --- |
-| `branch_id` | Optional branch UUID filter. |
-| `customer_id` | Optional customer UUID filter. |
-| `reservation_date` | Optional date filter, format `YYYY-MM-DD`. |
-| `status` | Optional `PENDING`, `CONFIRMED`, `CANCELLED`, or `COMPLETED`. |
-| `source` | Optional `phone`, `web`, `app`, or `walk_in`. |
-| `search` | Searches customer name/email/phone, note, branch name, and table number. |
-| `ordering` | One of `reservation_date`, `reservation_time`, `number_of_guests`, `status`, `source`, `created_at`, `updated_at`; prefix with `-` for descending. |
-| `page`, `page_size` | Pagination. |
+| Name                    | Notes                                                                                                                                                             |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `branch_id`           | Optional branch UUID filter.                                                                                                                                      |
+| `customer_id`         | Optional customer UUID filter.                                                                                                                                    |
+| `reservation_date`    | Optional date filter, format`YYYY-MM-DD`.                                                                                                                       |
+| `status`              | Optional`PENDING`, `CONFIRMED`, `CANCELLED`, or `COMPLETED`.                                                                                              |
+| `source`              | Optional`phone`, `web`, `app`, or `walk_in`.                                                                                                              |
+| `search`              | Searches customer name/email/phone, note, branch name, and table number.                                                                                          |
+| `ordering`            | One of`reservation_date`, `reservation_time`, `number_of_guests`, `status`, `source`, `created_at`, `updated_at`; prefix with `-` for descending. |
+| `page`, `page_size` | Pagination.                                                                                                                                                       |
 
 Response body:
+
 ### Get Reservation
 
 Endpoint:
@@ -3174,19 +3183,19 @@ Response body:
 
 Notes:
 
-| Field | Required | Notes |
-| --- | --- | --- |
-| `branch_id` | Yes | Must be an allowed branch for the authenticated user. |
-| `customer_id` | No | Customer must belong to the selected branch. Can be `null` when guest details are provided. |
-| `guest_name` | Conditionally | Required with `guest_phone` when `customer_id` is not provided. |
-| `guest_phone` | Conditionally | Required with `guest_name` when `customer_id` is not provided. |
-| `table_ids` | No | Select one or more tables, or leave empty/null and assign tables later. `table` is also accepted as a single table UUID or list. |
-| `reservation_date` | Yes | Format: `YYYY-MM-DD`. |
-| `reservation_time` | Yes | Format: `HH:MM:SS`. |
-| `number_of_guests` | Yes | When tables are selected, total table capacity must be equal to or greater than this number. |
-| `status` | No | `PENDING`, `CONFIRMED`, `CANCELLED`, or `COMPLETED`. Defaults to `PENDING`. |
-| `source` | No | `phone`, `web`, `app`, or `walk_in`. The typo value `walik_in` is accepted and saved as `walk_in`. |
-| `note` | No | Reservation note. |
+| Field                | Required      | Notes                                                                                                                             |
+| -------------------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `branch_id`        | Yes           | Must be an allowed branch for the authenticated user.                                                                             |
+| `customer_id`      | No            | Customer must belong to the selected branch. Can be`null` when guest details are provided.                                      |
+| `guest_name`       | Conditionally | Required with`guest_phone` when `customer_id` is not provided.                                                                |
+| `guest_phone`      | Conditionally | Required with`guest_name` when `customer_id` is not provided.                                                                 |
+| `table_ids`        | No            | Select one or more tables, or leave empty/null and assign tables later.`table` is also accepted as a single table UUID or list. |
+| `reservation_date` | Yes           | Format:`YYYY-MM-DD`.                                                                                                            |
+| `reservation_time` | Yes           | Format:`HH:MM:SS`.                                                                                                              |
+| `number_of_guests` | Yes           | When tables are selected, total table capacity must be equal to or greater than this number.                                      |
+| `status`           | No            | `PENDING`, `CONFIRMED`, `CANCELLED`, or `COMPLETED`. Defaults to `PENDING`.                                             |
+| `source`           | No            | `phone`, `web`, `app`, or `walk_in`. The typo value `walik_in` is accepted and saved as `walk_in`.                    |
+| `note`             | No            | Reservation note.                                                                                                                 |
 
 When a reservation is `PENDING` or `CONFIRMED`, selected tables are marked `RESERVED`. When it becomes `CANCELLED`, `COMPLETED`, or is deleted, tables are released back to `AVAILABLE` if no other active reservation uses them. Reservations can be created without tables and assigned later.
 
@@ -3246,18 +3255,18 @@ Endpoint:
 
 Query parameters:
 
-| Name | Notes |
-| --- | --- |
-| `branch_id` | Optional branch UUID filter. |
-| `customer_id` | Optional customer UUID filter. |
-| `table_id` | Optional table UUID filter. |
-| `waiter_id` | Optional waiter staff UUID filter. |
-| `order_by_id` | Optional logged-in user UUID filter. |
-| `order_type` | Optional `DINE_IN`, `TAKEAWAY`, `DELIVERY`, or `ONLINE`. |
-| `payment_status` | Optional `UNPAID`, `PARTIAL`, `PAID`, or `REFUNDED`. |
-| `search` | Searches order number, customer name/phone, table number, waiter, order_by email/username, notes, and item name. |
-| `ordering` | One of `order_number`, `created_at`, `updated_at`, `subtotal`, `paid_amount`, `payment_status`, `order_type`; prefix with `-` for descending. |
-| `page`, `page_size` | Pagination. |
+| Name                    | Notes                                                                                                                                                        |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `branch_id`           | Optional branch UUID filter.                                                                                                                                 |
+| `customer_id`         | Optional customer UUID filter.                                                                                                                               |
+| `table_id`            | Optional table UUID filter.                                                                                                                                  |
+| `waiter_id`           | Optional waiter staff UUID filter.                                                                                                                           |
+| `order_by_id`         | Optional logged-in user UUID filter.                                                                                                                         |
+| `order_type`          | Optional`DINE_IN`, `TAKEAWAY`, `DELIVERY`, or `ONLINE`.                                                                                              |
+| `payment_status`      | Optional`UNPAID`, `PARTIAL`, `PAID`, or `REFUNDED`.                                                                                                  |
+| `search`              | Searches order number, customer name/phone, table number, waiter, order_by email/username, notes, and item name.                                             |
+| `ordering`            | One of`order_number`, `created_at`, `updated_at`, `subtotal`, `paid_amount`, `payment_status`, `order_type`; prefix with `-` for descending. |
+| `page`, `page_size` | Pagination.                                                                                                                                                  |
 
 ### Create Order
 
@@ -3397,23 +3406,23 @@ Response body:
 
 Notes:
 
-| Field | Required | Notes |
-| --- | --- | --- |
-| `order_number` | Read-only | Generated per branch and date as `ORD-YYYYMMDD-0001`, `ORD-YYYYMMDD-0002`, etc. |
-| `customer_id` | No | Customer must belong to the selected branch when provided. |
-| `table_id` | Required for dine-in | Table must belong to the selected branch and must be `AVAILABLE` for a new dine-in order. |
-| `waiter_id` | No | Must be an active `WAITER` staff member in the selected branch. |
-| `order_by` | Read-only | Automatically set to the logged-in user who creates the order. |
-| `order_type` | No | `DINE_IN`, `TAKEAWAY`, `DELIVERY`, or `ONLINE`. Defaults to `DINE_IN`. |
-| `subtotal` | Read-only | Sum of all item totals. |
-| `paid_amount` | Create only | Optional initial payment for compatibility, recorded as a completed `OTHER` payment. Must be non-negative and cannot exceed the payable amount. On update, use `/api/payments/` instead; sending this field returns 400. |
-| `payments` | Read-only | Array of payment records, newest first, in order list/detail/create/update responses. Use the payments API to write records. |
-| `payment_status` | Read-only | Derived from completed payments: `UNPAID`, `PARTIAL`, `PAID`, or `REFUNDED`. See Payment Status and Order Totals below. |
-| `items` | Yes | At least one item is required when creating an order. |
-| `menu_item_id` / `combo_id` | One required | Each item must use either a menu item or a combo, not both. |
-| `variant_id` | Required for menu items | If omitted, the default available variant is used when one exists. |
-| `addons` | No | Addons must belong to the selected menu item. Addon name and price are snapshotted. |
-| `kitchen_status` | No | `PENDING`, `PREPARING`, `READY`, `SERVED`, or `CANCELLED`. Defaults to `PENDING`. |
+| Field                           | Required                | Notes                                                                                                                                                                                                                       |
+| ------------------------------- | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `order_number`                | Read-only               | Generated per branch and date as`ORD-YYYYMMDD-0001`, `ORD-YYYYMMDD-0002`, etc.                                                                                                                                          |
+| `customer_id`                 | No                      | Customer must belong to the selected branch when provided.                                                                                                                                                                  |
+| `table_id`                    | Required for dine-in    | Table must belong to the selected branch and must be`AVAILABLE` for a new dine-in order.                                                                                                                                  |
+| `waiter_id`                   | No                      | Must be an active`WAITER` staff member in the selected branch.                                                                                                                                                            |
+| `order_by`                    | Read-only               | Automatically set to the logged-in user who creates the order.                                                                                                                                                              |
+| `order_type`                  | No                      | `DINE_IN`, `TAKEAWAY`, `DELIVERY`, or `ONLINE`. Defaults to `DINE_IN`.                                                                                                                                            |
+| `subtotal`                    | Read-only               | Sum of all item totals.                                                                                                                                                                                                     |
+| `paid_amount`                 | Create only             | Optional initial payment for compatibility, recorded as a completed`OTHER` payment. Must be non-negative and cannot exceed the payable amount. On update, use `/api/payments/` instead; sending this field returns 400. |
+| `payments`                    | Read-only               | Array of payment records, newest first, in order list/detail/create/update responses. Use the payments API to write records.                                                                                                |
+| `payment_status`              | Read-only               | Derived from completed payments:`UNPAID`, `PARTIAL`, `PAID`, or `REFUNDED`. See Payment Status and Order Totals below.                                                                                              |
+| `items`                       | Yes                     | At least one item is required when creating an order.                                                                                                                                                                       |
+| `menu_item_id` / `combo_id` | One required            | Each item must use either a menu item or a combo, not both.                                                                                                                                                                 |
+| `variant_id`                  | Required for menu items | If omitted, the default available variant is used when one exists.                                                                                                                                                          |
+| `addons`                      | No                      | Addons must belong to the selected menu item. Addon name and price are snapshotted.                                                                                                                                         |
+| `kitchen_status`              | No                      | `PENDING`, `PREPARING`, `READY`, `SERVED`, or `CANCELLED`. Defaults to `PENDING`.                                                                                                                               |
 
 For dine-in orders, the selected table is marked `OCCUPIED` after order creation. A new dine-in order cannot be created with that table until the table becomes `AVAILABLE`. When the order becomes fully paid, the table is released back to `AVAILABLE` if no other open dine-in order uses it.
 
@@ -3507,55 +3516,55 @@ Response body:
 
 If the order has no table, the API returns `400 Bad Request`. If another open dine-in order is already using the same table, the table is not released.
 
-### Payments
+## Payments
 
 Payments record collections against a restaurant order. One order can have multiple payments, including split payments using different methods. These endpoints record payments and refund status; they do not charge a card, contact a payment provider, or send money back to a customer.
 
 All endpoints require `Authorization: Bearer <access-token>`. Business admins can manage payments for their own business; active staff can manage payments in their assigned branch. Super admins have read-only access. Other businesses' and branches' records are excluded from lists and return 404 on detail/update/delete requests. An inaccessible `order_id` on creation returns 400.
 
-| Method | Endpoint | Result |
-| --- | --- | --- |
-| GET | `/api/payments/` | Paginated payment list (200). |
-| POST | `/api/payments/` | Create a payment (201). |
-| GET | `/api/payments/{id}/` | Retrieve a payment (200). |
-| PUT | `/api/payments/{id}/` | Replace writable payment fields (200); supply `order_id`, `amount`, and `payment_method`. |
-| PATCH | `/api/payments/{id}/` | Update selected fields (200). |
-| DELETE | `/api/payments/{id}/` | Delete the record and recalculate the order (200). |
+| Method | Endpoint                | Result                                                                                         |
+| ------ | ----------------------- | ---------------------------------------------------------------------------------------------- |
+| GET    | `/api/payments/`      | Paginated payment list (200).                                                                  |
+| POST   | `/api/payments/`      | Create a payment (201).                                                                        |
+| GET    | `/api/payments/{id}/` | Retrieve a payment (200).                                                                      |
+| PUT    | `/api/payments/{id}/` | Replace writable payment fields (200); supply`order_id`, `amount`, and `payment_method`. |
+| PATCH  | `/api/payments/{id}/` | Update selected fields (200).                                                                  |
+| DELETE | `/api/payments/{id}/` | Delete the record and recalculate the order (200).                                             |
 
 Deleting an order also deletes its related payment records. Deleting a payment removes the record rather than recording a refund; use `status: REFUNDED` to retain it.
 
-#### Payment Fields
+### Payment Fields
 
-| Field | Required | Notes |
-| --- | --- | --- |
-| `id` | Read-only | Payment UUID. |
-| `order_id` | Yes | Order UUID; cannot be changed to another order after creation. Returned in responses too. |
-| `order_number`, `branch_id` | Read-only | Taken from the associated order. |
-| `amount` | Yes | Positive decimal with at most 10 total digits and 2 decimal places. Minimum `0.01`. |
-| `payment_method` | Yes | `CASH`, `CARD`, `MOBILE_BANKING`, `BANK_TRANSFER`, or `OTHER`. |
-| `status` | No | `PENDING`, `COMPLETED`, `FAILED`, or `REFUNDED`. Defaults to `COMPLETED`. |
-| `transaction_reference` | No | Optional reference, up to 255 characters; defaults to an empty string. References are not unique or idempotency keys. |
-| `notes` | No | Optional text; defaults to an empty string. |
-| `received_by` | Read-only | UUID of the user who created the payment; nullable if that user is deleted. |
-| `created_at`, `updated_at` | Read-only | Timestamps. |
+| Field                           | Required  | Notes                                                                                                                 |
+| ------------------------------- | --------- | --------------------------------------------------------------------------------------------------------------------- |
+| `id`                          | Read-only | Payment UUID.                                                                                                         |
+| `order_id`                    | Yes       | Order UUID; cannot be changed to another order after creation. Returned in responses too.                             |
+| `order_number`, `branch_id` | Read-only | Taken from the associated order.                                                                                      |
+| `amount`                      | Yes       | Positive decimal with at most 10 total digits and 2 decimal places. Minimum`0.01`.                                  |
+| `payment_method`              | Yes       | `CASH`, `CARD`, `MOBILE_BANKING`, `BANK_TRANSFER`, or `OTHER`.                                              |
+| `status`                      | No        | `PENDING`, `COMPLETED`, `FAILED`, or `REFUNDED`. Defaults to `COMPLETED`.                                   |
+| `transaction_reference`       | No        | Optional reference, up to 255 characters; defaults to an empty string. References are not unique or idempotency keys. |
+| `notes`                       | No        | Optional text; defaults to an empty string.                                                                           |
+| `received_by`                 | Read-only | UUID of the user who created the payment; nullable if that user is deleted.                                           |
+| `created_at`, `updated_at`  | Read-only | Timestamps.                                                                                                           |
 
-#### List and Filter Payments
+### List and Filter Payments
 
 Example: `GET /api/payments/?order_id=order-uuid&status=COMPLETED&ordering=-created_at`
 
-| Parameter | Notes |
-| --- | --- |
-| `order_id` | Filter by order UUID. |
-| `branch_id` | Filter by branch UUID within the caller's access scope. |
-| `status` | Filter by payment status. |
-| `payment_method` | Filter by payment method. |
-| `search` | Search order number, transaction reference, and notes. |
-| `ordering` | `amount`, `status`, `payment_method`, `created_at`, or `updated_at`; prefix with `-` for descending. Default: newest first. |
-| `page`, `page_size` | Standard API pagination. |
+| Parameter               | Notes                                                                                                                                   |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `order_id`            | Filter by order UUID.                                                                                                                   |
+| `branch_id`           | Filter by branch UUID within the caller's access scope.                                                                                 |
+| `status`              | Filter by payment status.                                                                                                               |
+| `payment_method`      | Filter by payment method.                                                                                                               |
+| `search`              | Search order number, transaction reference, and notes.                                                                                  |
+| `ordering`            | `amount`, `status`, `payment_method`, `created_at`, or `updated_at`; prefix with `-` for descending. Default: newest first. |
+| `page`, `page_size` | Standard API pagination.                                                                                                                |
 
 Lists use the existing paginated response format. Invalid UUID filters return 400.
 
-#### Create Payment
+### Create Payment
 
 `POST /api/payments/`
 
@@ -3595,7 +3604,7 @@ Response (201; UUID and timestamp values below are illustrative):
 
 Retrieve and update return the same `data` shape with `Data retrieved successfully` and `Updated successfully` respectively. Order responses include these records in their read-only `payments` array; orders without records return `payments: []`.
 
-#### Update or Refund Payment
+### Update or Refund Payment
 
 To confirm a pending payment: `PATCH /api/payments/{id}/`
 
@@ -3617,7 +3626,7 @@ Delete response:
 {"success": true, "message": "Deleted successfully", "data": []}
 ```
 
-#### Payment Status and Order Totals
+### Payment Status and Order Totals
 
 Only `COMPLETED` payments count toward `order.paid_amount`. Pending, failed, and refunded payments do not count. Order status is `PAID` when a positive completed total equals the payable amount, `PARTIAL` when it is positive but below the payable amount, and `UNPAID` when it is zero. If the completed total is zero and at least one refunded record exists, order status is `REFUNDED`. A zero-value order without completed payments remains `UNPAID`.
 
@@ -3633,37 +3642,265 @@ Example overpayment error (400):
 
 Sending `paid_amount` on order update returns 400 with guidance to use the payments API. Unauthenticated requests return 401; disallowed writes return 403.
 
-#### Database Setup
+## Kitchen Management
 
-This repository ignores migration files. Generate and apply migrations in an environment with the project's complete migration history before using the payment endpoints:
+Kitchen tickets are created automatically when an order is created. Each order gets one kitchen ticket, and every order item becomes one kitchen ticket item. Kitchen status changes are synced back to `OrderItemModel.kitchen_status`, so order details and kitchen portal show the same item state.
 
-```powershell
-..\venv\Scripts\python.exe manage.py makemigrations order_management
-..\venv\Scripts\python.exe manage.py migrate
+Permissions:
+
+| Role                | Access                                                                              |
+| ------------------- | ----------------------------------------------------------------------------------- |
+| Super Admin         | Read-only.                                                                          |
+| Business Admin      | Manage kitchen tickets, ticket item status, and staff assignments for own business. |
+| Active branch staff | Manage kitchen records for their assigned branch.                                   |
+
+### Kitchen Endpoint Summary
+
+| Method     | Endpoint                                           | Result                                          |
+| ---------- | -------------------------------------------------- | ----------------------------------------------- |
+| GET        | `/api/kitchen-tickets/`                          | Paginated kitchen ticket queue.                 |
+| GET, PATCH | `/api/kitchen-tickets/{id}/`                     | Retrieve/update ticket priority/notes.          |
+| POST       | `/api/kitchen-tickets/{id}/accept/`              | Accept ticket.                                  |
+| POST       | `/api/kitchen-tickets/{id}/start/`               | Mark ticket/items preparing.                    |
+| POST       | `/api/kitchen-tickets/{id}/mark-ready/`          | Mark ticket/items ready.                        |
+| POST       | `/api/kitchen-tickets/{id}/mark-served/`         | Mark ticket/items served.                       |
+| POST       | `/api/kitchen-tickets/{id}/cancel/`              | Cancel ticket/items.                            |
+| POST       | `/api/kitchen-tickets/{id}/assign-staff/`        | Assign kitchen staff to full ticket.            |
+| POST       | `/api/kitchen-tickets/{id}/unassign-staff/`      | Unassign kitchen staff from full ticket.        |
+| GET        | `/api/kitchen-ticket-items/`                     | Paginated kitchen item list.                    |
+| GET, PATCH | `/api/kitchen-ticket-items/{id}/`                | Retrieve/update item note.                      |
+| POST       | `/api/kitchen-ticket-items/{id}/start/`          | Mark item preparing.                            |
+| POST       | `/api/kitchen-ticket-items/{id}/mark-ready/`     | Mark item ready.                                |
+| POST       | `/api/kitchen-ticket-items/{id}/mark-served/`    | Mark item served.                               |
+| POST       | `/api/kitchen-ticket-items/{id}/cancel/`         | Cancel item.                                    |
+| POST       | `/api/kitchen-ticket-items/{id}/assign-staff/`   | Assign staff to one item.                       |
+| POST       | `/api/kitchen-ticket-items/{id}/unassign-staff/` | Unassign staff from one item.                   |
+| GET        | `/api/kitchen-dashboard/`                        | Kitchen dashboard counts and average prep time. |
+
+Filters: `branch_id`, `status`, `priority`, `date`, `ticket_id`, `order_id`, `search`, `ordering`, `page`, and `page_size` where applicable.
+
+### Kitchen Ticket Queue
+
+`GET /api/kitchen-tickets/?branch_id=branch-uuid&status=NEW`
+
+Response:
+
+```json
+{
+  "success": true,
+  "message": "Data retrieved successfully",
+  "count": 1,
+  "total_pages": 1,
+  "current_page": 1,
+  "next": null,
+  "previous": null,
+  "data": [
+    {
+      "id": "ticket-uuid",
+      "order_id": "order-uuid",
+      "order_number": "ORD-20261014-0001",
+      "business": "business-uuid",
+      "branch": {"id": "branch-uuid", "name": "Main Branch"},
+      "ticket_number": "KIT-20261014-0001",
+      "status": "NEW",
+      "priority": "NORMAL",
+      "received_at": "2026-10-14T10:00:00Z",
+      "accepted_at": null,
+      "ready_at": null,
+      "served_at": null,
+      "notes": null,
+      "items": [
+        {
+          "id": "ticket-item-uuid",
+          "order_item_id": "order-item-uuid",
+          "item_name": "Burger - Regular",
+          "quantity": 2,
+          "status": "PENDING",
+          "started_at": null,
+          "ready_at": null,
+          "served_at": null,
+          "note": null,
+          "assignments": [],
+          "status_logs": []
+        }
+      ],
+      "assignments": []
+    }
+  ]
+}
 ```
 
-The supplied checkout had missing historical migrations for several apps. Local initial migrations were generated to validate against a fresh test database. For an existing deployment, restore its actual migration history before generating the incremental payment migration; do not replace that history with newly generated initial migrations. The application database was not migrated during this implementation.
+### Ticket Status Actions
+
+Ticket status values: `NEW`, `ACCEPTED`, `IN_PROGRESS`, `READY`, `SERVED`, `CANCELLED`.
+
+Example:
+
+`POST /api/kitchen-tickets/{id}/start/`
+
+Request:
+
+```json
+{
+  "note": "Kitchen started preparing this ticket"
+}
+```
+
+Response:
+
+```json
+{
+  "success": true,
+  "message": "Kitchen ticket updated successfully",
+  "data": {
+    "id": "ticket-uuid",
+    "ticket_number": "KIT-20261014-0001",
+    "status": "IN_PROGRESS",
+    "items": [
+      {
+        "id": "ticket-item-uuid",
+        "item_name": "Burger - Regular",
+        "status": "PREPARING"
+      }
+    ]
+  }
+}
+```
+
+### Assign Kitchen Staff To Ticket
+
+`POST /api/kitchen-tickets/{id}/assign-staff/`
+
+Request:
+
+```json
+{
+  "staff_id": "staff-uuid",
+  "note": "Lead cook"
+}
+```
+
+Unassign uses the same request body at:
+
+`POST /api/kitchen-ticket-items/{id}/unassign-staff/`
+
+Only active `KITCHEN` or `MANAGER` staff from the same branch can be assigned.
 
 
+Response includes the ticket with active `assignments`. Each assignment stores `staff`, `assigned_by_id`, `assigned_at`, `unassigned_at`, `is_active`, and `note`.
+
+### Kitchen Ticket Item Actions
+
+Item status values: `PENDING`, `PREPARING`, `READY`, `SERVED`, `CANCELLED`.
+
+`PATCH /api/kitchen-ticket-items/{id}/`
+
+Request:
+
+```json
+{
+  "note": "No onion"
+}
+```
+
+`POST /api/kitchen-ticket-items/{id}/mark-ready/`
+
+Request:
+
+```json
+{
+  "note": "Ready for pickup"
+}
+```
+
+Response:
+
+```json
+{
+  "success": true,
+  "message": "Kitchen item updated successfully",
+  "data": {
+    "id": "ticket-item-uuid",
+    "order_item_id": "order-item-uuid",
+    "item_name": "Burger - Regular",
+    "quantity": 2,
+    "status": "READY",
+    "started_at": "2026-10-14T10:05:00Z",
+    "ready_at": "2026-10-14T10:12:00Z",
+    "served_at": null,
+    "note": "No onion",
+    "assignments": [
+      {
+        "id": "assignment-uuid",
+        "staff": {"id": "staff-uuid", "full_name": "Cook"},
+        "assigned_by_id": "user-uuid",
+        "assigned_at": "2026-10-14T10:01:00Z",
+        "started_at": "2026-10-14T10:05:00Z",
+        "completed_at": "2026-10-14T10:12:00Z",
+        "is_active": true,
+        "note": "Prepare burger"
+      }
+    ],
+    "status_logs": [
+      {
+        "id": "log-uuid",
+        "previous_status": "PREPARING",
+        "new_status": "READY",
+        "changed_by_id": "user-uuid",
+        "changed_by_email": "cook@example.com",
+        "note": "Ready for pickup",
+        "created_at": "2026-10-14T10:12:00Z"
+      }
+    ]
+  }
+}
+```
+
+### Kitchen Dashboard
+
+`GET /api/kitchen-dashboard/?branch_id=branch-uuid`
+
+Response:
+
+```json
+{
+  "success": true,
+  "message": "Kitchen dashboard retrieved successfully",
+  "data": {
+    "new_tickets": 1,
+    "accepted_tickets": 0,
+    "in_progress_tickets": 0,
+    "ready_tickets": 0,
+    "served_tickets": 0,
+    "cancelled_tickets": 0,
+    "delayed_tickets": 0,
+    "average_prep_seconds": 0,
+    "tickets_by_priority": [
+      {"priority": "NORMAL", "count": 1}
+    ]
+  }
+}
+```
 
 ## Tested Coverage
 
 The API test files cover:
 
-| Area           | Tested endpoints                                                                           |
-| -------------- | ------------------------------------------------------------------------------------------ |
-| Authentication | Super admin registration, business admin registration, login, token refresh, current user. |
-| Plans          | List, types, create, retrieve, update, delete.                                             |
-| Plan limits    | List, types, create, retrieve, update, delete.                                             |
-| Coupons        | List, create, retrieve, update, validate, delete.                                          |
-| Businesses     | List, retrieve, change subscription.                                                       |
-| Subscriptions  | List, retrieve, current, billing history.                                                  |
-| Branches       | List, create, retrieve, business ownership visibility, super admin write denial.           |
-| Tables         | List, create, retrieve, own-branch validation, super admin write denial.                   |
-| Warehouses     | List, create, retrieve, update, delete, filters, permissions, incharge validation, default warehouse constraint. |
-| Staff          | List, create, retrieve, update, delete, permissions, branch scope, duplicate email, plan limits. |
-| Order Management | Customer CRUD, reservation CRUD, order CRUD, branch scope, staff scope, multiple tables, order number sequencing, item/addon pricing, payment status, occupied table blocking, table release endpoint, and table status sync. |
-| Payments | CRUD, nested order payments, pending/completed/refunded totals, overpayment rollback, legacy balances, immutable order links, branch/staff scope, super admin write denial, authentication, filtering, and table occupancy. |
-| Inventory & Purchasing | Unit, supplier, category, ingredient creation, purchase order totals, GRN stock receiving, consumption, wastage, completed branch transfer, insufficient stock rejection, and super admin write denial. |
-| Menu Management | Category, item, variant, addon, modifier, combo, offer creation and ownership validation. |
-| Permissions    | Business admin is denied super-admin plan writes; super admin is denied branch/table writes. |
+| Area                   | Tested endpoints                                                                                                                                                                                                              |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Authentication         | Super admin registration, business admin registration, login, token refresh, current user.                                                                                                                                    |
+| Plans                  | List, types, create, retrieve, update, delete.                                                                                                                                                                                |
+| Plan limits            | List, types, create, retrieve, update, delete.                                                                                                                                                                                |
+| Coupons                | List, create, retrieve, update, validate, delete.                                                                                                                                                                             |
+| Businesses             | List, retrieve, change subscription.                                                                                                                                                                                          |
+| Subscriptions          | List, retrieve, current, billing history.                                                                                                                                                                                     |
+| Branches               | List, create, retrieve, business ownership visibility, super admin write denial.                                                                                                                                              |
+| Tables                 | List, create, retrieve, own-branch validation, super admin write denial.                                                                                                                                                      |
+| Warehouses             | List, create, retrieve, update, delete, filters, permissions, incharge validation, default warehouse constraint.                                                                                                              |
+| Staff                  | List, create, retrieve, update, delete, permissions, branch scope, duplicate email, plan limits.                                                                                                                              |
+| Order Management       | Customer CRUD, reservation CRUD, order CRUD, branch scope, staff scope, multiple tables, order number sequencing, item/addon pricing, payment status, occupied table blocking, table release endpoint, and table status sync. |
+| Payments               | CRUD, nested order payments, pending/completed/refunded totals, overpayment rollback, legacy balances, immutable order links, branch/staff scope, super admin write denial, authentication, filtering, and table occupancy.   |
+| Kitchen Management     | Auto kitchen ticket creation from orders, ticket queue, ticket/item status actions, staff assignment tracking, status logs, dashboard counts, and super admin write denial.                                                   |
+| Inventory & Purchasing | Unit, supplier, category, ingredient creation, purchase order totals, GRN stock receiving, consumption, wastage, completed branch transfer, insufficient stock rejection, and super admin write denial.                       |
+| Menu Management        | Category, item, variant, addon, modifier, combo, offer creation and ownership validation.                                                                                                                                     |
+| Permissions            | Business admin is denied super-admin plan writes; super admin is denied branch/table writes.                                                                                                                                  |

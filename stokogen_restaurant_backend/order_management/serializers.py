@@ -526,6 +526,9 @@ class OrderSerializer(BranchOwnedValidationMixin, serializers.ModelSerializer):
         self._sync_items(order, items)
         preserve_legacy_payment(order)
         sync_payment_totals(order)
+        from kitchen_management.services import sync_kitchen_ticket_for_order
+
+        sync_kitchen_ticket_for_order(order)
         return order
 
     @transaction.atomic
@@ -542,4 +545,7 @@ class OrderSerializer(BranchOwnedValidationMixin, serializers.ModelSerializer):
         if items is not None:
             self._sync_items(instance, items)
         sync_payment_totals(instance)
+        from kitchen_management.services import sync_kitchen_ticket_for_order
+
+        sync_kitchen_ticket_for_order(instance)
         return instance
