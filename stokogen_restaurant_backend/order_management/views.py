@@ -228,7 +228,10 @@ class OrderViewSet(OrderManagementAccessMixin, BaseModelViewSet):
     @transaction.atomic
     def perform_create(self, serializer):
         order = serializer.save()
-        self._sync_table_status(order)
+        if order.table_id:
+            # Placing an order occupies its table even when paid upfront.
+            order.table.status = TableModel.TableStatus.OCCUPIED
+            order.table.save(update_fields=("status", "updated_at"))
 
     @transaction.atomic
     def perform_update(self, serializer):

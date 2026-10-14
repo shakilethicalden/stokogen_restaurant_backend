@@ -3245,7 +3245,7 @@ Typical order flow:
 6. Kitchen tracks each order item using `kitchen_status`.
 7. The logged-in user is stored automatically as `order_by`. Record payments through `/api/payments/`; completed payments determine `paid_amount` and `payment_status`.
 8. For dine-in orders, the selected table must be `AVAILABLE`. After order creation, the table becomes `OCCUPIED` so another dine-in order cannot be created on that table until it is released.
-9. Fully paid orders release their table automatically if no other unpaid or partially paid dine-in order uses it. Staff can also release the table manually after service by calling `/api/orders/{id}/release-table/`.
+9. On creation, any selected table becomes `OCCUPIED`, including when the order is paid upfront; the order response includes this updated status. Subsequent order or payment updates release fully paid orders' tables automatically if no other unpaid or partially paid dine-in order uses them. Staff can also release the table manually after service by calling `/api/orders/{id}/release-table/`.
 
 ### List Orders
 
@@ -3424,7 +3424,7 @@ Notes:
 | `addons`                      | No                      | Addons must belong to the selected menu item. Addon name and price are snapshotted.                                                                                                                                         |
 | `kitchen_status`              | No                      | `PENDING`, `PREPARING`, `READY`, `SERVED`, or `CANCELLED`. Defaults to `PENDING`.                                                                                                                               |
 
-For dine-in orders, the selected table is marked `OCCUPIED` after order creation. A new dine-in order cannot be created with that table until the table becomes `AVAILABLE`. When the order becomes fully paid, the table is released back to `AVAILABLE` if no other open dine-in order uses it.
+On order creation, the selected table is marked `OCCUPIED`, even if the order is paid upfront, and the response includes the updated table status. A new dine-in order cannot be created with that table until the table becomes `AVAILABLE`. Subsequent order or payment updates release a fully paid order's table back to `AVAILABLE` if no other open dine-in order uses it.
 
 Example occupied table error:
 

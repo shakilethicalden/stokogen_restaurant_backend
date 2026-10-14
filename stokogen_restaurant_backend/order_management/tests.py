@@ -238,6 +238,7 @@ class CustomerAndReservationAPITests(APITestCase):
         self.assertEqual(data["subtotal"], "220.00")
         self.assertEqual(data["payable_amount"], "220.00")
         self.assertEqual(data["payment_status"], OrderModel.PaymentStatus.PARTIAL)
+        self.assertEqual(data["table"]["status"], TableModel.TableStatus.OCCUPIED)
         self.assertEqual(data["order_by"]["id"], str(self.owner.pk))
         self.assertEqual(data["items"][0]["item_name"], "Burger - Regular")
         self.assertEqual(data["items"][0]["unit_price"], "100.00")
@@ -246,7 +247,7 @@ class CustomerAndReservationAPITests(APITestCase):
         self.table_one.refresh_from_db()
         self.assertEqual(self.table_one.status, TableModel.TableStatus.OCCUPIED)
 
-    def test_order_number_is_serial_per_branch_and_payment_releases_table(self):
+    def test_order_number_is_serial_per_branch_and_paid_creation_occupies_table(self):
         customer = CustomerModel.objects.create(branch=self.branch, full_name="Order Customer")
         self.client.force_authenticate(self.owner)
         first = self.client.post("/api/orders/", self.order_payload(customer, paid_amount="0.00"), format="json")
@@ -256,8 +257,10 @@ class CustomerAndReservationAPITests(APITestCase):
         self.assertTrue(first.data["data"]["order_number"].endswith("0001"))
         self.assertTrue(second.data["data"]["order_number"].endswith("0002"))
         self.assertEqual(second.data["data"]["payment_status"], OrderModel.PaymentStatus.PAID)
+        self.assertEqual(first.data["data"]["table"]["status"], TableModel.TableStatus.OCCUPIED)
+        self.assertEqual(second.data["data"]["table"]["status"], TableModel.TableStatus.OCCUPIED)
         self.table_two.refresh_from_db()
-        self.assertEqual(self.table_two.status, TableModel.TableStatus.AVAILABLE)
+        self.assertEqual(self.table_two.status, TableModel.TableStatus.OCCUPIED)
 
     def test_occupied_table_blocks_new_order_until_released(self):
         customer = CustomerModel.objects.create(branch=self.branch, full_name="Order Customer")
