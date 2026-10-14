@@ -776,7 +776,7 @@ Behavior:
 
 Permission: Authenticated
 
-The same ownership filtering from list applies. A business admin cannot retrieve another owner’s business.
+The same ownership filtering from list applies. A business admin cannot retrieve another ownerâ€™s business.
 
 ### Change Business Subscription
 
@@ -3280,9 +3280,9 @@ Request body:
 {
   "branch_id": "branch-uuid",
   "customer_id": "customer-uuid",
-  "table_id": "table-uuid",
+  "table_ids": ["table-uuid-1", "table-uuid-2"],
   "waiter_id": "waiter-staff-uuid",
-  "guest_count": 2,
+  "guest_count": 8,
   "order_type": "DINE_IN",
   "discount_amount": "5.00",
   "tax_amount": "2.00",
@@ -3333,14 +3333,16 @@ Response body:
             "branch_id": "96806f83-7690-4657-a27e-9a9e7f893596",
             "branch_name": "New Main Branch"
         },
-        "table": {
-            "id": "595b8dcd-1e43-4545-bd88-04d43226b9d2",
-            "table_number": "T1",
-            "capacity": 4,
-            "status": "OCCUPIED",
-            "branch_id": "96806f83-7690-4657-a27e-9a9e7f893596",
-            "branch_name": "New Main Branch"
-        },
+        "tables": [
+            {
+                "id": "595b8dcd-1e43-4545-bd88-04d43226b9d2",
+                "table_number": "T1",
+                "capacity": 4,
+                "status": "OCCUPIED",
+                "branch_id": "96806f83-7690-4657-a27e-9a9e7f893596",
+                "branch_name": "New Main Branch"
+            }
+        ],
         "waiter": {
             "id": "8cb67167-3c2e-4ba5-b798-b8c65e2cce6e",
             "user_id": null,
@@ -3410,7 +3412,7 @@ Notes:
 | ------------------------------- | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `order_number`                | Read-only               | Generated per branch and date as`ORD-YYYYMMDD-0001`, `ORD-YYYYMMDD-0002`, etc.                                                                                                                                          |
 | `customer_id`                 | No                      | Customer must belong to the selected branch when provided.                                                                                                                                                                  |
-| `table_id`                    | Required for dine-in    | Table must belong to the selected branch and must be`AVAILABLE` for a new dine-in order.                                                                                                                                  |
+| `table_ids` | Required for dine-in | Array of one or more distinct table UUIDs. All tables must belong to the selected branch and be `AVAILABLE`. |
 | `waiter_id`                   | No                      | Must be an active`WAITER` staff member in the selected branch.                                                                                                                                                            |
 | `order_by`                    | Read-only               | Automatically set to the logged-in user who creates the order.                                                                                                                                                              |
 | `order_type`                  | No                      | `DINE_IN`, `TAKEAWAY`, `DELIVERY`, or `ONLINE`. Defaults to `DINE_IN`.                                                                                                                                            |
@@ -3424,14 +3426,22 @@ Notes:
 | `addons`                      | No                      | Addons must belong to the selected menu item. Addon name and price are snapshotted.                                                                                                                                         |
 | `kitchen_status`              | No                      | `PENDING`, `PREPARING`, `READY`, `SERVED`, or `CANCELLED`. Defaults to `PENDING`.                                                                                                                               |
 
+Select any number of distinct tables from the same branch. Dine-in orders require at least one table. Newly selected tables must be `AVAILABLE`; no minimum or maximum table count is inferred from `guest_count`.
+
+Responses include `tables`, an array of table details with their current statuses. Send `table_ids` with one UUID for one table or multiple UUIDs for multiple tables. On PATCH, `table_ids` replaces the selection; omitting it preserves the selection. An empty selection is only allowed for non-dine-in orders. Order request and response bodies no longer use `table_id` or `table`.
+
+All selected tables become `OCCUPIED`. Payments do not release them. `POST /api/orders/{id}/release-table/` releases all selected tables together and returns `table_ids`. Filtering orders by `table_id` or searching a table number matches any selected table. Removing tables from an order or deleting the order releases those tables when no other open dine-in order uses them.
+
+Deployment: apply `python manage.py migrate order_management` before using these fields. Migrations `0003_order_tables` and `0004_remove_order_table` preserve existing table links in `tables`, then remove the old single-table field.
+
 On order creation, the selected table is marked `OCCUPIED`, even if the order is paid upfront, and the response includes the updated table status. A new dine-in order cannot be created with that table until the table becomes `AVAILABLE`. Payment completion or refunds do not change table occupancy. Release the table after service using `POST /api/orders/{id}/release-table/`; ordinary order edits preserve its current status.
 
 Example occupied table error:
 
 ```json
 {
-  "table_id": [
-    "This table is not available for a new dine-in order."
+  "table_ids": [
+    "One or more selected tables are not available."
   ]
 }
 ```
@@ -3508,7 +3518,7 @@ Response body:
   "message": "Table released successfully",
   "data": {
     "order_id": "order-uuid",
-    "table_id": "table-uuid",
+    "table_ids": ["table-uuid-1", "table-uuid-2"],
     "table_status": "AVAILABLE"
   }
 }

@@ -339,13 +339,10 @@ class OrderSerializer(BranchOwnedValidationMixin, serializers.ModelSerializer):
         required=False,
         allow_null=True,
     )
-    table = TableLiteSerializer(read_only=True)
-    table_id = serializers.PrimaryKeyRelatedField(
-        queryset=TableModel.objects.select_related("branch", "branch__business"),
-        source="table",
-        write_only=True,
-        required=False,
-        allow_null=True,
+    tables = TableLiteSerializer(many=True, read_only=True)
+    table_ids = serializers.PrimaryKeyRelatedField(
+        queryset=TableModel.objects.select_related("branch"), source="tables",
+        many=True, write_only=True, required=False,
     )
     waiter = StaffSerializer(read_only=True)
     waiter_id = serializers.PrimaryKeyRelatedField(
@@ -369,8 +366,8 @@ class OrderSerializer(BranchOwnedValidationMixin, serializers.ModelSerializer):
             "branch_id",
             "customer",
             "customer_id",
-            "table",
-            "table_id",
+            "tables",
+            "table_ids",
             "waiter",
             "waiter_id",
             "order_by",
@@ -395,7 +392,6 @@ class OrderSerializer(BranchOwnedValidationMixin, serializers.ModelSerializer):
             "order_number",
             "branch",
             "customer",
-            "table",
             "waiter",
             "order_by",
             "subtotal",
@@ -414,7 +410,11 @@ class OrderSerializer(BranchOwnedValidationMixin, serializers.ModelSerializer):
             if attrs.get(field, 0) < 0:
                 raise serializers.ValidationError({field: "Must be non-negative."})
         customer = attrs.get("customer", getattr(self.instance, "customer", None))
-        table = attrs.get("table", getattr(self.instance, "table", None))
+        tables = attrs.get("tables")
+        if tables is None:
+            tables = list(self.instance.tables.all()) if self.instance else []
+        if len({table.pk for table in tables}) != len(tables):
+            raise serializers.ValidationError({"table_ids": "Select each table only once."})
         waiter = attrs.get("waiter", getattr(self.instance, "waiter", None))
         order_type = attrs.get("order_type", getattr(self.instance, "order_type", OrderModel.OrderType.DINE_IN))
         items = attrs.get("items")
@@ -423,18 +423,23 @@ class OrderSerializer(BranchOwnedValidationMixin, serializers.ModelSerializer):
             raise serializers.ValidationError({"items": "At least one order item is required."})
         if branch and customer and customer.branch_id != branch.id:
             raise serializers.ValidationError({"customer_id": "Customer must belong to the selected branch."})
-        if branch and table and table.branch_id != branch.id:
-            raise serializers.ValidationError({"table_id": "Table must belong to the selected branch."})
-        if order_type == OrderModel.OrderType.DINE_IN and not table:
-            raise serializers.ValidationError({"table_id": "Table is required for dine-in orders."})
-        if order_type == OrderModel.OrderType.DINE_IN and table:
-            is_same_table = bool(self.instance and self.instance.table_id == table.id)
-            if not is_same_table and table.status != TableModel.TableStatus.AVAILABLE:
-                raise serializers.ValidationError({"table_id": "This table is not available for a new dine-in order."})
+        if any(table.branch_id != branch.id for table in tables):
+            raise serializers.ValidationError({"table_ids": "All tables must belong to the selected branch."})
+        if order_type == OrderModel.OrderType.DINE_IN and not tables:
+            raise serializers.ValidationError({"table_ids": "At least one table is required for dine-in orders."})
+        previous_ids = set(self.instance.tables.values_list("pk", flat=True)) if self.instance else set()
+        if any(table.pk not in previous_ids and table.status != TableModel.TableStatus.AVAILABLE for table in tables):
+            raise serializers.ValidationError({"table_ids": "One or more selected tables are not available."})
         self._validate_staff(waiter, branch, StaffModel.Role.WAITER, "waiter_id")
         if items is not None:
             self._validate_items(items, branch)
         return attrs
+
+    def _lock_tables(self, tables, previous_ids=()):
+        locked = TableModel.objects.select_for_update().filter(pk__in=[table.pk for table in tables]).order_by("pk")
+        for table in locked:
+            if table.pk not in previous_ids and table.status != TableModel.TableStatus.AVAILABLE:
+                raise serializers.ValidationError({"table_ids": "One or more selected tables are not available."})
 
     def _validate_staff(self, staff, branch, role, field):
         if not staff:
@@ -515,6 +520,7 @@ class OrderSerializer(BranchOwnedValidationMixin, serializers.ModelSerializer):
 
     @transaction.atomic
     def create(self, validated_data):
+        tables = validated_data.pop("tables", [])
         items = validated_data.pop("items")
         branch = validated_data["branch"]
         if not validated_data.get("order_number"):
@@ -522,7 +528,9 @@ class OrderSerializer(BranchOwnedValidationMixin, serializers.ModelSerializer):
         request = self.context.get("request")
         if request and request.user and request.user.is_authenticated:
             validated_data["order_by"] = request.user
+        self._lock_tables(tables)
         order = OrderModel.objects.create(**validated_data)
+        order.tables.set(tables)
         self._sync_items(order, items)
         preserve_legacy_payment(order)
         sync_payment_totals(order)
@@ -537,11 +545,17 @@ class OrderSerializer(BranchOwnedValidationMixin, serializers.ModelSerializer):
         preserve_legacy_payment(instance)
         if "branch" in validated_data and validated_data["branch"].pk != instance.branch_id and instance.payments.exists():
             raise serializers.ValidationError({"branch_id": "An order with payments cannot change branch."})
+        tables = validated_data.pop("tables", None)
+        if tables is not None:
+            previous_ids = set(instance.tables.values_list("pk", flat=True))
+            self._lock_tables(tables, previous_ids)
         items = validated_data.pop("items", None)
         for field, value in validated_data.items():
             setattr(instance, field, value)
         self._set_payment_status(instance)
         instance.save()
+        if tables is not None:
+            instance.tables.set(tables)
         if items is not None:
             self._sync_items(instance, items)
         sync_payment_totals(instance)

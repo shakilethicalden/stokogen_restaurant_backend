@@ -32,11 +32,12 @@ class OrderItemInline(admin.TabularInline):
 
 @admin.register(OrderModel)
 class OrderAdmin(admin.ModelAdmin):
-    list_display = ("order_number", "branch", "table", "customer", "order_by", "order_type", "payment_status", "subtotal", "paid_amount", "created_at")
+    list_display = ("order_number", "branch", "customer", "order_by", "order_type", "payment_status", "subtotal", "paid_amount", "created_at")
     list_filter = ("order_type", "payment_status", "branch", "created_at")
-    search_fields = ("order_number", "customer__full_name", "customer__phone", "table__table_number", "order_by__email", "notes")
+    search_fields = ("order_number", "customer__full_name", "customer__phone", "tables__table_number", "order_by__email", "notes")
     readonly_fields = ("order_number", "subtotal", "paid_amount", "payment_status")
     inlines = (OrderItemInline,)
+    filter_horizontal = ("tables",)
 
 
 @admin.register(OrderItemModel)

@@ -95,9 +95,7 @@ class OrderModel(models.Model):
     customer = models.ForeignKey(
         "CustomerModel", on_delete=models.SET_NULL, related_name="orders", null=True, blank=True
     )
-    table = models.ForeignKey(
-        "branches.TableModel", on_delete=models.SET_NULL, related_name="orders", null=True, blank=True
-    )
+    tables = models.ManyToManyField("branches.TableModel", related_name="orders", blank=True)
     waiter = models.ForeignKey(
         "staff_management.StaffModel", on_delete=models.SET_NULL, related_name="waiter_orders", null=True, blank=True
     )

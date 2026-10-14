@@ -171,7 +171,7 @@ class OrderViewSet(OrderManagementAccessMixin, BaseModelViewSet):
         "order_number",
         "customer__full_name",
         "customer__phone",
-        "table__table_number",
+        "tables__table_number",
         "waiter__full_name",
         "order_by__email",
         "order_by__username",
@@ -188,62 +188,64 @@ class OrderViewSet(OrderManagementAccessMixin, BaseModelViewSet):
                 "branch__business",
                 "customer",
                 "customer__branch",
-                "table",
-                "table__branch",
                 "waiter",
                 "order_by",
             )
-            .prefetch_related("items", "items__addons", "payments")
+            .prefetch_related("items", "items__addons", "payments", "tables__branch")
             .distinct()
         )
-        for param in ("branch_id", "customer_id", "table_id", "waiter_id", "order_by_id"):
+        for param in ("branch_id", "customer_id", "waiter_id", "order_by_id"):
             value = self.request.query_params.get(param)
             if value:
                 queryset = queryset.filter(**{param: serializers.UUIDField().run_validation(value)})
+        table_id = self.request.query_params.get("table_id")
+        if table_id:
+            table_id = serializers.UUIDField().run_validation(table_id)
+            queryset = queryset.filter(tables__id=table_id)
         for param in ("order_type", "payment_status"):
             value = self.request.query_params.get(param)
             if value:
                 queryset = queryset.filter(**{param: value})
         return self.scope_queryset_to_user(queryset)
 
-    def _sync_table_status(self, order, previous_table_id=None):
-        touched_ids = {table_id for table_id in (previous_table_id, order.table_id) if table_id}
-        if order.table_id and order.table_id != previous_table_id:
-            order.table.status = TableModel.TableStatus.OCCUPIED
-            order.table.save(update_fields=("status", "updated_at"))
-        for table_id in touched_ids - {order.table_id}:
-            if not OrderModel.objects.filter(
-                table_id=table_id,
-                order_type=OrderModel.OrderType.DINE_IN,
-                payment_status__in=(OrderModel.PaymentStatus.UNPAID, OrderModel.PaymentStatus.PARTIAL),
-            ).exclude(pk=order.pk).exists():
+    def _table_ids(self, order):
+        return set(order.tables.values_list("pk", flat=True))
+
+    def _has_other_open_order(self, table_id, order_id):
+        return OrderModel.objects.filter(
+            tables__id=table_id,
+            order_type=OrderModel.OrderType.DINE_IN,
+            payment_status__in=(OrderModel.PaymentStatus.UNPAID, OrderModel.PaymentStatus.PARTIAL),
+        ).exclude(pk=order_id).exists()
+
+    def _sync_table_status(self, order, previous_ids=()):
+        current_ids = self._table_ids(order)
+        TableModel.objects.filter(pk__in=current_ids - set(previous_ids)).update(status=TableModel.TableStatus.OCCUPIED)
+        for table_id in set(previous_ids) - current_ids:
+            if not self._has_other_open_order(table_id, order.pk):
                 TableModel.objects.filter(pk=table_id).update(status=TableModel.TableStatus.AVAILABLE)
+        if hasattr(order, "_prefetched_objects_cache"):
+            order._prefetched_objects_cache.pop("tables", None)
 
     @transaction.atomic
     def perform_create(self, serializer):
         order = serializer.save()
-        if order.table_id:
-            # Placing an order occupies its table even when paid upfront.
-            order.table.status = TableModel.TableStatus.OCCUPIED
-            order.table.save(update_fields=("status", "updated_at"))
+        self._sync_table_status(order)
 
     @transaction.atomic
     def perform_update(self, serializer):
-        previous_table_id = serializer.instance.table_id
+        previous_ids = self._table_ids(serializer.instance)
         order = serializer.save()
-        self._sync_table_status(order, previous_table_id)
+        self._sync_table_status(order, previous_ids)
 
     @transaction.atomic
     def perform_destroy(self, instance):
-        table_id = instance.table_id
+        table_ids = self._table_ids(instance)
         pk = instance.pk
         instance.delete()
-        if table_id and not OrderModel.objects.filter(
-            table_id=table_id,
-            order_type=OrderModel.OrderType.DINE_IN,
-            payment_status__in=(OrderModel.PaymentStatus.UNPAID, OrderModel.PaymentStatus.PARTIAL),
-        ).exclude(pk=pk).exists():
-            TableModel.objects.filter(pk=table_id).update(status=TableModel.TableStatus.AVAILABLE)
+        for table_id in table_ids:
+            if not self._has_other_open_order(table_id, pk):
+                TableModel.objects.filter(pk=table_id).update(status=TableModel.TableStatus.AVAILABLE)
 
     @action(detail=True, methods=("post",), url_path="release-table")
     @transaction.atomic
@@ -254,30 +256,24 @@ class OrderViewSet(OrderManagementAccessMixin, BaseModelViewSet):
                 status=status.HTTP_403_FORBIDDEN,
             )
         order = self.get_object()
-        if not order.table_id:
+        table_ids = self._table_ids(order)
+        if not table_ids:
             return Response({"detail": "This order has no table to release."}, status=status.HTTP_400_BAD_REQUEST)
-        if OrderModel.objects.filter(
-            table_id=order.table_id,
-            order_type=OrderModel.OrderType.DINE_IN,
-            payment_status__in=(OrderModel.PaymentStatus.UNPAID, OrderModel.PaymentStatus.PARTIAL),
-        ).exclude(pk=order.pk).exists():
+        if any(self._has_other_open_order(table_id, order.pk) for table_id in table_ids):
             return Response(
-                {"detail": "This table has another open dine-in order and cannot be released."},
+                {"detail": "A selected table has another open dine-in order and cannot be released."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        TableModel.objects.filter(pk=order.table_id).update(status=TableModel.TableStatus.AVAILABLE)
-        order.table.refresh_from_db()
-        return Response(
-            {
-                "success": True,
-                "message": "Table released successfully",
-                "data": {
-                    "order_id": str(order.id),
-                    "table_id": str(order.table_id),
-                    "table_status": order.table.status,
-                },
-            }
-        )
+        TableModel.objects.filter(pk__in=table_ids).update(status=TableModel.TableStatus.AVAILABLE)
+        return Response({
+            "success": True,
+            "message": "Tables released successfully",
+            "data": {
+                "order_id": str(order.id),
+                "table_ids": sorted(str(pk) for pk in table_ids),
+                "table_status": TableModel.TableStatus.AVAILABLE,
+            },
+        })
 
 
 class PaymentViewSet(OrderManagementAccessMixin, BaseModelViewSet):

@@ -11,7 +11,8 @@ class PaymentAPITests(APITestCase):
     @classmethod
     def setUpTestData(cls):
         CustomerAndReservationAPITests.setUpTestData.__func__(cls)
-        cls.order = OrderModel.objects.create(branch=cls.branch, table=cls.table_one, order_number="ORD-TEST-1", subtotal="100.00")
+        cls.order = OrderModel.objects.create(branch=cls.branch, order_number="ORD-TEST-1", subtotal="100.00")
+        cls.order.tables.add(cls.table_one)
         cls.table_one.status = TableModel.TableStatus.OCCUPIED
         cls.table_one.save(update_fields=("status",))
         cls.foreign_order = OrderModel.objects.create(branch=cls.other_branch, order_number="ORD-TEST-2", subtotal="100.00")
@@ -64,7 +65,7 @@ class PaymentAPITests(APITestCase):
 
     def test_paid_order_stays_occupied_until_manual_release(self):
         payload = CustomerAndReservationAPITests.order_payload(
-            self, table_id=str(self.table_two.pk), paid_amount="0.00",
+            self, table_ids=[str(self.table_two.pk)], paid_amount="0.00",
         )
         created = self.client.post("/api/orders/", payload, format="json")
         self.assertEqual(created.status_code, 201, created.data)
@@ -78,11 +79,11 @@ class PaymentAPITests(APITestCase):
         detail = self.client.get(order_url)
         self.assertEqual(detail.status_code, 200, detail.data)
         self.assertEqual(detail.data["data"]["payment_status"], "PAID")
-        self.assertEqual(detail.data["data"]["table"]["status"], "OCCUPIED")
+        self.assertEqual(detail.data["data"]["tables"][0]["status"], "OCCUPIED")
         self.assertEqual(self.client.get(table_url).data["data"]["status"], "OCCUPIED")
         updated = self.client.patch(order_url, {"notes": "Payment received"}, format="json")
         self.assertEqual(updated.status_code, 200, updated.data)
-        self.assertEqual(updated.data["data"]["table"]["status"], "OCCUPIED")
+        self.assertEqual(updated.data["data"]["tables"][0]["status"], "OCCUPIED")
         blocked = self.client.post("/api/orders/", payload, format="json")
         self.assertEqual(blocked.status_code, 400, blocked.data)
 
@@ -122,7 +123,7 @@ class PaymentAPITests(APITestCase):
         self.assertEqual(self.client.get("/api/payments/?order_id=invalid").status_code, 400)
         other = OrderModel.objects.create(branch=self.branch, order_number="ORD-TEST-3", subtotal="100.00")
         self.assertEqual(self.client.patch(f"/api/payments/{payment_id}/", {"order_id": str(other.pk)}).status_code, 400)
-        self.assertEqual(self.client.patch(f"/api/orders/{self.order.pk}/", {"branch_id": str(self.second_branch.pk), "table_id": None, "order_type": "TAKEAWAY"}, format="json").status_code, 400)
+        self.assertEqual(self.client.patch(f"/api/orders/{self.order.pk}/", {"branch_id": str(self.second_branch.pk), "table_ids": [], "order_type": "TAKEAWAY"}, format="json").status_code, 400)
         self.client.force_authenticate(self.staff_user)
         self.assertEqual(self.client.get("/api/payments/").data["count"], 1)
         self.assertEqual(self.pay().status_code, 201)
@@ -143,7 +144,7 @@ class PaymentAPITests(APITestCase):
         self.assertEqual(self.order.payments.count(), 2)
 
     def test_other_unpaid_order_keeps_table_occupied(self):
-        OrderModel.objects.create(branch=self.branch, table=self.table_one, order_number="ORD-TEST-3", subtotal="10.00")
+        OrderModel.objects.create(branch=self.branch, order_number="ORD-TEST-3", subtotal="10.00").tables.add(self.table_one)
         self.assertEqual(self.pay(amount="100.00").status_code, 201)
         self.table_one.refresh_from_db()
         self.assertEqual(self.table_one.status, TableModel.TableStatus.OCCUPIED)

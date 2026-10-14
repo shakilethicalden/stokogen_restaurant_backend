@@ -49,7 +49,7 @@ class KitchenManagementAPITests(APITestCase):
         return {
             "branch_id": str(self.branch.pk),
             "customer_id": str(self.customer.pk),
-            "table_id": str(self.table.pk),
+            "table_ids": [str(self.table.pk)],
             "waiter_id": str(self.waiter.pk),
             "guest_count": 2,
             "order_type": "DINE_IN",

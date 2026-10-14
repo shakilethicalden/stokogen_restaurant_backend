@@ -205,7 +205,7 @@ class CustomerAndReservationAPITests(APITestCase):
         data = {
             "branch_id": str(self.branch.pk),
             "customer_id": str(customer.pk) if customer else None,
-            "table_id": str(self.table_one.pk),
+            "table_ids": [str(self.table_one.pk)],
             "waiter_id": str(self.waiter.pk),
             "guest_count": 2,
             "order_type": OrderModel.OrderType.DINE_IN,
@@ -238,7 +238,7 @@ class CustomerAndReservationAPITests(APITestCase):
         self.assertEqual(data["subtotal"], "220.00")
         self.assertEqual(data["payable_amount"], "220.00")
         self.assertEqual(data["payment_status"], OrderModel.PaymentStatus.PARTIAL)
-        self.assertEqual(data["table"]["status"], TableModel.TableStatus.OCCUPIED)
+        self.assertEqual(data["tables"][0]["status"], TableModel.TableStatus.OCCUPIED)
         self.assertEqual(data["order_by"]["id"], str(self.owner.pk))
         self.assertEqual(data["items"][0]["item_name"], "Burger - Regular")
         self.assertEqual(data["items"][0]["unit_price"], "100.00")
@@ -251,14 +251,14 @@ class CustomerAndReservationAPITests(APITestCase):
         customer = CustomerModel.objects.create(branch=self.branch, full_name="Order Customer")
         self.client.force_authenticate(self.owner)
         first = self.client.post("/api/orders/", self.order_payload(customer, paid_amount="0.00"), format="json")
-        second = self.client.post("/api/orders/", self.order_payload(customer, table_id=str(self.table_two.pk), paid_amount="220.00"), format="json")
+        second = self.client.post("/api/orders/", self.order_payload(customer, table_ids=[str(self.table_two.pk)], paid_amount="220.00"), format="json")
         self.assertEqual(first.status_code, 201, first.data)
         self.assertEqual(second.status_code, 201, second.data)
         self.assertTrue(first.data["data"]["order_number"].endswith("0001"))
         self.assertTrue(second.data["data"]["order_number"].endswith("0002"))
         self.assertEqual(second.data["data"]["payment_status"], OrderModel.PaymentStatus.PAID)
-        self.assertEqual(first.data["data"]["table"]["status"], TableModel.TableStatus.OCCUPIED)
-        self.assertEqual(second.data["data"]["table"]["status"], TableModel.TableStatus.OCCUPIED)
+        self.assertEqual(first.data["data"]["tables"][0]["status"], TableModel.TableStatus.OCCUPIED)
+        self.assertEqual(second.data["data"]["tables"][0]["status"], TableModel.TableStatus.OCCUPIED)
         self.table_two.refresh_from_db()
         self.assertEqual(self.table_two.status, TableModel.TableStatus.OCCUPIED)
 
@@ -272,7 +272,7 @@ class CustomerAndReservationAPITests(APITestCase):
 
         blocked = self.client.post("/api/orders/", self.order_payload(customer, paid_amount="0.00"), format="json")
         self.assertEqual(blocked.status_code, 400, blocked.data)
-        self.assertIn("table_id", blocked.data)
+        self.assertIn("table_ids", blocked.data)
 
         release = self.client.post(f'/api/orders/{first.data["data"]["id"]}/release-table/', format="json")
         self.assertEqual(release.status_code, 200, release.data)
@@ -287,7 +287,7 @@ class CustomerAndReservationAPITests(APITestCase):
         customer = CustomerModel.objects.create(branch=self.branch, full_name="Order Customer")
         self.client.force_authenticate(self.owner)
         self.assertEqual(
-            self.client.post("/api/orders/", self.order_payload(customer, table_id=str(self.other_table.pk)), format="json").status_code,
+            self.client.post("/api/orders/", self.order_payload(customer, table_ids=[str(self.other_table.pk)]), format="json").status_code,
             400,
         )
         self.assertEqual(
@@ -306,3 +306,69 @@ class CustomerAndReservationAPITests(APITestCase):
             format="json",
         )
         self.assertEqual(response.status_code, 400)
+
+
+class MultiTableOrderAPITests(APITestCase):
+    setUpTestData = classmethod(CustomerAndReservationAPITests.setUpTestData.__func__)
+    order_payload = CustomerAndReservationAPITests.order_payload
+
+    def multi_payload(self, **overrides):
+        payload = self.order_payload(paid_amount="0.00")
+        payload["table_ids"] = [str(self.table_one.pk), str(self.table_two.pk)]
+        payload["guest_count"] = 6
+        payload.update(overrides)
+        return payload
+
+    def test_multiple_tables_payment_filter_and_release(self):
+        self.client.force_authenticate(self.owner)
+        response = self.client.post("/api/orders/", self.multi_payload(), format="json")
+        self.assertEqual(response.status_code, 201, response.data)
+        data = response.data["data"]
+        self.assertEqual(len(data["tables"]), 2)
+        self.assertTrue(all(t["status"] == "OCCUPIED" for t in data["tables"]))
+        order_url = f'/api/orders/{data["id"]}/'
+        payment = self.client.post("/api/payments/", {
+            "order_id": data["id"], "amount": data["payable_amount"], "payment_method": "CASH",
+        }, format="json")
+        self.assertEqual(payment.status_code, 201, payment.data)
+        detail = self.client.get(order_url).data["data"]
+        self.assertEqual(detail["payment_status"], "PAID")
+        self.assertTrue(all(t["status"] == "OCCUPIED" for t in detail["tables"]))
+        for table in (self.table_one, self.table_two):
+            table.refresh_from_db()
+            self.assertEqual(table.status, "OCCUPIED")
+            self.assertEqual(self.client.get(f"/api/orders/?table_id={table.pk}").data["count"], 1)
+        released = self.client.post(f"{order_url}release-table/", format="json")
+        self.assertEqual(released.status_code, 200, released.data)
+        self.assertEqual(len(released.data["data"]["table_ids"]), 2)
+        self.assertTrue(all(t["status"] == "AVAILABLE" for t in self.client.get(order_url).data["data"]["tables"]))
+
+    def test_multi_table_validation_is_atomic(self):
+        self.client.force_authenticate(self.owner)
+        for table_ids in ([], [str(self.table_one.pk)] * 2, [str(self.table_one.pk), str(self.other_table.pk)]):
+            response = self.client.post("/api/orders/", self.multi_payload(table_ids=table_ids), format="json")
+            self.assertEqual(response.status_code, 400, response.data)
+        self.table_two.status = "OCCUPIED"
+        self.table_two.save()
+        response = self.client.post("/api/orders/", self.multi_payload(), format="json")
+        self.assertEqual(response.status_code, 400, response.data)
+        self.assertEqual(OrderModel.objects.count(), 0)
+        self.table_one.refresh_from_db()
+        self.assertEqual(self.table_one.status, "AVAILABLE")
+
+    def test_change_tables_and_delete_release_all_selected_tables(self):
+        self.client.force_authenticate(self.owner)
+        response = self.client.post("/api/orders/", self.multi_payload(), format="json")
+        self.assertEqual(response.status_code, 201, response.data)
+        url = f'/api/orders/{response.data["data"]["id"]}/'
+        third = TableModel.objects.create(branch=self.branch, table_number="T3", capacity=4)
+        response = self.client.patch(url, {"table_ids": [str(self.table_two.pk), str(third.pk)]}, format="json")
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual({t["id"] for t in response.data["data"]["tables"]}, {str(self.table_two.pk), str(third.pk)})
+        self.assertTrue(all(t["status"] == "OCCUPIED" for t in response.data["data"]["tables"]))
+        self.table_one.refresh_from_db()
+        self.assertEqual(self.table_one.status, "AVAILABLE")
+        self.assertEqual(self.client.delete(url).status_code, 200)
+        for table in (self.table_two, third):
+            table.refresh_from_db()
+            self.assertEqual(table.status, "AVAILABLE")
