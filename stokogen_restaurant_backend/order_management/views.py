@@ -208,8 +208,9 @@ class OrderViewSet(OrderManagementAccessMixin, BaseModelViewSet):
 
     def _sync_table_status(self, order, previous_table_id=None):
         touched_ids = {table_id for table_id in (previous_table_id, order.table_id) if table_id}
-        if order.order_type == OrderModel.OrderType.DINE_IN and order.table_id:
-            TableModel.objects.filter(pk=order.table_id).update(status=TableModel.TableStatus.OCCUPIED)
+        if order.table_id and order.table_id != previous_table_id:
+            order.table.status = TableModel.TableStatus.OCCUPIED
+            order.table.save(update_fields=("status", "updated_at"))
         for table_id in touched_ids - {order.table_id}:
             if not OrderModel.objects.filter(
                 table_id=table_id,
@@ -217,13 +218,6 @@ class OrderViewSet(OrderManagementAccessMixin, BaseModelViewSet):
                 payment_status__in=(OrderModel.PaymentStatus.UNPAID, OrderModel.PaymentStatus.PARTIAL),
             ).exclude(pk=order.pk).exists():
                 TableModel.objects.filter(pk=table_id).update(status=TableModel.TableStatus.AVAILABLE)
-        if order.payment_status in (OrderModel.PaymentStatus.PAID, OrderModel.PaymentStatus.REFUNDED) and order.table_id:
-            if not OrderModel.objects.filter(
-                table_id=order.table_id,
-                order_type=OrderModel.OrderType.DINE_IN,
-                payment_status__in=(OrderModel.PaymentStatus.UNPAID, OrderModel.PaymentStatus.PARTIAL),
-            ).exclude(pk=order.pk).exists():
-                TableModel.objects.filter(pk=order.table_id).update(status=TableModel.TableStatus.AVAILABLE)
 
     @transaction.atomic
     def perform_create(self, serializer):
@@ -306,20 +300,8 @@ class PaymentViewSet(OrderManagementAccessMixin, BaseModelViewSet):
         return self.scope_queryset_to_user(queryset, branch_path="order__branch__")
 
     @transaction.atomic
-    def perform_create(self, serializer):
-        payment = serializer.save()
-        OrderViewSet._sync_table_status(self, payment.order)
-
-    @transaction.atomic
-    def perform_update(self, serializer):
-        payment = serializer.save()
-        payment.order.refresh_from_db()
-        OrderViewSet._sync_table_status(self, payment.order)
-
-    @transaction.atomic
     def perform_destroy(self, instance):
         order = OrderModel.objects.select_for_update().get(pk=instance.order_id)
         instance.delete()
         sync_payment_totals(order)
-        OrderViewSet._sync_table_status(self, order)
 

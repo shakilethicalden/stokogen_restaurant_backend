@@ -12,6 +12,8 @@ class PaymentAPITests(APITestCase):
     def setUpTestData(cls):
         CustomerAndReservationAPITests.setUpTestData.__func__(cls)
         cls.order = OrderModel.objects.create(branch=cls.branch, table=cls.table_one, order_number="ORD-TEST-1", subtotal="100.00")
+        cls.table_one.status = TableModel.TableStatus.OCCUPIED
+        cls.table_one.save(update_fields=("status",))
         cls.foreign_order = OrderModel.objects.create(branch=cls.other_branch, order_number="ORD-TEST-2", subtotal="100.00")
 
     def setUp(self):
@@ -37,7 +39,7 @@ class PaymentAPITests(APITestCase):
         self.order.refresh_from_db()
         self.table_one.refresh_from_db()
         self.assertEqual(self.order.payment_status, "PAID")
-        self.assertEqual(self.table_one.status, TableModel.TableStatus.AVAILABLE)
+        self.assertEqual(self.table_one.status, TableModel.TableStatus.OCCUPIED)
         self.assertEqual(self.client.get(f"/api/payments/{payment_id}/").status_code, 200)
         self.assertEqual(self.client.delete(f"/api/payments/{payment_id}/").status_code, 200)
         self.order.refresh_from_db()
@@ -56,7 +58,44 @@ class PaymentAPITests(APITestCase):
             self.assertEqual(response.status_code, 200, response.data)
             self.order.refresh_from_db()
             self.assertEqual(self.order.payment_status, expected)
+            self.table_one.refresh_from_db()
+            self.assertEqual(self.table_one.status, TableModel.TableStatus.OCCUPIED)
         self.assertEqual(self.order.paid_amount, 0)
+
+    def test_paid_order_stays_occupied_until_manual_release(self):
+        payload = CustomerAndReservationAPITests.order_payload(
+            self, table_id=str(self.table_two.pk), paid_amount="0.00",
+        )
+        created = self.client.post("/api/orders/", payload, format="json")
+        self.assertEqual(created.status_code, 201, created.data)
+        order_id = created.data["data"]["id"]
+        order_url = f"/api/orders/{order_id}/"
+        table_url = f"/api/tables/{self.table_two.pk}/"
+        payment = self.pay(order_id=order_id, amount=created.data["data"]["payable_amount"])
+        self.assertEqual(payment.status_code, 201, payment.data)
+        payment_url = f'/api/payments/{payment.data["data"]["id"]}/'
+
+        detail = self.client.get(order_url)
+        self.assertEqual(detail.status_code, 200, detail.data)
+        self.assertEqual(detail.data["data"]["payment_status"], "PAID")
+        self.assertEqual(detail.data["data"]["table"]["status"], "OCCUPIED")
+        self.assertEqual(self.client.get(table_url).data["data"]["status"], "OCCUPIED")
+        updated = self.client.patch(order_url, {"notes": "Payment received"}, format="json")
+        self.assertEqual(updated.status_code, 200, updated.data)
+        self.assertEqual(updated.data["data"]["table"]["status"], "OCCUPIED")
+        blocked = self.client.post("/api/orders/", payload, format="json")
+        self.assertEqual(blocked.status_code, 400, blocked.data)
+
+        released = self.client.post(f"{order_url}release-table/", format="json")
+        self.assertEqual(released.status_code, 200, released.data)
+        self.assertEqual(self.client.get(table_url).data["data"]["status"], "AVAILABLE")
+        # Editing historical orders/payments must not occupy a released table again.
+        self.assertEqual(self.client.patch(order_url, {"notes": "Service ended"}).status_code, 200)
+        self.assertEqual(self.client.patch(payment_url, {"status": "REFUNDED"}).status_code, 200)
+        self.assertEqual(self.client.delete(payment_url).status_code, 200)
+        pending = self.pay(order_id=order_id, amount="1.00", status="PENDING")
+        self.assertEqual(pending.status_code, 201, pending.data)
+        self.assertEqual(self.client.get(table_url).data["data"]["status"], "AVAILABLE")
 
     def test_validation_and_rollback(self):
         for amount in ("0", "-1", "100.01"):

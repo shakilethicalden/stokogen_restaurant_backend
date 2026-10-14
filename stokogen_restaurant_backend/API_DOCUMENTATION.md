@@ -3245,7 +3245,7 @@ Typical order flow:
 6. Kitchen tracks each order item using `kitchen_status`.
 7. The logged-in user is stored automatically as `order_by`. Record payments through `/api/payments/`; completed payments determine `paid_amount` and `payment_status`.
 8. For dine-in orders, the selected table must be `AVAILABLE`. After order creation, the table becomes `OCCUPIED` so another dine-in order cannot be created on that table until it is released.
-9. On creation, any selected table becomes `OCCUPIED`, including when the order is paid upfront; the order response includes this updated status. Subsequent order or payment updates release fully paid orders' tables automatically if no other unpaid or partially paid dine-in order uses them. Staff can also release the table manually after service by calling `/api/orders/{id}/release-table/`.
+9. On creation, any selected table becomes `OCCUPIED`, including when the order is paid upfront; the order response includes this updated status. Payment completion or refunds do not release the table, and ordinary order edits preserve its status. Staff release the table manually after service by calling `/api/orders/{id}/release-table/`.
 
 ### List Orders
 
@@ -3424,7 +3424,7 @@ Notes:
 | `addons`                      | No                      | Addons must belong to the selected menu item. Addon name and price are snapshotted.                                                                                                                                         |
 | `kitchen_status`              | No                      | `PENDING`, `PREPARING`, `READY`, `SERVED`, or `CANCELLED`. Defaults to `PENDING`.                                                                                                                               |
 
-On order creation, the selected table is marked `OCCUPIED`, even if the order is paid upfront, and the response includes the updated table status. A new dine-in order cannot be created with that table until the table becomes `AVAILABLE`. Subsequent order or payment updates release a fully paid order's table back to `AVAILABLE` if no other open dine-in order uses it.
+On order creation, the selected table is marked `OCCUPIED`, even if the order is paid upfront, and the response includes the updated table status. A new dine-in order cannot be created with that table until the table becomes `AVAILABLE`. Payment completion or refunds do not change table occupancy. Release the table after service using `POST /api/orders/{id}/release-table/`; ordinary order edits preserve its current status.
 
 Example occupied table error:
 
@@ -3630,7 +3630,7 @@ Delete response:
 
 Only `COMPLETED` payments count toward `order.paid_amount`. Pending, failed, and refunded payments do not count. Order status is `PAID` when a positive completed total equals the payable amount, `PARTIAL` when it is positive but below the payable amount, and `UNPAID` when it is zero. If the completed total is zero and at least one refunded record exists, order status is `REFUNDED`. A zero-value order without completed payments remains `UNPAID`.
 
-Creation, updates, and deletion recalculate totals within a database transaction while locking the order row. Completed totals cannot exceed the payable amount. Invalid writes are rolled back, including changes to order items and totals. Fully paid and fully refunded orders release their table unless another unpaid or partially paid dine-in order occupies it; deleting or changing a payment can make the order unpaid again and mark its table `OCCUPIED`.
+Creation, updates, and deletion recalculate totals within a database transaction while locking the order row. Completed totals cannot exceed the payable amount. Invalid writes are rolled back, including changes to order items and totals. Payment creation, updates (including completion or refunds), and deletion do not change table status. The table remains occupied until released after service using `POST /api/orders/{id}/release-table/`. Payment edits after a table has been released do not occupy it again.
 
 Existing orders with a positive `paid_amount` but no payment records receive an `OTHER` opening payment on their first order update or payment creation. This preserves their previous balance. A positive initial `paid_amount` submitted when creating an order is recorded the same way. For explicit payment methods and references, create the order with zero paid amount, then create payment records.
 
