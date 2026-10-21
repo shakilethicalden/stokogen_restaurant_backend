@@ -11,6 +11,11 @@ from core.utils.viewsets import BaseModelViewSet
 from users_auth.models import BusinessModel, User
 
 
+
+def active_branch_staff(user):
+    staff = getattr(user, "staff_profile", None)
+    return staff if staff and staff.status == "active" and staff.branch_id else None
+
 class BusinessOwnedWriteMixin:
     permission_classes = (IsAuthenticated,)
     pagination_class = BasePagination
@@ -66,7 +71,9 @@ class BranchViewSet(BusinessOwnedWriteMixin, BaseModelViewSet):
             if not business:
                 return queryset.none()
             return queryset.filter(business=business).order_by("-created_at")
-        return queryset.none()
+        # Branch staff can read their own branch.
+        staff = active_branch_staff(user)
+        return queryset.filter(pk=staff.branch_id) if staff else queryset.none()
 
     @transaction.atomic
     def perform_create(self, serializer):
@@ -96,7 +103,9 @@ class TableViewSet(BusinessOwnedWriteMixin, BaseModelViewSet):
             if not business:
                 return queryset.none()
             return queryset.filter(branch__business=business).order_by("-created_at")
-        return queryset.none()
+        # Branch staff can read their branch's tables, for example to choose one for a dine-in order.
+        staff = active_branch_staff(user)
+        return queryset.filter(branch_id=staff.branch_id).order_by("-created_at") if staff else queryset.none()
 
     @transaction.atomic
     def perform_create(self, serializer):

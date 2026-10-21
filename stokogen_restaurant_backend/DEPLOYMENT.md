@@ -500,4 +500,4 @@ cat /var/log/stokogen_reminders.log
 
 ---
 
-See [API_DOCUMENTATION.md](API_DOCUMENTATION.md) for the API itself, including the real-time events ("Real-Time Updates") and the OpenAPI docs ("OpenAPI Spec").
+See [API_DOCUMENTATION.md](API_DOCUMENTATION.md) for the API itself, including the real-time events ("Real-Time Updates (WebSocket)") and Swagger ("OpenAPI and Swagger").

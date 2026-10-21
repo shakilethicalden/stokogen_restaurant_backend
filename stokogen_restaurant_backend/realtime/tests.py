@@ -3,7 +3,7 @@ from unittest import mock
 from asgiref.sync import sync_to_async
 from channels.testing import WebsocketCommunicator
 from django.db import transaction
-from django.test import TestCase, TransactionTestCase
+from django.test import TestCase, TransactionTestCase, override_settings
 from rest_framework.test import APIClient
 
 from branches.models import BranchModel
@@ -15,6 +15,11 @@ from users_auth.models import BusinessModel, User
 from users_auth.serializers import get_tokens_for_user
 
 
+# Tests never use a real Redis, whatever REDIS_URL the environment has.
+IN_MEMORY = {"default": {"BACKEND": "channels.layers.InMemoryChannelLayer"}}
+
+
+@override_settings(CHANNEL_LAYERS=IN_MEMORY)
 class UpdatesSocketTests(TransactionTestCase):
     def setUp(self):
         self.owner = User.objects.create_user(username="owner", email="owner@example.com", role=User.Role.BUSINESS_ADMIN)
@@ -97,6 +102,7 @@ class UpdatesSocketTests(TransactionTestCase):
         await other.disconnect()
 
 
+@override_settings(CHANNEL_LAYERS=IN_MEMORY)
 class PublishTests(TestCase):
     def test_events_wait_for_commit_and_are_merged(self):
         with mock.patch.object(events, "_send") as send:

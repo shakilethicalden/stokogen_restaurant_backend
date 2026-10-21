@@ -72,6 +72,13 @@ class UsersAuthAPITests(APITestCase):
         self.client.force_authenticate(user=self.business_admin)
 
     def test_authentication_apis(self):
+        payload = {"email": "secondadmin@example.com", "password": "StrongPass123", "password_confirm": "StrongPass123"}
+        self.assertEqual(self.client.post("/api/auth/register/super-admin/", payload, format="json").status_code,
+                         status.HTTP_401_UNAUTHORIZED, "Anonymous users cannot create super admins.")
+        self.authenticate_as_business_admin()
+        self.assertEqual(self.client.post("/api/auth/register/super-admin/", payload, format="json").status_code,
+                         status.HTTP_403_FORBIDDEN)
+        self.authenticate_as_super_admin()
         super_register = self.client.post(
             "/api/auth/register/super-admin/",
             {
@@ -85,6 +92,7 @@ class UsersAuthAPITests(APITestCase):
         self.assertEqual(super_register.data["user"]["role"], User.Role.SUPER_ADMIN)
         self.assertEqual(super_register.data["user"]["username"], "secondadmin@example.com")
         self.assertNotIn("tokens", super_register.data)
+        self.client.force_authenticate(user=None)
 
         with self.captureOnCommitCallbacks(execute=True):
             business_register = self.client.post(

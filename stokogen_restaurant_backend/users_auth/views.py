@@ -19,8 +19,9 @@ from users_auth.serializers import *
 
 
 class SuperAdminRegisterView(generics.CreateAPIView):
+    """Only an existing super admin can add another. Create the first one with createsuperuser or create_superuser.py."""
     serializer_class = SuperAdminRegisterSerializer
-    permission_classes = (AllowAny,)
+    permission_classes = (IsAuthenticated, IsSuperAdmin)
 
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
