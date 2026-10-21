@@ -81,7 +81,10 @@ class KitchenTicketViewSet(KitchenAccessMixin, BaseModelViewSet):
     def get_queryset(self):
         queryset = (
             KitchenTicketModel.objects.select_related("business", "branch", "branch__business", "order")
-            .prefetch_related("items", "items__assignments", "items__assignments__staff", "items__status_logs", "assignments", "assignments__staff")
+            .prefetch_related(
+                "items", "items__order_item__addons", "items__order_item__modifiers", "items__assignments",
+                "items__assignments__staff", "items__status_logs", "assignments", "assignments__staff",
+            )
             .distinct()
         )
         for param in ("branch_id", "order_id"):
@@ -166,7 +169,7 @@ class KitchenTicketItemViewSet(KitchenAccessMixin, BaseModelViewSet):
     def get_queryset(self):
         queryset = (
             KitchenTicketItemModel.objects.select_related("ticket", "ticket__branch", "ticket__branch__business", "order_item")
-            .prefetch_related("assignments", "assignments__staff", "status_logs")
+            .prefetch_related("order_item__addons", "order_item__modifiers", "assignments", "assignments__staff", "status_logs")
         )
         for param, field in (("ticket_id", "ticket_id"), ("branch_id", "ticket__branch_id")):
             value = self.request.query_params.get(param)

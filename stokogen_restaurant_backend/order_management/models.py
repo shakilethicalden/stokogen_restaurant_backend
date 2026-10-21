@@ -233,3 +233,22 @@ class OrderItemAddonModel(models.Model):
 
     def __str__(self):
         return f"{self.name} (+{self.price})"
+
+
+class OrderItemModifierModel(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    order_item = models.ForeignKey("OrderItemModel", on_delete=models.CASCADE, related_name="modifiers")
+    modifier_option = models.ForeignKey(
+        "menu_management.ModifierOption", on_delete=models.SET_NULL, related_name="order_item_modifiers", null=True, blank=True
+    )
+    group_name = models.CharField(max_length=100)
+    name = models.CharField(max_length=100)
+    extra_price = models.DecimalField(max_digits=8, decimal_places=2, default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ("created_at", "id")
+
+    def __str__(self):
+        return f"{self.group_name}: {self.name} (+{self.extra_price})"

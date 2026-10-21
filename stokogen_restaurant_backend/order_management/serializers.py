@@ -6,11 +6,12 @@ from rest_framework import serializers
 from branches.models import BranchModel, TableModel
 from branches.serializers import BranchLiteSerializer, BranchSerializer, TableLiteSerializer
 from inventory_purchasing_management.order_stock import sync_order_stock
-from menu_management.models import ComboMeal, MenuItem, MenuItemAddon, MenuItemVariant, Offer
+from menu_management.models import ComboMeal, MenuItem, MenuItemAddon, MenuItemVariant, ModifierOption, Offer
 from order_management.models import (
     CustomerModel,
     OrderItemAddonModel,
     OrderItemModel,
+    OrderItemModifierModel,
     OrderModel,
     PaymentModel,
     ReservationModel,
@@ -273,6 +274,19 @@ class OrderItemAddonSerializer(serializers.ModelSerializer):
         read_only_fields = ("id", "addon", "name", "price", "created_at", "updated_at")
 
 
+class OrderItemModifierSerializer(serializers.ModelSerializer):
+    modifier_option_id = serializers.PrimaryKeyRelatedField(
+        queryset=ModifierOption.objects.select_related("group"),
+        source="modifier_option",
+        write_only=True,
+    )
+
+    class Meta:
+        model = OrderItemModifierModel
+        fields = ("id", "modifier_option", "modifier_option_id", "group_name", "name", "extra_price", "created_at", "updated_at")
+        read_only_fields = ("id", "modifier_option", "group_name", "name", "extra_price", "created_at", "updated_at")
+
+
 class OrderItemSerializer(serializers.ModelSerializer):
     menu_item_id = serializers.PrimaryKeyRelatedField(
         queryset=MenuItem.objects.select_related("category", "category__branch"),
@@ -296,6 +310,7 @@ class OrderItemSerializer(serializers.ModelSerializer):
         allow_null=True,
     )
     addons = OrderItemAddonSerializer(many=True, required=False)
+    modifiers = OrderItemModifierSerializer(many=True, required=False)
 
     class Meta:
         model = OrderItemModel
@@ -314,6 +329,7 @@ class OrderItemSerializer(serializers.ModelSerializer):
             "kitchen_status",
             "note",
             "addons",
+            "modifiers",
             "created_at",
             "updated_at",
         )
@@ -511,6 +527,37 @@ class OrderSerializer(BranchOwnedValidationMixin, serializers.ModelSerializer):
                 addon = addon_data["addon"]
                 if not menu_item or addon.food_item_id != menu_item.id:
                     raise serializers.ValidationError({"addon_id": "Addon must belong to the selected menu item."})
+            item["modifiers"] = self._validate_modifiers(item.get("modifiers", []), menu_item)
+
+    def _validate_modifiers(self, modifier_data, menu_item):
+        """Check selections against each modifier group and fill required groups from their defaults."""
+        options = [data["modifier_option"] for data in modifier_data]
+        if options and not menu_item:
+            raise serializers.ValidationError({"modifier_option_id": "Modifiers can only be used with menu items."})
+        if len({option.pk for option in options}) != len(options):
+            raise serializers.ValidationError({"modifier_option_id": "Select each modifier option only once."})
+        if not menu_item:
+            return []
+        groups = {group.pk: group for group in menu_item.modifier_groups.filter(is_deleted=False).prefetch_related("options")}
+        selected = {group_id: [] for group_id in groups}
+        for option in options:
+            if option.group_id not in groups:
+                raise serializers.ValidationError({"modifier_option_id": f"{option.name} is not a modifier of {menu_item.name}."})
+            if option.is_deleted or not option.is_available:
+                raise serializers.ValidationError({"modifier_option_id": f"{option.name} is not available."})
+            selected[option.group_id].append(option)
+        for group_id, group in groups.items():
+            minimum = max(group.min_select, 1 if group.is_required else 0)
+            if not selected[group_id] and minimum:
+                selected[group_id] = [
+                    option for option in group.options.all() if option.is_default and option.is_available and not option.is_deleted
+                ]
+            count = len(selected[group_id])
+            if count < minimum:
+                raise serializers.ValidationError({"modifiers": f"Select at least {minimum} option(s) for {group.name}."})
+            if group.max_select and count > group.max_select:
+                raise serializers.ValidationError({"modifiers": f"Select at most {group.max_select} option(s) for {group.name}."})
+        return [option for group_id in groups for option in selected[group_id]]
 
     def _price_for_item(self, item_data):
         combo = item_data.get("combo")
@@ -527,10 +574,12 @@ class OrderSerializer(BranchOwnedValidationMixin, serializers.ModelSerializer):
         subtotal = Decimal("0.00")
         for item_data in items:
             addon_data = item_data.pop("addons", [])
+            modifier_options = item_data.pop("modifiers", [])
             quantity = item_data.get("quantity", 1)
             item_name, unit_price = self._price_for_item(item_data)
             addon_total = sum((data["addon"].price for data in addon_data), Decimal("0.00"))
-            total_price = (unit_price + addon_total) * quantity
+            modifier_total = sum((option.extra_price for option in modifier_options), Decimal("0.00"))
+            total_price = (unit_price + addon_total + modifier_total) * quantity
             order_item = OrderItemModel.objects.create(
                 order=order,
                 item_name=item_name,
@@ -545,6 +594,14 @@ class OrderSerializer(BranchOwnedValidationMixin, serializers.ModelSerializer):
                     addon=addon,
                     name=addon.name,
                     price=addon.price,
+                )
+            for option in modifier_options:
+                OrderItemModifierModel.objects.create(
+                    order_item=order_item,
+                    modifier_option=option,
+                    group_name=option.group.name,
+                    name=option.name,
+                    extra_price=option.extra_price,
                 )
             subtotal += total_price
         order.subtotal = subtotal

@@ -13,6 +13,7 @@ from kitchen_management.models import (
     KitchenTicketModel,
 )
 from kitchen_management.services import refresh_ticket_status, update_ticket_item_status, update_ticket_status
+from order_management.models import OrderItemAddonModel, OrderItemModifierModel
 from order_management.serializers import get_user_business, get_user_staff, user_can_access_branch
 from staff_management.models import StaffModel
 from staff_management.serializers import StaffSerializer
@@ -56,19 +57,35 @@ class KitchenItemStatusLogSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
+class KitchenItemAddonSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = OrderItemAddonModel
+        fields = ("id", "name")
+        read_only_fields = fields
+
+
+class KitchenItemModifierSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = OrderItemModifierModel
+        fields = ("id", "group_name", "name")
+        read_only_fields = fields
+
+
 class KitchenTicketItemSerializer(serializers.ModelSerializer):
     order_item_id = serializers.UUIDField(source="order_item.id", read_only=True)
+    addons = KitchenItemAddonSerializer(source="order_item.addons", many=True, read_only=True)
+    modifiers = KitchenItemModifierSerializer(source="order_item.modifiers", many=True, read_only=True)
     assignments = KitchenTicketItemAssignmentSerializer(many=True, read_only=True)
     status_logs = KitchenItemStatusLogSerializer(many=True, read_only=True)
 
     class Meta:
         model = KitchenTicketItemModel
         fields = (
-            "id", "order_item_id", "item_name", "quantity", "status",
+            "id", "order_item_id", "item_name", "quantity", "status", "addons", "modifiers",
             "started_at", "ready_at", "served_at", "note", "assignments", "status_logs", "created_at", "updated_at",
         )
         read_only_fields = (
-            "id", "order_item_id", "item_name", "quantity", "started_at", "ready_at",
+            "id", "order_item_id", "item_name", "quantity", "addons", "modifiers", "started_at", "ready_at",
             "served_at", "assignments", "status_logs", "created_at", "updated_at",
         )
 

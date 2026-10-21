@@ -193,7 +193,7 @@ class OrderViewSet(OrderManagementAccessMixin, BaseModelViewSet):
                 "order_by",
                 "offer",
             )
-            .prefetch_related("items", "items__addons", "payments", "tables__branch")
+            .prefetch_related("items", "items__addons", "items__modifiers", "payments", "tables__branch")
             .distinct()
         )
         for param in ("branch_id", "customer_id", "waiter_id", "order_by_id"):

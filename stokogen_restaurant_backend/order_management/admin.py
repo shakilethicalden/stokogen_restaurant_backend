@@ -1,6 +1,14 @@
 from django.contrib import admin
 
-from order_management.models import CustomerModel, OrderItemAddonModel, OrderItemModel, OrderModel, PaymentModel, ReservationModel
+from order_management.models import (
+    CustomerModel,
+    OrderItemAddonModel,
+    OrderItemModel,
+    OrderItemModifierModel,
+    OrderModel,
+    PaymentModel,
+    ReservationModel,
+)
 
 
 @admin.register(CustomerModel)
@@ -24,6 +32,12 @@ class OrderItemAddonInline(admin.TabularInline):
     readonly_fields = ("name", "price")
 
 
+class OrderItemModifierInline(admin.TabularInline):
+    model = OrderItemModifierModel
+    extra = 0
+    readonly_fields = ("group_name", "name", "extra_price")
+
+
 class OrderItemInline(admin.TabularInline):
     model = OrderItemModel
     extra = 0
@@ -45,7 +59,7 @@ class OrderItemAdmin(admin.ModelAdmin):
     list_display = ("order", "item_name", "quantity", "unit_price", "total_price", "kitchen_status")
     list_filter = ("kitchen_status",)
     search_fields = ("order__order_number", "item_name", "note")
-    inlines = (OrderItemAddonInline,)
+    inlines = (OrderItemAddonInline, OrderItemModifierInline)
 
 
 @admin.register(PaymentModel)

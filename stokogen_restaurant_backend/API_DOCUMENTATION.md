@@ -3361,6 +3361,11 @@ Request body:
         {
           "addon_id": "addon-uuid"
         }
+      ],
+      "modifiers": [
+        {
+          "modifier_option_id": "modifier-option-uuid"
+        }
       ]
     }
   ]
@@ -3489,7 +3494,27 @@ Notes:
 | `menu_item_id` / `combo_id` | One required            | Each item must use either a menu item or a combo, not both.                                                                                                                                                                 |
 | `variant_id`                  | Required for menu items | If omitted, the default available variant is used when one exists.                                                                                                                                                          |
 | `addons`                      | No                      | Addons must belong to the selected menu item. Addon name and price are snapshotted.                                                                                                                                         |
+| `modifiers`                   | Depends on groups       | Array of `{"modifier_option_id": "uuid"}`. See [Order Item Modifiers](#order-item-modifiers). Responses return `id`, `modifier_option`, `group_name`, `name`, `extra_price`. |
 | `kitchen_status`              | No                      | `PENDING`, `PREPARING`, `READY`, `SERVED`, or `CANCELLED`. Defaults to `PENDING`.                                                                                                                               |
+
+#### Order Item Modifiers
+
+Modifier groups are defined per menu item under [Modifier Groups](#modifier-groups). When ordering a menu item:
+
+- Every selected option must belong to a group of that menu item and be available. Each option can be selected once. Combos cannot take modifiers.
+- A group needs at least `min_select` options, or at least 1 when `is_required` is true. If such a group has no selection, its available `is_default` options are used.
+- A group allows at most `max_select` options. `max_select: 0` means no limit.
+- Item total: `(variant price + addon prices + modifier extra prices) × quantity`.
+- Group name, option name and `extra_price` are snapshotted, so later menu changes do not change existing orders. On PATCH, sending `items` replaces all items and their modifiers.
+- Kitchen ticket items show `addons` (`id`, `name`) and `modifiers` (`id`, `group_name`, `name`).
+
+Example errors:
+
+```json
+{"modifiers": ["Select at least 1 option(s) for Spice."]}
+{"modifiers": ["Select at most 2 option(s) for Extras."]}
+{"modifier_option_id": ["Large is not a modifier of Burger."]}
+```
 
 #### Discounts, Offers and Tax
 
@@ -3807,6 +3832,8 @@ Response:
           "item_name": "Burger - Regular",
           "quantity": 2,
           "status": "PENDING",
+          "addons": [{"id": "order-item-addon-uuid", "name": "Cheese"}],
+          "modifiers": [{"id": "order-item-modifier-uuid", "group_name": "Spice", "name": "Hot"}],
           "started_at": null,
           "ready_at": null,
           "served_at": null,
@@ -3989,7 +4016,7 @@ The API test files cover:
 | Tables                 | List, create, retrieve, own-branch validation, super admin write denial.                                                                                                                                                      |
 | Warehouses             | List, create, retrieve, update, delete, filters, permissions, incharge validation, default warehouse constraint.                                                                                                              |
 | Staff                  | List, create, retrieve, update, delete, permissions, branch scope, duplicate email, plan limits.                                                                                                                              |
-| Order Management       | Customer CRUD, reservation CRUD, order CRUD, branch scope, staff scope, multiple tables, order number sequencing, item/addon pricing, payment status, occupied table blocking, table release endpoint, table status sync, branch VAT calculation, offer discounts (code/id, caps, item/category restriction, minimum amount, invalid offers), and recalculation on update. |
+| Order Management       | Customer CRUD, reservation CRUD, order CRUD, branch scope, staff scope, multiple tables, order number sequencing, item/addon/modifier pricing, modifier group min/max/required/default rules, payment status, occupied table blocking, table release endpoint, table status sync, branch VAT calculation, offer discounts (code/id, caps, item/category restriction, minimum amount, invalid offers), and recalculation on update. |
 | Payments               | CRUD, nested order payments, pending/completed/refunded totals, overpayment rollback, legacy balances, immutable order links, branch/staff scope, super admin write denial, authentication, filtering, and table occupancy.   |
 | Kitchen Management     | Auto kitchen ticket creation from orders, ticket queue, ticket/item status actions, staff assignment tracking, status logs, dashboard counts, and super admin write denial.                                                   |
 | Inventory & Purchasing | Unit, supplier, category, ingredient creation, purchase order totals, GRN stock receiving, consumption, wastage, completed branch transfer, insufficient stock rejection, super admin write denial, recipe CRUD/validation, and order stock deduction/return (variants, combos, edits, kitchen cancel, delete). |
