@@ -151,6 +151,9 @@ EMAIL_USE_SSL = os.getenv("EMAIL_USE_SSL", "False") == "True"
 DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", EMAIL_HOST_USER or "no-reply@stokogen.com")
 ANNOUNCEMENT_EMAIL_BATCH_SIZE = int(os.getenv("ANNOUNCEMENT_EMAIL_BATCH_SIZE", "50"))
 
+# Email the business owner, branch manager and warehouse incharge when stock drops to the reorder level.
+LOW_STOCK_EMAIL_ALERTS = os.getenv("LOW_STOCK_EMAIL_ALERTS", "True") == "True"
+
 # Reservations hold their tables from this many minutes before the start time until the end.
 RESERVATION_HOLD_MINUTES = int(os.getenv("RESERVATION_HOLD_MINUTES", "30"))
 

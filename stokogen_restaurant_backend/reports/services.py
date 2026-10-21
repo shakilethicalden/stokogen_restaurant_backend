@@ -6,6 +6,7 @@ from django.db.models import Count, DecimalField, ExpressionWrapper, F, Sum, Val
 from django.db.models.functions import Coalesce, TruncDate, TruncMonth, TruncWeek
 
 from branches.models import TableModel
+from core.utils.periods import LocalPeriod
 from core.utils.timezones import branch_tz
 from inventory_purchasing_management.models import (
     IngredientStockModel,
@@ -15,7 +16,6 @@ from inventory_purchasing_management.models import (
 from kitchen_management.models import KitchenTicketModel
 from order_management.models import OrderItemModel, OrderModel, PaymentModel, ReservationModel
 from order_management.reservations import held_table_ids
-from reports.scope import ReportPeriod
 
 ZERO = Decimal("0")
 CENT = Decimal("0.01")
@@ -260,8 +260,8 @@ def purchases_report(period, limit=10):
 # Dashboard
 
 def dashboard(branches):
-    today = ReportPeriod(branches, default_days=1)
-    yesterday = ReportPeriod(branches, default_days=1, days_back=1)
+    today = LocalPeriod(branches, default_days=1)
+    yesterday = LocalPeriod(branches, default_days=1, days_back=1)
     ids = branch_ids(branches)
     today_sales = sales_totals(OrderModel.objects.filter(today.q()))
     yesterday_sales = sales_totals(OrderModel.objects.filter(yesterday.q()))

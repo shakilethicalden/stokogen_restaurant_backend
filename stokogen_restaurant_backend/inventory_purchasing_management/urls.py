@@ -11,6 +11,8 @@ from inventory_purchasing_management.views import (
     KitchenWastageViewSet,
     PurchaseOrderViewSet,
     RecipeIngredientViewSet,
+    StockAdjustmentViewSet,
+    StockMovementViewSet,
     SupplierViewSet,
     UnitViewSet,
 )
@@ -22,6 +24,8 @@ router.register("ingredient-categories", IngredientCategoryViewSet, basename="in
 router.register("ingredients", IngredientViewSet, basename="ingredients")
 router.register("recipe-ingredients", RecipeIngredientViewSet, basename="recipe-ingredients")
 router.register("ingredient-stocks", IngredientStockViewSet, basename="ingredient-stocks")
+router.register("stock-movements", StockMovementViewSet, basename="stock-movements")
+router.register("stock-adjustments", StockAdjustmentViewSet, basename="stock-adjustments")
 router.register("purchase-orders", PurchaseOrderViewSet, basename="purchase-orders")
 router.register("goods-received", GoodsReceivedViewSet, basename="goods-received")
 router.register("inventory-consumptions", InventoryConsumptionViewSet, basename="inventory-consumptions")

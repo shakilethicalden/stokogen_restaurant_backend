@@ -19,6 +19,7 @@ from inventory_purchasing_management.models import (
     PurchaseOrderItemModel,
     PurchaseOrderModel,
     RecipeIngredientModel,
+    StockAdjustmentModel,
     StockMovementModel,
     SupplierModel,
     UnitModel,
@@ -215,11 +216,112 @@ class IngredientStockSerializer(serializers.ModelSerializer):
     ingredient = IngredientSerializer(read_only=True)
     branch = BranchLiteSerializer(read_only=True)
     warehouse = WarehouseSerializer(read_only=True)
+    is_low_stock = serializers.SerializerMethodField()
 
     class Meta:
         model = IngredientStockModel
-        fields = ("id", "branch", "warehouse", "ingredient", "quantity", "avg_cost", "last_purchase_price", "created_at", "updated_at")
+        fields = ("id", "branch", "warehouse", "ingredient", "quantity", "avg_cost", "last_purchase_price", "is_low_stock",
+                  "created_at", "updated_at")
         read_only_fields = fields
+
+    def get_is_low_stock(self, obj):
+        level = obj.ingredient.reorder_level
+        return bool(level) and obj.quantity <= level
+
+
+class StockLocationSerializer(serializers.Serializer):
+    id = serializers.UUIDField()
+    name = serializers.CharField()
+
+
+class StockIngredientSerializer(serializers.Serializer):
+    id = serializers.UUIDField()
+    name = serializers.CharField()
+    sku = serializers.CharField()
+    unit = serializers.CharField(source="unit.short_name")
+
+
+class StockMovementSerializer(serializers.ModelSerializer):
+    branch = StockLocationSerializer(read_only=True)
+    warehouse = StockLocationSerializer(read_only=True)
+    ingredient = StockIngredientSerializer(read_only=True)
+    value = serializers.SerializerMethodField()
+    created_by_email = serializers.EmailField(source="created_by.email", read_only=True, default=None)
+
+    class Meta:
+        model = StockMovementModel
+        fields = ("id", "branch", "warehouse", "ingredient", "movement_type", "quantity", "unit_cost", "value",
+                  "reference_type", "reference_id", "note", "created_by_email", "created_at")
+        read_only_fields = fields
+
+    def get_value(self, obj):
+        return str((obj.quantity * obj.unit_cost).quantize(Decimal("0.01")))
+
+
+class StockAdjustmentSerializer(InventoryValidationMixin, serializers.ModelSerializer):
+    branch_id = serializers.PrimaryKeyRelatedField(queryset=BranchModel.objects.all(), source="branch", write_only=True)
+    warehouse_id = serializers.PrimaryKeyRelatedField(
+        queryset=WarehouseModel.objects.select_related("branch"), source="warehouse", write_only=True,
+    )
+    ingredient_id = serializers.PrimaryKeyRelatedField(queryset=IngredientModel.objects.all(), source="ingredient", write_only=True)
+    branch = StockLocationSerializer(read_only=True)
+    warehouse = StockLocationSerializer(read_only=True)
+    ingredient = StockIngredientSerializer(read_only=True)
+    unit_cost = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=Decimal("0"), required=False)
+    created_by_email = serializers.EmailField(source="created_by.email", read_only=True, default=None)
+
+    class Meta:
+        model = StockAdjustmentModel
+        fields = ("id", "branch_id", "warehouse_id", "ingredient_id", "branch", "warehouse", "ingredient", "adjustment_type",
+                  "reason", "quantity", "unit_cost", "previous_quantity", "new_quantity", "difference", "note",
+                  "created_by_email", "created_at")
+        read_only_fields = ("id", "branch", "warehouse", "ingredient", "previous_quantity", "new_quantity", "difference",
+                            "created_by_email", "created_at")
+
+    def validate(self, attrs):
+        branch = attrs["branch"]
+        self.validate_branch(branch)
+        self.validate_warehouse(attrs["warehouse"], branch)
+        self.validate_business_object(attrs["ingredient"], "ingredient_id")
+        adjustment_type = attrs["adjustment_type"]
+        if attrs["quantity"] < 0 or (adjustment_type != StockAdjustmentModel.AdjustmentType.SET and attrs["quantity"] == 0):
+            raise serializers.ValidationError({"quantity": "Quantity must be greater than zero (zero is allowed only for SET)."})
+        if "unit_cost" in attrs and adjustment_type == StockAdjustmentModel.AdjustmentType.REMOVE:
+            raise serializers.ValidationError({"unit_cost": "unit_cost is only used when stock is added."})
+        return attrs
+
+    @transaction.atomic
+    def create(self, validated_data):
+        branch, warehouse, ingredient = validated_data["branch"], validated_data["warehouse"], validated_data["ingredient"]
+        adjustment_type, quantity = validated_data["adjustment_type"], validated_data["quantity"]
+        stock = get_stock(branch, warehouse, ingredient)
+        previous = stock.quantity
+        if adjustment_type == StockAdjustmentModel.AdjustmentType.ADD:
+            difference = quantity
+        elif adjustment_type == StockAdjustmentModel.AdjustmentType.REMOVE:
+            difference = -quantity
+        else:
+            difference = quantity - previous
+        if difference == 0:
+            raise serializers.ValidationError({"quantity": f"Stock is already {previous}; nothing to adjust."})
+        if previous + difference < 0:
+            raise serializers.ValidationError({"quantity": f"Cannot remove {quantity}; only {previous} in stock."})
+        # Added stock is valued at the given cost, else the current average cost (or the ingredient cost for new stock).
+        unit_cost = validated_data.pop("unit_cost", None)
+        if difference < 0 or unit_cost is None:
+            unit_cost = stock.avg_cost or ingredient.cost_per_unit
+        adjustment = StockAdjustmentModel.objects.create(
+            previous_quantity=previous, new_quantity=previous + difference, difference=difference, unit_cost=unit_cost,
+            created_by=self.context["request"].user, **validated_data,
+        )
+        movement = dict(branch=branch, warehouse=warehouse, ingredient=ingredient, reference=adjustment,
+                        note=adjustment.note or adjustment.get_reason_display(), user=adjustment.created_by)
+        if difference > 0:
+            increase_stock(quantity=difference, unit_cost=unit_cost, movement_type=StockMovementModel.MovementType.ADJUSTMENT_IN,
+                           is_purchase=False, **movement)
+        else:
+            decrease_stock(quantity=-difference, movement_type=StockMovementModel.MovementType.ADJUSTMENT_OUT, **movement)
+        return adjustment
 
 
 class PurchaseOrderItemSerializer(serializers.ModelSerializer):

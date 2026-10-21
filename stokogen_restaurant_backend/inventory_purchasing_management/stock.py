@@ -2,6 +2,7 @@ from decimal import Decimal
 
 from rest_framework import serializers
 
+from inventory_purchasing_management.alerts import check_low_stock
 from inventory_purchasing_management.models import IngredientStockModel, StockMovementModel
 
 
@@ -34,8 +35,10 @@ def decrease_stock(*, branch, warehouse, ingredient, quantity, movement_type, re
     stock = get_stock(branch, warehouse, ingredient)
     if stock.quantity < quantity:
         raise serializers.ValidationError({"quantity": "Insufficient stock."})
+    previous_quantity = stock.quantity
     stock.quantity -= quantity
     stock.save(update_fields=("quantity", "updated_at"))
+    check_low_stock(stock, ingredient, previous_quantity)
     create_movement(branch, warehouse, ingredient, movement_type, -quantity, stock.avg_cost, reference, note, user)
     return stock
 

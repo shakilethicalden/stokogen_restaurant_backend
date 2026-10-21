@@ -226,6 +226,8 @@ class StockMovementModel(TimeStampedModel):
         TRANSFER_OUT = "TRANSFER_OUT", "Transfer Out"
         SALE = "SALE", "Sale"
         SALE_RETURN = "SALE_RETURN", "Sale Return"
+        ADJUSTMENT_IN = "ADJUSTMENT_IN", "Adjustment In"
+        ADJUSTMENT_OUT = "ADJUSTMENT_OUT", "Adjustment Out"
 
     branch = models.ForeignKey("branches.BranchModel", on_delete=models.CASCADE, related_name="stock_movements")
     warehouse = models.ForeignKey("branches.WarehouseModel", on_delete=models.CASCADE, related_name="stock_movements")
@@ -250,6 +252,40 @@ class InventoryConsumptionModel(TimeStampedModel):
     unit_cost = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     note = models.TextField(null=True, blank=True)
     created_by = models.ForeignKey("users_auth.User", on_delete=models.SET_NULL, related_name="inventory_consumptions", null=True, blank=True)
+
+
+class StockAdjustmentModel(TimeStampedModel):
+    """Manual stock correction. Records are never edited; a mistake is fixed with another adjustment."""
+
+    class AdjustmentType(models.TextChoices):
+        ADD = "ADD", "Add"
+        REMOVE = "REMOVE", "Remove"
+        SET = "SET", "Set to Counted Quantity"
+
+    class Reason(models.TextChoices):
+        COUNT_CORRECTION = "COUNT_CORRECTION", "Stock Count Correction"
+        OPENING_STOCK = "OPENING_STOCK", "Opening Stock"
+        DAMAGED = "DAMAGED", "Damaged"
+        EXPIRED = "EXPIRED", "Expired"
+        LOST = "LOST", "Lost or Stolen"
+        FOUND = "FOUND", "Found"
+        OTHER = "OTHER", "Other"
+
+    branch = models.ForeignKey("branches.BranchModel", on_delete=models.CASCADE, related_name="stock_adjustments")
+    warehouse = models.ForeignKey("branches.WarehouseModel", on_delete=models.PROTECT, related_name="stock_adjustments")
+    ingredient = models.ForeignKey(IngredientModel, on_delete=models.PROTECT, related_name="stock_adjustments")
+    adjustment_type = models.CharField(max_length=10, choices=AdjustmentType.choices)
+    reason = models.CharField(max_length=20, choices=Reason.choices)
+    quantity = models.DecimalField(max_digits=12, decimal_places=3)
+    previous_quantity = models.DecimalField(max_digits=12, decimal_places=3)
+    new_quantity = models.DecimalField(max_digits=12, decimal_places=3)
+    difference = models.DecimalField(max_digits=12, decimal_places=3)
+    unit_cost = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    note = models.TextField(null=True, blank=True)
+    created_by = models.ForeignKey("users_auth.User", on_delete=models.SET_NULL, related_name="stock_adjustments", null=True, blank=True)
+
+    class Meta:
+        ordering = ("-created_at", "id")
 
 
 class KitchenWastageModel(TimeStampedModel):

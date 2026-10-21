@@ -2612,16 +2612,20 @@ Common response wrapper:
 | GET, PUT, PATCH, DELETE | `/api/recipe-ingredients/{id}/`     | Retrieve, update, or delete one recipe line.                                     |
 | GET                     | `/api/ingredient-stocks/`           | Read-only branch/warehouse stock list.                                           |
 | GET                     | `/api/ingredient-stocks/{id}/`      | Read-only stock detail.                                                          |
+| GET                     | `/api/ingredient-stocks/low-stock/` | Stock at or below the reorder level. See [Low Stock](#low-stock).               |
+| GET                     | `/api/stock-movements/`             | Read-only history of every stock change. See [Stock Movements](#stock-movements). |
+| GET, POST               | `/api/stock-adjustments/`           | List or create manual stock corrections. See [Stock Adjustments](#stock-adjustments). |
+| GET                     | `/api/stock-adjustments/{id}/`      | Retrieve one adjustment. Adjustments cannot be edited or deleted.                |
 | GET, POST               | `/api/purchase-orders/`             | List or create purchase orders.                                                  |
 | GET, PUT, PATCH, DELETE | `/api/purchase-orders/{id}/`        | Retrieve, update, or delete one purchase order.                                  |
 | GET, POST               | `/api/goods-received/`              | List or receive purchase order items into stock.                                 |
-| GET, PUT, PATCH, DELETE | `/api/goods-received/{id}/`         | Retrieve, update, or delete one GRN record.                                      |
+| GET                     | `/api/goods-received/{id}/`         | Retrieve one GRN record. GRNs cannot be edited or deleted; use a stock adjustment to correct stock. |
 | GET, POST               | `/api/inventory-consumptions/`      | List or create kitchen/production consumption.                                   |
-| GET, PUT, PATCH, DELETE | `/api/inventory-consumptions/{id}/` | Retrieve, update, or delete one consumption record.                              |
+| GET                     | `/api/inventory-consumptions/{id}/` | Retrieve one consumption record. Records cannot be edited or deleted.            |
 | GET, POST               | `/api/kitchen-wastages/`            | List or create wastage.                                                          |
-| GET, PUT, PATCH, DELETE | `/api/kitchen-wastages/{id}/`       | Retrieve, update, or delete one wastage record.                                  |
+| GET                     | `/api/kitchen-wastages/{id}/`       | Retrieve one wastage record. Records cannot be edited or deleted.                |
 | GET, POST               | `/api/branch-transfers/`            | List or create branch warehouse transfers.                                       |
-| GET, PUT, PATCH, DELETE | `/api/branch-transfers/{id}/`       | Retrieve, update, or delete one transfer. Completed transfers cannot be changed. |
+| GET, PUT, PATCH, DELETE | `/api/branch-transfers/{id}/`       | Retrieve, update, or delete one transfer. Completed transfers cannot be changed or deleted. |
 
 List endpoints support `search`, `ordering`, `page`, and `page_size`. Stock, purchase, GRN, and movement endpoints also support relevant UUID filters such as `branch_id`, `warehouse_id`, `ingredient_id`, `supplier_id`, and `purchase_ref_id`.
 
@@ -3005,6 +3009,95 @@ Response:
 }
 ```
 
+### Low Stock
+
+`GET /api/ingredient-stocks/low-stock/` lists stock rows where `quantity <= ingredient.reorder_level` (ingredients with a reorder level of `0` are never low), lowest quantity first. It supports the same filters as the stock list (`branch_id`, `warehouse_id`, `ingredient_id`, `search`, pagination).
+
+The stock list also accepts `?low_stock=true`, and every stock row includes `"is_low_stock": true|false`.
+
+#### Low Stock Email Alert
+
+When a stock change takes an ingredient from above its reorder level to at or below it (a sale, consumption, wastage, transfer out or adjustment), one email is sent to the business owner, the branch manager and the warehouse incharge (those that exist). Further decreases while the stock stays low do not send repeat emails; a new alert is sent after the stock goes back above the level and drops again. The email is sent only after the change is saved, and a mail failure never blocks the stock change. Turn alerts off with `LOW_STOCK_EMAIL_ALERTS=False`.
+
+### Stock Movements
+
+`GET /api/stock-movements/` (read-only)
+
+Every stock change is recorded here: `PURCHASE`, `SALE`, `SALE_RETURN`, `CONSUMPTION`, `WASTAGE`, `TRANSFER_IN`, `TRANSFER_OUT`, `ADJUSTMENT_IN`, `ADJUSTMENT_OUT`.
+
+Query parameters: `branch_id`, `warehouse_id`, `ingredient_id`, `movement_type`, `reference_type` (e.g. `OrderModel`, `GoodsReceivedModel`, `StockAdjustmentModel`), `reference_id`, `date_from` + `date_to` (`YYYY-MM-DD`, each branch's local dates), `search`, `ordering` (`created_at`, `quantity`, `movement_type`), `page`, `page_size`.
+
+```json
+{
+  "id": "movement-uuid",
+  "branch": {"id": "branch-uuid", "name": "Main"},
+  "warehouse": {"id": "warehouse-uuid", "name": "Store"},
+  "ingredient": {"id": "ingredient-uuid", "name": "Bun", "sku": "BUN", "unit": "pc"},
+  "movement_type": "ADJUSTMENT_OUT",
+  "quantity": "-1.000",
+  "unit_cost": "2.00",
+  "value": "-2.00",
+  "reference_type": "StockAdjustmentModel",
+  "reference_id": "adjustment-uuid",
+  "note": "Damaged",
+  "created_by_email": "owner@example.com",
+  "created_at": "2026-10-21T10:00:00Z"
+}
+```
+
+`quantity` and `value` are negative for stock going out and positive for stock coming in.
+
+### Stock Adjustments
+
+`GET /api/stock-adjustments/`, `GET /api/stock-adjustments/{id}/`, `POST /api/stock-adjustments/`
+
+Corrects stock by hand, for example after a physical count, or for damaged, expired or found items. Adjustments cannot be edited or deleted; fix a mistake with another adjustment. Creating one is allowed for business admins, managers, inventory managers and warehouse incharges (others get `403`).
+
+Request:
+
+```json
+{
+  "branch_id": "branch-uuid",
+  "warehouse_id": "warehouse-uuid",
+  "ingredient_id": "ingredient-uuid",
+  "adjustment_type": "SET",
+  "quantity": "4.000",
+  "reason": "COUNT_CORRECTION",
+  "note": "Monthly stock count"
+}
+```
+
+| Field | Notes |
+| ----- | ----- |
+| `adjustment_type` | `ADD` (add `quantity`), `REMOVE` (take away `quantity`), or `SET` (the counted quantity; the difference is calculated). |
+| `quantity` | Greater than zero for `ADD`/`REMOVE`; zero or more for `SET`. |
+| `reason` | `COUNT_CORRECTION`, `OPENING_STOCK`, `DAMAGED`, `EXPIRED`, `LOST`, `FOUND`, or `OTHER`. |
+| `unit_cost` | Optional, only for stock that is added. Defaults to the current average cost, or the ingredient's `cost_per_unit` when there is no stock yet. Not allowed for `REMOVE`. |
+| `note` | Optional. Also used as the stock movement note. |
+
+Response (`201`):
+
+```json
+{
+  "id": "adjustment-uuid",
+  "branch": {"id": "branch-uuid", "name": "Main"},
+  "warehouse": {"id": "warehouse-uuid", "name": "Store"},
+  "ingredient": {"id": "ingredient-uuid", "name": "Bun", "sku": "BUN", "unit": "pc"},
+  "adjustment_type": "SET",
+  "reason": "COUNT_CORRECTION",
+  "quantity": "4.000",
+  "unit_cost": "2.00",
+  "previous_quantity": "7.000",
+  "new_quantity": "4.000",
+  "difference": "-3.000",
+  "note": "Monthly stock count",
+  "created_by_email": "owner@example.com",
+  "created_at": "2026-10-21T10:00:00Z"
+}
+```
+
+Errors (`400`): removing more than is in stock, a `SET` that equals the current quantity (`"Stock is already 4.000; nothing to adjust."`), invalid `reason`, or a branch/warehouse/ingredient outside your business. List filters: `branch_id`, `warehouse_id`, `ingredient_id`, `adjustment_type`, `reason`.
+
 ### Inventory Consumption
 
 `POST /api/inventory-consumptions/`
@@ -3153,6 +3246,7 @@ Response:
 | Branch access      | Business admins can access all own branches; staff can access only their assigned branch.                                                  |
 | Warehouse relation | `warehouse_id` must belong to the selected `branch_id`. Transfer warehouses must belong to their matching source/destination branches. |
 | Stock availability | Consumption, wastage, completed transfers, and orders that use recipe ingredients fail with `400` if source stock is insufficient.         |
+| History            | GRNs, consumption, wastage and stock adjustments are create-only, and completed transfers cannot be deleted, so stock always matches its movement history. Correct mistakes with a stock adjustment. |
 | Auto numbers       | Purchase order, GRN, and transfer numbers are generated automatically per business and date.                                               |
 
 ## Order Management
@@ -4439,7 +4533,7 @@ The API test files cover:
 | Order Management       | Customer CRUD, reservation CRUD, order CRUD, branch scope, staff scope, multiple tables, order number sequencing, item/addon/modifier pricing, modifier group min/max/required/default rules, payment status, occupied table blocking, table release endpoint, table status sync, branch VAT calculation, offer discounts (code/id, caps, item/category restriction, minimum amount, invalid offers), recalculation on update, reservation overlap blocking, past/opening-hours checks, hold-window table status, seating a reservation, occupied tables kept on cancel, no-show, and table availability. |
 | Payments               | CRUD, nested order payments, pending/completed/refunded totals, overpayment rollback, legacy balances, immutable order links, branch/staff scope, super admin write denial, authentication, filtering, and table occupancy.   |
 | Kitchen Management     | Auto kitchen ticket creation from orders, ticket queue, ticket/item status actions, staff assignment tracking, status logs, dashboard counts, and super admin write denial.                                                   |
-| Inventory & Purchasing | Unit, supplier, category, ingredient creation, purchase order totals, GRN stock receiving, consumption, wastage, completed branch transfer, insufficient stock rejection, super admin write denial, recipe CRUD/validation, and order stock deduction/return (variants, combos, edits, kitchen cancel, delete). |
+| Inventory & Purchasing | Unit, supplier, category, ingredient creation, purchase order totals, GRN stock receiving, consumption, wastage, completed branch transfer, insufficient stock rejection, super admin write denial, recipe CRUD/validation, order stock deduction/return (variants, combos, edits, kitchen cancel, delete), stock adjustments (add/remove/count, costing, permissions, immutable), stock movement history and date filters, low-stock list/filter, low-stock email alert once per drop, and blocked edits/deletes of GRN, consumption, wastage and completed transfers. |
 | Menu Management        | Category, item, variant, addon, modifier, combo, offer creation and ownership validation.                                                                                                                                     |
 | Reports                | Dashboard (today vs yesterday, collected, open orders, tables, reservations, low stock, top items), sales totals and day/month series, payments by method/status, top items by quantity/revenue without cancelled lines, inventory value/low stock/movements/wastage, purchases without cancelled orders, role and branch scope, date validation. |
 | Permissions            | Business admin is denied super-admin plan writes; super admin is denied branch/table writes.                                                                                                                                  |

@@ -2,8 +2,9 @@ from rest_framework import generics
 from rest_framework.permissions import IsAuthenticated
 
 from core.utils.api_response import api_response
+from core.utils.periods import LocalPeriod
 from reports import services
-from reports.scope import INVENTORY_ROLES, SALES_ROLES, ReportPeriod, ReportQuerySerializer, report_branches
+from reports.scope import INVENTORY_ROLES, SALES_ROLES, ReportQuerySerializer, report_branches
 
 
 class ReportView(generics.GenericAPIView):
@@ -16,7 +17,7 @@ class ReportView(generics.GenericAPIView):
         query.is_valid(raise_exception=True)
         params = query.validated_data
         branches = report_branches(request.user, params, self.allowed_roles)
-        period = ReportPeriod(branches, params.get("date_from"), params.get("date_to"))
+        period = LocalPeriod(branches, params.get("date_from"), params.get("date_to"))
         return api_response(success=True, message=self.message, data=self.build(branches, period, params))
 
     def build(self, branches, period, params):

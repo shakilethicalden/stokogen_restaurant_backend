@@ -1,9 +1,12 @@
-from django.db.models import Q
+from django.db.models import F, Q
+from rest_framework.decorators import action
 from rest_framework import filters, serializers, status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
+from branches.models import BranchModel
 from core.utils.pagination import BasePagination
+from core.utils.periods import LocalPeriod
 from core.utils.viewsets import BaseModelViewSet
 from inventory_purchasing_management.models import (
     BranchTransferModel,
@@ -15,6 +18,8 @@ from inventory_purchasing_management.models import (
     KitchenWastageModel,
     PurchaseOrderModel,
     RecipeIngredientModel,
+    StockAdjustmentModel,
+    StockMovementModel,
     SupplierModel,
     UnitModel,
 )
@@ -28,11 +33,19 @@ from inventory_purchasing_management.serializers import (
     KitchenWastageSerializer,
     PurchaseOrderSerializer,
     RecipeIngredientSerializer,
+    StockAdjustmentSerializer,
+    StockMovementSerializer,
     SupplierSerializer,
     UnitSerializer,
     get_user_business,
 )
 from users_auth.models import User
+
+ADJUSTMENT_ROLES = (User.Role.BUSINESS_ADMIN, User.Role.MANAGER, User.Role.INVENTORY_MANAGER, User.Role.WAREHOUSE_INCHARGE)
+
+
+def low_stock(queryset):
+    return queryset.filter(ingredient__reorder_level__gt=0, quantity__lte=F("ingredient__reorder_level"))
 
 
 class InventoryAccessMixin:
@@ -163,7 +176,71 @@ class IngredientStockViewSet(InventoryAccessMixin, BaseModelViewSet):
             value = self.request.query_params.get(param)
             if value:
                 queryset = queryset.filter(**{param: serializers.UUIDField().run_validation(value)})
+        if "low_stock" in self.request.query_params and serializers.BooleanField().run_validation(self.request.query_params["low_stock"]):
+            queryset = low_stock(queryset)
         return self.scope_branch(queryset)
+
+    @action(detail=False, methods=("get",), url_path="low-stock")
+    def low_stock(self, request, *args, **kwargs):
+        """Stock at or below the ingredient's reorder level, lowest first."""
+        queryset = self.filter_queryset(low_stock(self.get_queryset())).order_by("quantity", "ingredient__name")
+        page = self.paginate_queryset(queryset)
+        return self.get_paginated_response(self.get_serializer(page, many=True).data)
+
+
+class StockMovementViewSet(InventoryAccessMixin, BaseModelViewSet):
+    """Every stock change: purchases, sales, returns, consumption, wastage, transfers and adjustments."""
+    serializer_class = StockMovementSerializer
+    http_method_names = ("get", "head", "options")
+    search_fields = ("ingredient__name", "ingredient__sku", "note", "reference_type")
+    ordering_fields = ("created_at", "quantity", "movement_type")
+    ordering = ("-created_at", "id")
+
+    def get_queryset(self):
+        queryset = StockMovementModel.objects.select_related("branch", "warehouse", "ingredient", "ingredient__unit", "created_by")
+        params = self.request.query_params
+        for param in ("branch_id", "warehouse_id", "ingredient_id", "reference_id"):
+            if params.get(param):
+                queryset = queryset.filter(**{param: serializers.UUIDField().run_validation(params[param])})
+        for param in ("movement_type", "reference_type"):
+            if params.get(param):
+                queryset = queryset.filter(**{param: params[param]})
+        if params.get("date_from") or params.get("date_to"):
+            date_from = serializers.DateField().run_validation(params.get("date_from"))
+            date_to = serializers.DateField().run_validation(params.get("date_to"))
+            if date_from > date_to:
+                raise serializers.ValidationError({"date_from": "date_from cannot be after date_to."})
+            branches = list(self.scope_branch(BranchModel.objects.select_related("business"), branch_path=""))
+            queryset = queryset.filter(LocalPeriod(branches, date_from, date_to).q())
+        return self.scope_branch(queryset)
+
+
+class StockAdjustmentViewSet(InventoryAccessMixin, BaseModelViewSet):
+    """Create and read only, so the adjustment history cannot be rewritten."""
+    serializer_class = StockAdjustmentSerializer
+    http_method_names = ("get", "post", "head", "options")
+    search_fields = ("ingredient__name", "ingredient__sku", "note")
+    ordering_fields = ("created_at", "difference")
+    ordering = ("-created_at", "id")
+
+    def get_queryset(self):
+        queryset = StockAdjustmentModel.objects.select_related("branch", "warehouse", "ingredient", "ingredient__unit", "created_by")
+        params = self.request.query_params
+        for param in ("branch_id", "warehouse_id", "ingredient_id"):
+            if params.get(param):
+                queryset = queryset.filter(**{param: serializers.UUIDField().run_validation(params[param])})
+        for param in ("adjustment_type", "reason"):
+            if params.get(param):
+                queryset = queryset.filter(**{param: params[param]})
+        return self.scope_branch(queryset)
+
+    def create(self, request, *args, **kwargs):
+        if request.user.role not in ADJUSTMENT_ROLES:
+            return Response(
+                {"detail": "Only business admins, managers, inventory managers and warehouse incharges can adjust stock."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        return super().create(request, *args, **kwargs)
 
 
 class PurchaseOrderViewSet(InventoryAccessMixin, BaseModelViewSet):
@@ -187,6 +264,8 @@ class PurchaseOrderViewSet(InventoryAccessMixin, BaseModelViewSet):
 
 class GoodsReceivedViewSet(InventoryAccessMixin, BaseModelViewSet):
     serializer_class = GoodsReceivedSerializer
+    # Stock was already received; corrections go through stock adjustments.
+    http_method_names = ("get", "post", "head", "options")
     search_fields = ("grn_no", "purchase_ref__purchase_number", "notes", "branch__name", "warehouse__name")
     ordering_fields = ("received_date", "created_at")
     ordering = ("-created_at",)
@@ -202,6 +281,7 @@ class GoodsReceivedViewSet(InventoryAccessMixin, BaseModelViewSet):
 
 class InventoryConsumptionViewSet(InventoryAccessMixin, BaseModelViewSet):
     serializer_class = InventoryConsumptionSerializer
+    http_method_names = ("get", "post", "head", "options")
     search_fields = ("ingredient__name", "note", "branch__name", "warehouse__name")
     ordering_fields = ("quantity", "created_at")
     ordering = ("-created_at",)
@@ -212,6 +292,7 @@ class InventoryConsumptionViewSet(InventoryAccessMixin, BaseModelViewSet):
 
 class KitchenWastageViewSet(InventoryAccessMixin, BaseModelViewSet):
     serializer_class = KitchenWastageSerializer
+    http_method_names = ("get", "post", "head", "options")
     search_fields = ("ingredient__name", "reason", "note", "branch__name", "warehouse__name")
     ordering_fields = ("quantity", "created_at")
     ordering = ("-created_at",)
@@ -234,3 +315,8 @@ class BranchTransferViewSet(InventoryAccessMixin, BaseModelViewSet):
         if user.role != User.Role.SUPER_ADMIN and staff and staff.status == "active" and staff.branch_id:
             queryset = queryset.filter(Q(from_branch_id=staff.branch_id) | Q(to_branch_id=staff.branch_id))
         return queryset
+
+    def perform_destroy(self, instance):
+        if instance.status == BranchTransferModel.Status.COMPLETED:
+            raise serializers.ValidationError({"detail": "Completed transfers cannot be deleted; their stock has already moved."})
+        instance.delete()
