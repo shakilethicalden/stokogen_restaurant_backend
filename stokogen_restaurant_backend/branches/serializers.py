@@ -1,6 +1,7 @@
 from rest_framework import serializers
 
 from branches.models import BranchModel, TableModel, WarehouseModel
+from core.utils.timezones import branch_tz, validate_time_zone
 from staff_management.models import StaffModel
 from staff_management.serializers import StaffSerializer
 from users_auth.models import BusinessModel, User
@@ -19,6 +20,7 @@ class BranchSerializer(serializers.ModelSerializer):
         required=False,
         allow_null=True,
     )
+    effective_time_zone = serializers.SerializerMethodField()
 
     class Meta:
         model = BranchModel
@@ -34,12 +36,22 @@ class BranchSerializer(serializers.ModelSerializer):
             "opening_time",
             "closing_time",
             "vat_tax_percentage",
+            "time_zone",
+            "effective_time_zone",
             "map_url",
             "status",
             "created_at",
             "updated_at",
         )
-        read_only_fields = ("id", "business", "business_id", "branch_manager", "created_at", "updated_at")
+        read_only_fields = (
+            "id", "business", "business_id", "branch_manager", "effective_time_zone", "created_at", "updated_at",
+        )
+
+    def get_effective_time_zone(self, obj):
+        return str(branch_tz(obj))
+
+    def validate_time_zone(self, value):
+        return validate_time_zone(value) if value else ""
 
     def to_internal_value(self, data):
         if "branch_manager" in data and "branch_manager_id" not in data:

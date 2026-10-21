@@ -10,6 +10,7 @@ from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
 from rest_framework_simplejwt.tokens import RefreshToken
 
+from core.utils.timezones import validate_time_zone
 from core.utils.plan_limits import (
     PLAN_LIMIT_LABELS,
     PLAN_LIMIT_TYPES
@@ -124,6 +125,7 @@ class BusinessAdminRegisterSerializer(serializers.Serializer):
     business_phone_number = serializers.CharField(max_length=15)
     business_email = serializers.EmailField()
     business_website = serializers.URLField(required=False, allow_blank=True, allow_null=True)
+    time_zone = serializers.CharField(required=False, default="UTC", validators=[validate_time_zone])
     plan_id = serializers.PrimaryKeyRelatedField(
         queryset=PlanModel.objects.all(),
         source="plan",
@@ -182,6 +184,7 @@ class BusinessAdminRegisterSerializer(serializers.Serializer):
             "phone_number": validated_data.pop("business_phone_number"),
             "email": validated_data.pop("business_email"),
             "website": validated_data.pop("business_website", None) or None,
+            "time_zone": validated_data.pop("time_zone"),
         }
 
         user = User(
@@ -611,6 +614,7 @@ class BusinessSerializer(serializers.ModelSerializer):
             "phone_number",
             "email",
             "website",
+            "time_zone",
             "subscription",
             "joined_date",
             "is_active",
@@ -631,6 +635,7 @@ class BusinessLiteSerializer(serializers.ModelSerializer):
             "contact_person",
             "email",
             "phone_number",
+            "time_zone",
             "is_active",
         )
         read_only_fields = fields

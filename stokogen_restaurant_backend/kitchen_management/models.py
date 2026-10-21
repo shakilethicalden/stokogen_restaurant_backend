@@ -3,6 +3,8 @@ import uuid
 from django.db import models
 from django.utils import timezone
 
+from core.utils.timezones import branch_localdate
+
 
 class TimeStampedModel(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
@@ -48,7 +50,7 @@ class KitchenTicketModel(TimeStampedModel):
 
     @classmethod
     def generate_ticket_number(cls, branch):
-        date_part = timezone.localdate().strftime("%Y%m%d")
+        date_part = branch_localdate(branch).strftime("%Y%m%d")
         prefix = f"KIT-{date_part}-"
         last_ticket = (
             cls.objects.select_for_update()

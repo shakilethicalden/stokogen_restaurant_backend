@@ -7,6 +7,7 @@ from rest_framework.throttling import ScopedRateThrottle
 from core.utils.api_response import api_response
 from core.utils.pagination import BasePagination
 from core.utils.plan_limits import PLAN_LIMIT_TYPES
+from core.utils.timezones import time_zone_names
 from core.utils.viewsets import BaseModelViewSet, BaseReadOnlyViewSet
 from users_auth.models import BusinessModel, CouponModel, PlanLimitModel, PlanModel, SubscriptionModel, User
 from users_auth.permissions import IsSuperAdmin
@@ -157,6 +158,15 @@ class PasswordResetConfirmView(generics.GenericAPIView):
         serializer.is_valid(raise_exception=True)
         serializer.save()
         return Response({"message": "Password has been reset. Please log in with your new password."})
+
+
+class TimeZoneListView(generics.GenericAPIView):
+    """IANA time zone names for business and branch forms."""
+    permission_classes = (AllowAny,)
+    authentication_classes = ()
+
+    def get(self, request, *args, **kwargs):
+        return api_response(success=True, message="Time zones retrieved successfully", data=time_zone_names())
 
 
 class MeView(generics.RetrieveAPIView):

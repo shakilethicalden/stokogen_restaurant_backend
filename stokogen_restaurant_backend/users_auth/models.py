@@ -172,6 +172,8 @@ class BusinessModel(models.Model):
     phone_number = models.CharField(max_length=15, unique=True, null=True, blank=False)
     email = models.EmailField(unique=True, null=True, blank=False)
     website = models.URLField(max_length=200, null=True, blank=True)
+    # IANA name, e.g. "Asia/Dhaka"; branches use it unless they set their own.
+    time_zone = models.CharField(max_length=64, default="UTC", db_default="UTC")
     plan = models.ForeignKey('PlanModel', on_delete=models.SET_NULL, null=True, related_name='businesses')
     subscription = models.ForeignKey('SubscriptionModel', on_delete=models.SET_NULL, null=True, related_name='businesses')
     joined_date = models.DateTimeField(auto_now_add=True)

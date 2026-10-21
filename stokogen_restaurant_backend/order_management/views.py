@@ -178,6 +178,7 @@ class OrderViewSet(OrderManagementAccessMixin, BaseModelViewSet):
                 "waiter",
                 "order_by",
                 "offer",
+                "reservation__branch__business",
             )
             .prefetch_related("items", "items__addons", "items__modifiers", "payments", "tables__branch")
             .distinct()

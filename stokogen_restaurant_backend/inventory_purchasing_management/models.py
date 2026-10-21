@@ -3,6 +3,8 @@ import uuid
 from django.db import models
 from django.utils import timezone
 
+from core.utils.timezones import business_localdate
+
 
 class TimeStampedModel(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
@@ -164,7 +166,7 @@ class PurchaseOrderModel(TimeStampedModel):
 
     @classmethod
     def generate_purchase_number(cls, business):
-        date_part = timezone.localdate().strftime("%Y%m%d")
+        date_part = business_localdate(business).strftime("%Y%m%d")
         prefix = f"PUR-{date_part}-"
         last = cls.objects.select_for_update().filter(business=business, purchase_number__startswith=prefix).order_by("-purchase_number").first()
         next_number = int(last.purchase_number.rsplit("-", 1)[-1]) + 1 if last else 1
@@ -200,7 +202,7 @@ class GoodsReceivedModel(TimeStampedModel):
 
     @classmethod
     def generate_grn_no(cls, business):
-        date_part = timezone.localdate().strftime("%Y%m%d")
+        date_part = business_localdate(business).strftime("%Y%m%d")
         prefix = f"GRN-{date_part}-"
         last = cls.objects.select_for_update().filter(business=business, grn_no__startswith=prefix).order_by("-grn_no").first()
         next_number = int(last.grn_no.rsplit("-", 1)[-1]) + 1 if last else 1
@@ -284,7 +286,7 @@ class BranchTransferModel(TimeStampedModel):
 
     @classmethod
     def generate_transfer_no(cls, business):
-        date_part = timezone.localdate().strftime("%Y%m%d")
+        date_part = business_localdate(business).strftime("%Y%m%d")
         prefix = f"TRF-{date_part}-"
         last = cls.objects.select_for_update().filter(business=business, transfer_no__startswith=prefix).order_by("-transfer_no").first()
         next_number = int(last.transfer_no.rsplit("-", 1)[-1]) + 1 if last else 1

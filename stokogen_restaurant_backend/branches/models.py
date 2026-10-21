@@ -19,6 +19,8 @@ class BranchModel(models.Model):
     opening_time = models.TimeField(null=True, blank=True)
     closing_time = models.TimeField(null=True, blank=True)
     vat_tax_percentage = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
+    # IANA name; empty means the business time zone is used.
+    time_zone = models.CharField(max_length=64, blank=True, default="", db_default="")
     map_url = models.URLField(null=True, blank=True)
     status = models.CharField(max_length=20, choices=[("active", "Active"), ("inactive", "Inactive")], default="active")
     created_at = models.DateTimeField(auto_now_add=True)

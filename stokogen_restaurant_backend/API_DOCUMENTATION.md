@@ -324,6 +324,32 @@ Success: `200 OK`
 
 Errors (`400`): `{"verification_token": ["Invalid or expired verification token. Verify the OTP again."]}`, or password errors on `new_password` / `new_password_confirm`. The token is checked before the password, so password errors only appear with a valid token.
 
+## Time Zones
+
+Each business works in its own time zone, so businesses in different countries can use the same API.
+
+- `time_zone` on the business (set at registration, default `UTC`) applies to all its branches.
+- A branch can set its own `time_zone` (for a branch in another country). Empty means it uses the business zone. `effective_time_zone` on the branch shows the zone in use.
+- The branch zone is used for: reservation dates and times, the "not in the past" and opening hours checks, the reservation hold window, table availability, the date in order numbers (`ORD-YYYYMMDD-0001`) and kitchen ticket numbers, and the default date of purchase orders, goods received and transfers.
+- The business zone is used for the date in purchase, GRN and transfer numbers.
+- Timestamps such as `created_at` are stored and returned in UTC (`...Z`). Convert them to the user's zone in the frontend.
+
+### List Time Zones
+
+`GET /api/time-zones/`
+
+Permission: Public (for registration and branch forms).
+
+```json
+{
+  "success": true,
+  "message": "Time zones retrieved successfully",
+  "data": ["Africa/Abidjan", "...", "Asia/Dhaka", "...", "UTC"]
+}
+```
+
+Sending a name that is not in this list returns `400` with `{"time_zone": ["Enter a valid IANA time zone, for example Asia/Dhaka."]}`.
+
 ## Plans
 
 Plan object:
@@ -747,6 +773,7 @@ Request:
   "business_phone_number": "01700000001",
   "business_email": "restaurant@example.com",
   "business_website": "https://restaurant.example.com",
+  "time_zone": "Asia/Dhaka",
   "plan_id": "plan-uuid",
   "coupon_code": "SAVE10"
 }
@@ -873,6 +900,7 @@ Notes:
 | `business_phone_number` | Yes      | Must be unique.                                                                        |
 | `business_email`        | Yes      | Business email; must be unique.                                                        |
 | `business_website`      | No       | URL or blank/null.                                                                     |
+| `time_zone`             | No       | IANA time zone of the business, e.g. `Asia/Dhaka` or `Europe/London`. Defaults to `UTC`. See [Time Zones](#time-zones). |
 | `plan_id`               | No       | If present, creates the first subscription.                                            |
 | `coupon_code`           | No       | Requires`plan_id`; coupon must be active, valid for the plan, and under usage limit. |
 
@@ -1177,6 +1205,7 @@ Request:
   "opening_time": "09:00:00",
   "closing_time": "22:00:00",
   "vat_tax_percentage": "5.00",
+  "time_zone": "",
   "map_url": "https://maps.example.com/main",
   "status": "active"
 }
@@ -1188,6 +1217,7 @@ Notes:
 | ------------------ | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `branch_manager` | No       | Staff UUID for an active staff member with`MANAGER` role in the same business. `branch_manager_id` is also accepted. Use `null` to remove the branch manager. |
 | `status`         | No       | `active` or `inactive`. Defaults to `active`.                                                                                                                 |
+| `time_zone`      | No       | IANA time zone for this branch. Leave empty (`""`) to use the business time zone. Responses also include `effective_time_zone`, the zone actually used. |
 
 Return Response:
 
@@ -3416,7 +3446,7 @@ Reservations can be created without tables and assigned later.
 
 | Rule | Behavior |
 | ---- | -------- |
-| Time window | A reservation covers `reservation_date` + `reservation_time` for `duration_minutes` (default 90, allowed 15–720). Responses include `starts_at` and `ends_at`. Times are in the server's `APP_TIME_ZONE` (set it to e.g. `Asia/Dhaka`). |
+| Time window | A reservation covers `reservation_date` + `reservation_time` for `duration_minutes` (default 90, allowed 15–720). Responses include `starts_at` and `ends_at`. `reservation_date`/`reservation_time` are the branch's local time (its `effective_time_zone`); `starts_at`/`ends_at` are returned with that zone's offset, e.g. `2026-10-25T19:00:00+06:00`. |
 | No double booking | A table cannot be in two `PENDING`/`CONFIRMED` reservations whose windows overlap. Back-to-back bookings are allowed (one ending at 20:30, the next starting at 20:30). The check also runs when a cancelled reservation is confirmed again. |
 | No past bookings | An active reservation cannot start more than 15 minutes in the past. |
 | Opening hours | When the branch has `opening_time` and `closing_time`, the reservation must start and end within them. For branches open past midnight (e.g. 18:00–02:00), only the start time is checked. |
@@ -3446,6 +3476,7 @@ While a table is held, new orders on it return `400` unless they seat that reser
   "message": "Availability retrieved successfully",
   "data": {
     "branch_id": "branch-uuid",
+    "time_zone": "Asia/Dhaka",
     "starts_at": "2026-10-25T19:30:00+06:00",
     "ends_at": "2026-10-25T21:00:00+06:00",
     "guests": 5,
@@ -4247,6 +4278,7 @@ The API test files cover:
 | Businesses             | List, retrieve, change subscription.                                                                                                                                                                                          |
 | Subscriptions          | List, retrieve, current, billing history.                                                                                                                                                                                     |
 | Branches               | List, create, retrieve, business ownership visibility, super admin write denial.                                                                                                                                              |
+| Time Zones             | Time zone list, business time zone at registration (valid, invalid, default UTC), branch override and `effective_time_zone`, reservations and the past-time check in each branch's local time, order number date in the branch's local date. |
 | Tables                 | List, create, retrieve, own-branch validation, super admin write denial.                                                                                                                                                      |
 | Warehouses             | List, create, retrieve, update, delete, filters, permissions, incharge validation, default warehouse constraint.                                                                                                              |
 | Staff                  | List, create, retrieve, update, delete, permissions, branch scope, duplicate email, plan limits.                                                                                                                              |

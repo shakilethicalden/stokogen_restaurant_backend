@@ -5,6 +5,7 @@ from rest_framework import serializers
 
 from branches.models import BranchModel, WarehouseModel
 from branches.serializers import BranchLiteSerializer, WarehouseSerializer
+from core.utils.timezones import branch_localdate
 from inventory_purchasing_management.models import (
     BranchTransferItemModel,
     BranchTransferModel,
@@ -292,6 +293,7 @@ class PurchaseOrderSerializer(InventoryValidationMixin, serializers.ModelSeriali
         items = validated_data.pop("items")
         validated_data["created_by"] = self.context["request"].user
         validated_data["purchase_number"] = PurchaseOrderModel.generate_purchase_number(validated_data["business"])
+        validated_data.setdefault("purchase_date", branch_localdate(validated_data["branch"]))
         po = PurchaseOrderModel.objects.create(**validated_data)
         for item in items:
             PurchaseOrderItemModel.objects.create(purchase_order=po, **item)
@@ -360,6 +362,7 @@ class GoodsReceivedSerializer(InventoryValidationMixin, serializers.ModelSeriali
     def create(self, validated_data):
         items = validated_data.pop("items")
         po = PurchaseOrderModel.objects.select_for_update().get(pk=validated_data["purchase_ref"].pk)
+        validated_data.setdefault("received_date", branch_localdate(po.branch))
         grn = GoodsReceivedModel.objects.create(
             business=po.business, branch=po.branch, warehouse=po.warehouse,
             grn_no=GoodsReceivedModel.generate_grn_no(po.business),
@@ -476,6 +479,7 @@ class BranchTransferSerializer(InventoryValidationMixin, serializers.ModelSerial
     def create(self, validated_data):
         items = validated_data.pop("items")
         validated_data["transfer_no"] = BranchTransferModel.generate_transfer_no(validated_data["business"])
+        validated_data.setdefault("transfer_date", branch_localdate(validated_data["from_branch"]))
         validated_data["created_by"] = self.context["request"].user
         transfer = BranchTransferModel.objects.create(**validated_data)
         for item in items:

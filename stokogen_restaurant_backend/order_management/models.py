@@ -6,6 +6,8 @@ from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.utils import timezone
 
+from core.utils.timezones import branch_localdate, branch_tz
+
 
 class CustomerModel(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
@@ -84,7 +86,8 @@ class ReservationModel(models.Model):
 
     @property
     def starts_at(self):
-        return timezone.make_aware(datetime.combine(self.reservation_date, self.reservation_time))
+        """reservation_date/time are the branch's local time."""
+        return timezone.make_aware(datetime.combine(self.reservation_date, self.reservation_time), branch_tz(self.branch))
 
     @property
     def ends_at(self):
@@ -151,7 +154,7 @@ class OrderModel(models.Model):
 
     @classmethod
     def generate_order_number(cls, branch):
-        date_part = timezone.localdate().strftime("%Y%m%d")
+        date_part = branch_localdate(branch).strftime("%Y%m%d")
         prefix = f"ORD-{date_part}-"
         last_order = (
             cls.objects.select_for_update()

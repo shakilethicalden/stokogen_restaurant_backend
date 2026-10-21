@@ -118,8 +118,8 @@ AUTH_PASSWORD_VALIDATORS = [
 
 LANGUAGE_CODE = "en-us"
 
-# Restaurant local time; reservation date/time are entered in this zone (e.g. "Asia/Dhaka").
-TIME_ZONE = os.getenv("APP_TIME_ZONE", "UTC")
+# Datetimes are stored in UTC. Local dates/times use each business's or branch's own time_zone.
+TIME_ZONE = "UTC"
 
 USE_I18N = True
 

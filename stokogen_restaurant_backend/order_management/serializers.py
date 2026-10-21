@@ -23,12 +23,14 @@ from users_auth.models import BusinessModel, User
 from users_auth.serializers import UserSerializer
 from order_management.payments import preserve_legacy_payment, sync_payment_totals
 from order_management.pricing import apply_order_pricing, validate_offer_is_usable
+from core.utils.timezones import branch_tz
 from order_management.reservations import (
     PAST_GRACE,
     conflict_details,
     describe,
     held_reservations,
     hold_delta,
+    local_iso,
     make_window,
     overlapping_reservations,
 )
@@ -144,8 +146,8 @@ class ReservationSerializer(BranchOwnedValidationMixin, serializers.ModelSeriali
         required=False,
     )
     total_table_capacity = serializers.SerializerMethodField()
-    starts_at = serializers.DateTimeField(read_only=True)
-    ends_at = serializers.DateTimeField(read_only=True)
+    starts_at = serializers.SerializerMethodField()
+    ends_at = serializers.SerializerMethodField()
     order_id = serializers.SerializerMethodField()
 
     class Meta:
@@ -178,6 +180,12 @@ class ReservationSerializer(BranchOwnedValidationMixin, serializers.ModelSeriali
             "id", "branch", "customer", "tables", "total_table_capacity", "starts_at", "ends_at", "order_id",
             "created_at", "updated_at",
         )
+
+    def get_starts_at(self, obj):
+        return local_iso(obj, obj.starts_at)
+
+    def get_ends_at(self, obj):
+        return local_iso(obj, obj.ends_at)
 
     def get_order_id(self, obj):
         order = getattr(obj, "order", None)
@@ -240,7 +248,7 @@ class ReservationSerializer(BranchOwnedValidationMixin, serializers.ModelSeriali
     def _validate_time(self, attrs, branch):
         status_value = self._value(attrs, "status") or ReservationModel.Status.PENDING
         duration = self._value(attrs, "duration_minutes") or ReservationModel._meta.get_field("duration_minutes").default
-        start, end = make_window(self._value(attrs, "reservation_date"), self._value(attrs, "reservation_time"), duration)
+        start, end = make_window(branch, self._value(attrs, "reservation_date"), self._value(attrs, "reservation_time"), duration)
         now = timezone.now()
         time_changed = not self.instance or any(
             field in attrs for field in ("reservation_date", "reservation_time", "duration_minutes")
@@ -257,9 +265,11 @@ class ReservationSerializer(BranchOwnedValidationMixin, serializers.ModelSeriali
         opening, closing = branch.opening_time, branch.closing_time
         if not opening or not closing:
             return
-        start_time, end_time = timezone.localtime(start).time(), timezone.localtime(end).time()
+        tz = branch_tz(branch)
+        local_start, local_end = timezone.localtime(start, tz), timezone.localtime(end, tz)
+        start_time, end_time = local_start.time(), local_end.time()
         if opening < closing:
-            within = opening <= start_time and end_time <= closing and timezone.localtime(end).date() == timezone.localtime(start).date()
+            within = opening <= start_time and end_time <= closing and local_end.date() == local_start.date()
         else:  # Open past midnight, e.g. 18:00 to 02:00.
             within = start_time >= opening or start_time < closing
         if not within:
@@ -317,7 +327,7 @@ class ReservationAvailabilitySerializer(BranchOwnedValidationMixin, serializers.
 
     def availability(self):
         data = self.validated_data
-        start, end = make_window(data["date"], data["time"], data["duration_minutes"])
+        start, end = make_window(data["branch"], data["date"], data["time"], data["duration_minutes"])
         tables = list(TableModel.objects.filter(branch=data["branch"]).order_by("table_number"))
         conflicts = {table.pk: [] for table in tables}
         for reservation in overlapping_reservations(list(conflicts), start, end):
@@ -342,8 +352,9 @@ class ReservationAvailabilitySerializer(BranchOwnedValidationMixin, serializers.
         guests = data.get("guests")
         return {
             "branch_id": str(data["branch"].pk),
-            "starts_at": start,
-            "ends_at": end,
+            "time_zone": str(branch_tz(data["branch"])),
+            "starts_at": start.isoformat(),
+            "ends_at": end.isoformat(),
             "guests": guests,
             "available_capacity": available_capacity,
             "enough_capacity": None if guests is None else available_capacity >= guests,
@@ -475,12 +486,15 @@ class OrderItemSerializer(serializers.ModelSerializer):
 
 
 class OrderReservationSerializer(serializers.ModelSerializer):
-    starts_at = serializers.DateTimeField(read_only=True)
+    starts_at = serializers.SerializerMethodField()
 
     class Meta:
         model = ReservationModel
         fields = ("id", "status", "guest_name", "guest_phone", "starts_at", "number_of_guests")
         read_only_fields = fields
+
+    def get_starts_at(self, obj):
+        return local_iso(obj, obj.starts_at)
 
 
 class OrderOfferSerializer(serializers.ModelSerializer):
