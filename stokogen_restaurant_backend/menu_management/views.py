@@ -1,9 +1,9 @@
 from django.db import transaction
-from rest_framework import filters, serializers, status
+from rest_framework import filters, serializers
 from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
-from rest_framework.response import Response
 
+from core.access import MANAGE, MENU_READ, RoleAccess, has_role_access, scope_to_user
 from core.utils.api_response import api_response
 from core.utils.pagination import BasePagination
 from core.utils.plan_limits import check_plan_limit
@@ -35,40 +35,20 @@ from menu_management.serializers import (
     ModifierOptionSerializer,
     ModifierOptionWriteSerializer,
     OfferSerializer,
-    get_user_business,
 )
-from users_auth.models import User
 
 
 class BusinessMenuWriteMixin:
-    permission_classes = (IsAuthenticated,)
+    """Business admins and managers (their branches) change the menu; order, kitchen and inventory staff read it."""
+    permission_classes = (IsAuthenticated, RoleAccess)
     pagination_class = BasePagination
+    read_roles = MENU_READ
+    write_roles = MANAGE
 
     def _user_can_write(self):
-        return self.request.user.role == User.Role.BUSINESS_ADMIN and get_user_business(self.request.user) is not None
-
-    def create(self, request, *args, **kwargs):
-        if not self._user_can_write():
-            return Response(
-                {"detail": "Only business admins can create this resource."},
-                status=status.HTTP_403_FORBIDDEN,
-            )
-        return super().create(request, *args, **kwargs)
-
-    def update(self, request, *args, **kwargs):
-        if not self._user_can_write():
-            return Response(
-                {"detail": "Only business admins can update this resource."},
-                status=status.HTTP_403_FORBIDDEN,
-            )
-        return super().update(request, *args, **kwargs)
+        return has_role_access(self.request.user, MANAGE)
 
     def destroy(self, request, *args, **kwargs):
-        if not self._user_can_write():
-            return Response(
-                {"detail": "Only business admins can delete this resource."},
-                status=status.HTTP_403_FORBIDDEN,
-            )
         instance = self.get_object()
         instance.is_deleted = True
         instance.save(update_fields=("is_deleted", "updated_at"))
@@ -79,18 +59,7 @@ class MenuScopedQuerysetMixin:
     filter_backends = (filters.SearchFilter, filters.OrderingFilter)
 
     def scope_queryset_to_user(self, queryset, branch_path):
-        user = self.request.user
-        if user.role == User.Role.SUPER_ADMIN:
-            return queryset
-        if user.role == User.Role.BUSINESS_ADMIN:
-            business = get_user_business(user)
-            if not business:
-                return queryset.none()
-            return queryset.filter(**{f"{branch_path}business": business})
-        staff = getattr(user, "staff_profile", None)
-        if staff and staff.status == "active" and staff.branch_id:
-            return queryset.filter(**{f"{branch_path}id": staff.branch_id})
-        return queryset.none()
+        return scope_to_user(queryset, self.request.user, branch_path)
 
 
 class RestorableMenuMixin:
@@ -106,8 +75,6 @@ class RestorableMenuMixin:
     @action(detail=True, methods=("post",), url_path="restore")
     @transaction.atomic
     def restore(self, request, *args, **kwargs):
-        if not self._user_can_write():
-            return Response({"detail": "Only business admins can restore this resource."}, status=status.HTTP_403_FORBIDDEN)
         instance = self.get_object()
         self.validate_restore(instance)
         instance.is_deleted = False

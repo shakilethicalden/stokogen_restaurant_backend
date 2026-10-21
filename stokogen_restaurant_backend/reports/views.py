@@ -7,7 +7,7 @@ from core.utils.api_response import api_response
 from core.utils.currencies import currency_info
 from core.utils.periods import LocalPeriod
 from reports import services
-from reports.scope import INVENTORY_ROLES, SALES_ROLES, ReportQuerySerializer, report_branches
+from reports.scope import INVENTORY_ROLES, PURCHASE_ROLES, SALES_ROLES, ReportQuerySerializer, report_branches
 
 
 class ReportView(generics.GenericAPIView):
@@ -61,7 +61,7 @@ class InventoryReportView(ReportView):
 
 
 class PurchasesReportView(ReportView):
-    allowed_roles = INVENTORY_ROLES
+    allowed_roles = PURCHASE_ROLES
 
     def build(self, branches, period, params):
         return services.purchases_report(period, params["limit"])

@@ -6,6 +6,7 @@ from rest_framework import serializers
 
 from branches.models import BranchModel, TableModel
 from branches.serializers import BranchLiteSerializer, BranchSerializer, TableLiteSerializer
+from core.access import can_use_branch
 from inventory_purchasing_management.order_stock import sync_order_stock
 from menu_management.models import ComboMeal, MenuItem, MenuItemAddon, MenuItemVariant, ModifierOption, Offer
 from order_management.models import (
@@ -21,7 +22,7 @@ from order_management.models import (
 )
 from staff_management.models import StaffModel
 from staff_management.serializers import StaffSerializer
-from users_auth.models import BusinessModel, User
+from users_auth.models import BusinessModel
 from users_auth.serializers import UserSerializer
 from order_management.loyalty import enabled_settings, points_value, redeem_for_payment, return_redeemed
 from order_management.payments import preserve_legacy_payment, sync_payment_totals
@@ -52,13 +53,7 @@ def get_user_staff(user):
 
 
 def user_can_access_branch(user, branch):
-    if user.role == User.Role.SUPER_ADMIN:
-        return True
-    if user.role == User.Role.BUSINESS_ADMIN:
-        business = get_user_business(user)
-        return bool(business and branch.business_id == business.id)
-    staff = get_user_staff(user)
-    return bool(staff and staff.status == "active" and staff.branch_id == branch.id)
+    return can_use_branch(user, branch)
 
 
 class BranchOwnedValidationMixin:

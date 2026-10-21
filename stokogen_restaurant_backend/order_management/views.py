@@ -12,6 +12,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from branches.models import TableModel
+from core.access import ORDERS, RoleAccess, has_role_access, scope_to_user
 from core.utils.api_response import api_response
 from core.utils.pagination import BasePagination
 from core.utils.plan_limits import check_plan_limit
@@ -38,8 +39,6 @@ from order_management.serializers import (
     ReservationAvailabilitySerializer,
     ReceiptEmailSerializer,
     ReservationSerializer,
-    get_user_business,
-    get_user_staff,
 )
 from users_auth.models import BusinessModel, User
 from users_auth.subscription_status import business_for_user
@@ -48,53 +47,17 @@ logger = logging.getLogger(__name__)
 
 
 class OrderManagementAccessMixin:
-    permission_classes = (IsAuthenticated,)
+    """Customers, reservations, orders and payments: business admins, managers and cashiers of the branch."""
+    permission_classes = (IsAuthenticated, RoleAccess)
     pagination_class = BasePagination
+    read_roles = ORDERS
+    write_roles = ORDERS
 
     def _user_can_write(self):
-        user = self.request.user
-        if user.role == User.Role.BUSINESS_ADMIN:
-            return get_user_business(user) is not None
-        staff = get_user_staff(user)
-        return bool(staff and staff.status == "active" and staff.branch_id)
-
-    def create(self, request, *args, **kwargs):
-        if not self._user_can_write():
-            return Response(
-                {"detail": "Only business admins and active branch staff can create this resource."},
-                status=status.HTTP_403_FORBIDDEN,
-            )
-        return super().create(request, *args, **kwargs)
-
-    def update(self, request, *args, **kwargs):
-        if not self._user_can_write():
-            return Response(
-                {"detail": "Only business admins and active branch staff can update this resource."},
-                status=status.HTTP_403_FORBIDDEN,
-            )
-        return super().update(request, *args, **kwargs)
-
-    def destroy(self, request, *args, **kwargs):
-        if not self._user_can_write():
-            return Response(
-                {"detail": "Only business admins and active branch staff can delete this resource."},
-                status=status.HTTP_403_FORBIDDEN,
-            )
-        return super().destroy(request, *args, **kwargs)
+        return has_role_access(self.request.user, self.write_roles)
 
     def scope_queryset_to_user(self, queryset, branch_path="branch__"):
-        user = self.request.user
-        if user.role == User.Role.SUPER_ADMIN:
-            return queryset
-        if user.role == User.Role.BUSINESS_ADMIN:
-            business = get_user_business(user)
-            if not business:
-                return queryset.none()
-            return queryset.filter(**{f"{branch_path}business": business})
-        staff = get_user_staff(user)
-        if staff and staff.status == "active" and staff.branch_id:
-            return queryset.filter(**{f"{branch_path}id": staff.branch_id})
-        return queryset.none()
+        return scope_to_user(queryset, self.request.user, branch_path)
 
 
 class CustomerViewSet(OrderManagementAccessMixin, BaseModelViewSet):
@@ -386,6 +349,8 @@ class LoyaltySettingsView(generics.GenericAPIView):
         return settings
 
     def get(self, request, *args, **kwargs):
+        if request.user.role != User.Role.SUPER_ADMIN and not has_role_access(request.user, ORDERS):
+            return Response({"detail": "Your role does not have access to this."}, status=status.HTTP_403_FORBIDDEN)
         return api_response(success=True, message="Data retrieved successfully", data=self.get_serializer(self.get_settings(request)).data)
 
     def put(self, request, *args, **kwargs):

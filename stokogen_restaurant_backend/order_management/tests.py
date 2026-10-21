@@ -19,15 +19,16 @@ class CustomerAndReservationAPITests(APITestCase):
         cls.owner = User.objects.create_user(username="owner@example.com", email="owner@example.com", role=User.Role.BUSINESS_ADMIN)
         cls.other_owner = User.objects.create_user(username="other@example.com", email="other@example.com", role=User.Role.BUSINESS_ADMIN)
         cls.super_admin = User.objects.create_user(username="super@example.com", email="super@example.com", role=User.Role.SUPER_ADMIN)
-        cls.staff_user = User.objects.create_user(username="waiter@example.com", email="waiter@example.com", role=User.Role.WAITER)
+        # The branch staff member who takes orders and payments.
+        cls.staff_user = User.objects.create_user(username="cashier@example.com", email="cashier@example.com", role=User.Role.CASHIER)
         cls.business = BusinessModel.objects.create(owner=cls.owner, name="Restaurant")
         cls.other_business = BusinessModel.objects.create(owner=cls.other_owner, name="Other Restaurant")
         cls.branch = BranchModel.objects.create(name="Main", business=cls.business)
         cls.second_branch = BranchModel.objects.create(name="Second", business=cls.business)
         cls.other_branch = BranchModel.objects.create(name="Other", business=cls.other_business)
         cls.staff = StaffModel.objects.create(
-            user=cls.staff_user, business=cls.business, branch=cls.branch, full_name="Waiter",
-            email="waiter@example.com", join_date="2026-10-11", role=StaffModel.Role.WAITER,
+            user=cls.staff_user, business=cls.business, branch=cls.branch, full_name="Cashier",
+            email="cashier@example.com", join_date="2026-10-11", role=StaffModel.Role.CASHIER,
         )
         cls.table_one = TableModel.objects.create(branch=cls.branch, table_number="T1", capacity=2)
         cls.table_two = TableModel.objects.create(branch=cls.branch, table_number="T2", capacity=4)

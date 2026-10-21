@@ -1,79 +1,39 @@
 from django.db import IntegrityError, transaction
-from rest_framework import filters, serializers, status
+from rest_framework import filters, serializers
 from rest_framework.permissions import IsAuthenticated
-from rest_framework.response import Response
 
 from branches.models import BranchModel, TableModel, WarehouseModel
 from branches.serializers import BranchSerializer, TableSerializer, WarehouseSerializer
+from core.access import BRANCH_READ, MANAGE, NOBODY, TABLES_READ, WAREHOUSE_READ, RoleAccess, business_of, scope_to_user
 from core.utils.pagination import BasePagination
 from core.utils.plan_limits import check_plan_limit
 from core.utils.viewsets import BaseModelViewSet
-from users_auth.models import BusinessModel, User
 
 
 
-def active_branch_staff(user):
-    staff = getattr(user, "staff_profile", None)
-    return staff if staff and staff.status == "active" and staff.branch_id else None
 
-class BusinessOwnedWriteMixin:
-    permission_classes = (IsAuthenticated,)
+class BranchAccessMixin:
+    """Business admins manage everything; managers manage their branches; see core.access."""
+    permission_classes = (IsAuthenticated, RoleAccess)
     pagination_class = BasePagination
 
     def _get_user_business(self):
-        try:
-            return self.request.user.business_owner
-        except BusinessModel.DoesNotExist:
-            return None
-
-    def _user_can_write(self):
-        return self.request.user.role == User.Role.BUSINESS_ADMIN and self._get_user_business() is not None
-
-    def create(self, request, *args, **kwargs):
-        if not self._user_can_write():
-            return Response(
-                {"detail": "Only business admins can create this resource."},
-                status=status.HTTP_403_FORBIDDEN,
-            )
-        return super().create(request, *args, **kwargs)
-
-    def update(self, request, *args, **kwargs):
-        if not self._user_can_write():
-            return Response(
-                {"detail": "Only business admins can update this resource."},
-                status=status.HTTP_403_FORBIDDEN,
-            )
-        return super().update(request, *args, **kwargs)
-
-    def destroy(self, request, *args, **kwargs):
-        if not self._user_can_write():
-            return Response(
-                {"detail": "Only business admins can delete this resource."},
-                status=status.HTTP_403_FORBIDDEN,
-            )
-        return super().destroy(request, *args, **kwargs)
+        return business_of(self.request.user)
 
 
-class BranchViewSet(BusinessOwnedWriteMixin, BaseModelViewSet):
+class BranchViewSet(BranchAccessMixin, BaseModelViewSet):
     serializer_class = BranchSerializer
     filter_backends = (filters.SearchFilter, filters.OrderingFilter)
     search_fields = ("name", "address", "phone_number", "business__name")
     ordering_fields = ("name", "status", "created_at", "updated_at")
     ordering = ("-created_at",)
+    read_roles = BRANCH_READ
+    write_roles = MANAGE  # managers can edit their own branch
+    action_roles = {"create": NOBODY, "destroy": NOBODY}
 
     def get_queryset(self):
-        user = self.request.user
         queryset = BranchModel.objects.select_related("business", "branch_manager").all()
-        if user.role == User.Role.SUPER_ADMIN:
-            return queryset.order_by("-created_at")
-        if user.role == User.Role.BUSINESS_ADMIN:
-            business = self._get_user_business()
-            if not business:
-                return queryset.none()
-            return queryset.filter(business=business).order_by("-created_at")
-        # Branch staff can read their own branch.
-        staff = active_branch_staff(user)
-        return queryset.filter(pk=staff.branch_id) if staff else queryset.none()
+        return scope_to_user(queryset, self.request.user, branch_path="").order_by("-created_at")
 
     @transaction.atomic
     def perform_create(self, serializer):
@@ -82,30 +42,21 @@ class BranchViewSet(BusinessOwnedWriteMixin, BaseModelViewSet):
         serializer.save(business=business)
 
 
-class TableViewSet(BusinessOwnedWriteMixin, BaseModelViewSet):
+class TableViewSet(BranchAccessMixin, BaseModelViewSet):
     serializer_class = TableSerializer
     filter_backends = (filters.SearchFilter, filters.OrderingFilter)
     search_fields = ("table_number", "branch__name", "branch__business__name")
     ordering_fields = ("table_number", "capacity", "status", "created_at", "updated_at")
     ordering = ("-created_at",)
+    read_roles = TABLES_READ
+    write_roles = MANAGE
 
     def get_queryset(self):
-        user = self.request.user
         queryset = TableModel.objects.select_related("branch", "branch__business", "branch__branch_manager").all()
         branch_id = self.request.query_params.get("branch_id")
         if branch_id:
-            queryset = queryset.filter(branch_id=branch_id)
-
-        if user.role == User.Role.SUPER_ADMIN:
-            return queryset.order_by("-created_at")
-        if user.role == User.Role.BUSINESS_ADMIN:
-            business = self._get_user_business()
-            if not business:
-                return queryset.none()
-            return queryset.filter(branch__business=business).order_by("-created_at")
-        # Branch staff can read their branch's tables, for example to choose one for a dine-in order.
-        staff = active_branch_staff(user)
-        return queryset.filter(branch_id=staff.branch_id).order_by("-created_at") if staff else queryset.none()
+            queryset = queryset.filter(branch_id=serializers.UUIDField().run_validation(branch_id))
+        return scope_to_user(queryset, self.request.user).order_by("-created_at")
 
     @transaction.atomic
     def perform_create(self, serializer):
@@ -113,22 +64,19 @@ class TableViewSet(BusinessOwnedWriteMixin, BaseModelViewSet):
         serializer.save()
 
 
-class WarehouseViewSet(BusinessOwnedWriteMixin, BaseModelViewSet):
+class WarehouseViewSet(BranchAccessMixin, BaseModelViewSet):
     serializer_class = WarehouseSerializer
     filter_backends = (filters.SearchFilter, filters.OrderingFilter)
     search_fields = ("name", "address", "phone_number", "branch__name", "warehouse_incharge__full_name")
     ordering_fields = ("name", "status", "is_default_sale_warehouse", "created_at", "updated_at")
     ordering = ("-created_at", "id")
+    read_roles = WAREHOUSE_READ
+    write_roles = MANAGE
 
     def get_queryset(self):
-        queryset = WarehouseModel.objects.select_related(
+        queryset = scope_to_user(WarehouseModel.objects.select_related(
             "branch", "branch__business", "branch__branch_manager", "warehouse_incharge",
-        )
-        user = self.request.user
-        if user.role == User.Role.BUSINESS_ADMIN:
-            queryset = queryset.filter(branch__business__owner=user)
-        elif user.role != User.Role.SUPER_ADMIN:
-            return queryset.none()
+        ), self.request.user)
         for param, field in (("branch_id", "branch_id"), ("business_id", "branch__business_id")):
             value = self.request.query_params.get(param)
             if value:

@@ -2,6 +2,7 @@ from django.utils import timezone
 from rest_framework import serializers
 
 from branches.models import BranchModel
+from core.access import staff_branch_ids
 from staff_management.attendance import managed_branches, manageable_staff, overlapping_attendance, overlapping_shifts
 from staff_management.models import AttendanceModel, ShiftModel, StaffModel
 from users_auth.account_emails import send_login_details, set_temporary_password
@@ -31,11 +32,11 @@ class StaffSerializer(serializers.ModelSerializer):
             if branch and branch.business_id != business.pk:
                 raise serializers.ValidationError({"branch_id": "Branch must belong to your business."})
         else:
-            if not branch or not BranchModel.objects.filter(
-                pk=branch.pk, branch_manager__user=user, branch_manager__role="MANAGER",
-                branch_manager__status="active", business__isnull=False,
-            ).exists():
+            if not branch or branch.pk not in staff_branch_ids(user):
                 raise serializers.ValidationError({"branch_id": "Select a branch that you manage."})
+            role = attrs.get("role", getattr(self.instance, "role", None))
+            if StaffModel.Role.BUSINESS_ADMIN in (role, getattr(self.instance, "role", None)):
+                raise serializers.ValidationError({"role": "Only the business admin can create or change business admin accounts."})
             business = branch.business
 
         if self.instance and self.instance.business_id != business.pk:

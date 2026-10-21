@@ -6,6 +6,7 @@ from rest_framework import serializers
 
 from branches.models import BranchModel, WarehouseModel
 from branches.serializers import BranchLiteSerializer, WarehouseSerializer
+from core.access import can_use_branch
 from core.utils.timezones import branch_localdate, business_localdate
 from inventory_purchasing_management.models import (
     BranchTransferItemModel,
@@ -48,13 +49,7 @@ def get_user_business(user):
 
 
 def user_can_access_branch(user, branch):
-    if user.role == User.Role.SUPER_ADMIN:
-        return True
-    business = get_user_business(user)
-    if user.role == User.Role.BUSINESS_ADMIN:
-        return bool(business and branch.business_id == business.id)
-    staff = getattr(user, "staff_profile", None)
-    return bool(staff and staff.status == "active" and staff.branch_id == branch.id)
+    return can_use_branch(user, branch)
 
 
 class InventoryValidationMixin:

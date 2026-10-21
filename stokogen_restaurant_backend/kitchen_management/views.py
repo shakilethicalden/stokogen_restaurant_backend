@@ -5,6 +5,7 @@ from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
+from core.access import KITCHEN, RoleAccess, has_role_access, scope_to_user
 from core.utils.api_response import api_response
 from core.utils.pagination import BasePagination
 from core.utils.viewsets import BaseModelViewSet
@@ -22,52 +23,21 @@ from kitchen_management.serializers import (
     unassign_ticket_staff,
 )
 from kitchen_management.services import refresh_ticket_status, update_ticket_item_status, update_ticket_status
-from order_management.serializers import get_user_business, get_user_staff
-from users_auth.models import User
 
 
 class KitchenAccessMixin:
-    permission_classes = (IsAuthenticated,)
+    """Kitchen tickets: business admins, managers and kitchen staff of the branch."""
+    permission_classes = (IsAuthenticated, RoleAccess)
     pagination_class = BasePagination
     filter_backends = (filters.SearchFilter, filters.OrderingFilter)
+    read_roles = KITCHEN
+    write_roles = KITCHEN
 
     def _user_can_write(self):
-        user = self.request.user
-        if user.role == User.Role.SUPER_ADMIN:
-            return False
-        if user.role == User.Role.BUSINESS_ADMIN:
-            return get_user_business(user) is not None
-        staff = get_user_staff(user)
-        return bool(staff and staff.status == "active" and staff.branch_id)
-
-    def create(self, request, *args, **kwargs):
-        if not self._user_can_write():
-            return Response({"detail": "Only business admins and active branch staff can create this resource."}, status=status.HTTP_403_FORBIDDEN)
-        return super().create(request, *args, **kwargs)
-
-    def update(self, request, *args, **kwargs):
-        if not self._user_can_write():
-            return Response({"detail": "Only business admins and active branch staff can update this resource."}, status=status.HTTP_403_FORBIDDEN)
-        return super().update(request, *args, **kwargs)
-
-    def destroy(self, request, *args, **kwargs):
-        if not self._user_can_write():
-            return Response({"detail": "Only business admins and active branch staff can delete this resource."}, status=status.HTTP_403_FORBIDDEN)
-        return super().destroy(request, *args, **kwargs)
+        return has_role_access(self.request.user, self.write_roles)
 
     def scope_queryset_to_user(self, queryset, branch_path="branch__"):
-        user = self.request.user
-        if user.role == User.Role.SUPER_ADMIN:
-            return queryset
-        if user.role == User.Role.BUSINESS_ADMIN:
-            business = get_user_business(user)
-            if not business:
-                return queryset.none()
-            return queryset.filter(**{f"{branch_path}business": business})
-        staff = get_user_staff(user)
-        if staff and staff.status == "active" and staff.branch_id:
-            return queryset.filter(**{f"{branch_path}id": staff.branch_id})
-        return queryset.none()
+        return scope_to_user(queryset, self.request.user, branch_path)
 
 
 class KitchenTicketViewSet(KitchenAccessMixin, BaseModelViewSet):
@@ -236,7 +206,8 @@ class KitchenTicketItemViewSet(KitchenAccessMixin, BaseModelViewSet):
 
 class KitchenDashboardViewSet(viewsets.ViewSet):
     """Read-only ticket counts; ticket scoping comes from KitchenTicketViewSet."""
-    permission_classes = (IsAuthenticated,)
+    permission_classes = (IsAuthenticated, RoleAccess)
+    read_roles = KITCHEN
 
     @extend_schema(parameters=[KitchenDashboardSerializer], responses={200: OpenApiTypes.OBJECT})
     def list(self, request):
