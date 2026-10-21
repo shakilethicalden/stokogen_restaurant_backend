@@ -6,7 +6,7 @@ from rest_framework import serializers
 from branches.models import BranchModel, TableModel
 from branches.serializers import BranchLiteSerializer, BranchSerializer, TableLiteSerializer
 from inventory_purchasing_management.order_stock import sync_order_stock
-from menu_management.models import ComboMeal, MenuItem, MenuItemAddon, MenuItemVariant
+from menu_management.models import ComboMeal, MenuItem, MenuItemAddon, MenuItemVariant, Offer
 from order_management.models import (
     CustomerModel,
     OrderItemAddonModel,
@@ -20,6 +20,7 @@ from staff_management.serializers import StaffSerializer
 from users_auth.models import BusinessModel, User
 from users_auth.serializers import UserSerializer
 from order_management.payments import preserve_legacy_payment, sync_payment_totals
+from order_management.pricing import apply_order_pricing, validate_offer_is_usable
 
 
 def get_user_business(user):
@@ -329,6 +330,13 @@ class OrderItemSerializer(serializers.ModelSerializer):
         )
 
 
+class OrderOfferSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Offer
+        fields = ("id", "title", "code", "discount_type", "discount_value", "max_discount")
+        read_only_fields = fields
+
+
 class OrderSerializer(BranchOwnedValidationMixin, serializers.ModelSerializer):
     branch = BranchLiteSerializer(read_only=True)
     branch_id = serializers.PrimaryKeyRelatedField(queryset=BranchModel.objects.all(), source="branch", write_only=True)
@@ -353,6 +361,15 @@ class OrderSerializer(BranchOwnedValidationMixin, serializers.ModelSerializer):
         required=False,
         allow_null=True,
     )
+    offer = OrderOfferSerializer(read_only=True)
+    offer_id = serializers.PrimaryKeyRelatedField(
+        queryset=Offer.objects.select_related("branch"),
+        source="offer",
+        write_only=True,
+        required=False,
+        allow_null=True,
+    )
+    offer_code = serializers.CharField(write_only=True, required=False, allow_blank=True, allow_null=True)
     order_by = UserSerializer(read_only=True)
     items = OrderItemSerializer(many=True)
     payments = PaymentSerializer(many=True, read_only=True)
@@ -372,6 +389,9 @@ class OrderSerializer(BranchOwnedValidationMixin, serializers.ModelSerializer):
             "waiter",
             "waiter_id",
             "order_by",
+            "offer",
+            "offer_id",
+            "offer_code",
             "guest_count",
             "order_type",
             "subtotal",
@@ -395,6 +415,7 @@ class OrderSerializer(BranchOwnedValidationMixin, serializers.ModelSerializer):
             "customer",
             "waiter",
             "order_by",
+            "offer",
             "subtotal",
             "payment_status",
             "created_at",
@@ -402,9 +423,29 @@ class OrderSerializer(BranchOwnedValidationMixin, serializers.ModelSerializer):
         )
         validators = []
 
+    def _validate_offer(self, attrs, branch):
+        offer_code = attrs.pop("offer_code", None)
+        if offer_code:
+            offer = Offer.objects.filter(branch=branch, code__iexact=offer_code.strip(), is_deleted=False).first()
+            if not offer:
+                raise serializers.ValidationError({"offer_code": "Invalid offer code for this branch."})
+            if attrs.get("offer") and attrs["offer"].pk != offer.pk:
+                raise serializers.ValidationError({"offer_code": "offer_id and offer_code point to different offers."})
+            attrs["offer"] = offer
+        offer = attrs.get("offer", getattr(self.instance, "offer", None))
+        if offer and attrs.get("discount_amount"):
+            raise serializers.ValidationError({"discount_amount": "Discount is calculated from the offer; do not send both."})
+        if "offer" in attrs and attrs["offer"] and attrs["offer"] != getattr(self.instance, "offer", None):
+            validate_offer_is_usable(attrs["offer"], branch)
+        elif offer and offer.branch_id != branch.id:
+            raise serializers.ValidationError({"offer_id": "Offer must belong to the selected branch."})
+        if "offer" in attrs and attrs["offer"] is None and getattr(self.instance, "offer", None) and "discount_amount" not in attrs:
+            attrs["discount_amount"] = Decimal("0.00")
+
     def validate(self, attrs):
         branch = attrs.get("branch", getattr(self.instance, "branch", None))
         self.validate_owned_branch(branch)
+        self._validate_offer(attrs, branch)
         if self.instance and "paid_amount" in attrs:
             raise serializers.ValidationError({"paid_amount": "Use the payments API to change payments."})
         for field in ("paid_amount", "discount_amount", "tax_amount", "service_charge", "delivery_charge"):
@@ -533,6 +574,7 @@ class OrderSerializer(BranchOwnedValidationMixin, serializers.ModelSerializer):
         order = OrderModel.objects.create(**validated_data)
         order.tables.set(tables)
         self._sync_items(order, items)
+        apply_order_pricing(order)
         preserve_legacy_payment(order)
         sync_payment_totals(order)
         from kitchen_management.services import sync_kitchen_ticket_for_order
@@ -560,6 +602,7 @@ class OrderSerializer(BranchOwnedValidationMixin, serializers.ModelSerializer):
             instance.tables.set(tables)
         if items is not None:
             self._sync_items(instance, items)
+        apply_order_pricing(instance)
         sync_payment_totals(instance)
         from kitchen_management.services import sync_kitchen_ticket_for_order
 

@@ -102,6 +102,9 @@ class OrderModel(models.Model):
     order_by = models.ForeignKey(
         "users_auth.User", on_delete=models.SET_NULL, related_name="orders_created", null=True, blank=True
     )
+    offer = models.ForeignKey(
+        "menu_management.Offer", on_delete=models.SET_NULL, related_name="orders", null=True, blank=True
+    )
     guest_count = models.PositiveIntegerField(null=True, blank=True)
     order_type = models.CharField(max_length=20, choices=OrderType.choices, default=OrderType.DINE_IN)
     subtotal = models.DecimalField(max_digits=10, decimal_places=2, default=0)

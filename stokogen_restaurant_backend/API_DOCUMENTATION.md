@@ -3342,6 +3342,7 @@ Request body:
   "customer_id": "customer-uuid",
   "table_ids": ["table-uuid-1", "table-uuid-2"],
   "waiter_id": "waiter-staff-uuid",
+  "offer_code": null,
   "guest_count": 8,
   "order_type": "DINE_IN",
   "discount_amount": "5.00",
@@ -3477,6 +3478,10 @@ Notes:
 | `order_by`                    | Read-only               | Automatically set to the logged-in user who creates the order.                                                                                                                                                              |
 | `order_type`                  | No                      | `DINE_IN`, `TAKEAWAY`, `DELIVERY`, or `ONLINE`. Defaults to `DINE_IN`.                                                                                                                                            |
 | `subtotal`                    | Read-only               | Sum of all item totals.                                                                                                                                                                                                     |
+| `offer_id` / `offer_code`     | No                      | Apply a menu offer by UUID or by its code (case-insensitive). The offer must belong to the order branch, be active, and be inside its `start_at`–`end_at` window. Send `offer_id: null` on PATCH to remove it. |
+| `offer`                       | Read-only               | Applied offer: `id`, `title`, `code`, `discount_type`, `discount_value`, `max_discount`, or `null`. |
+| `discount_amount`             | No                      | With an offer, calculated by the server and must not be sent (a non-zero value returns 400). Without an offer, a manual discount that cannot exceed `subtotal`. |
+| `tax_amount`                  | No                      | When the branch has `vat_tax_percentage`, calculated by the server as `(subtotal - discount_amount) × VAT%` and any sent value is ignored. When the branch has no VAT set, the sent value is used. |
 | `paid_amount`                 | Create only             | Optional initial payment for compatibility, recorded as a completed`OTHER` payment. Must be non-negative and cannot exceed the payable amount. On update, use `/api/payments/` instead; sending this field returns 400. |
 | `payments`                    | Read-only               | Array of payment records, newest first, in order list/detail/create/update responses. Use the payments API to write records.                                                                                                |
 | `payment_status`              | Read-only               | Derived from completed payments:`UNPAID`, `PARTIAL`, `PAID`, or `REFUNDED`. See Payment Status and Order Totals below.                                                                                              |
@@ -3485,6 +3490,22 @@ Notes:
 | `variant_id`                  | Required for menu items | If omitted, the default available variant is used when one exists.                                                                                                                                                          |
 | `addons`                      | No                      | Addons must belong to the selected menu item. Addon name and price are snapshotted.                                                                                                                                         |
 | `kitchen_status`              | No                      | `PENDING`, `PREPARING`, `READY`, `SERVED`, or `CANCELLED`. Defaults to `PENDING`.                                                                                                                               |
+
+#### Discounts, Offers and Tax
+
+- Offer discount: `percent` offers take `discount_value`% of the eligible amount, capped by `max_discount`; `flat` offers take `discount_value`. The discount never exceeds the eligible amount.
+- Eligible amount: the whole `subtotal`, or, when the offer has `applies_to_items` / `applies_to_categories`, only the totals of matching menu-item lines (combos are not eligible for restricted offers).
+- `min_order_amount` is checked against `subtotal`. Changing items recalculates the discount and tax; if the order no longer meets the minimum, the update returns 400.
+- Offer dates are checked only when the offer is applied, so later edits to an order keep its offer after the offer expires.
+- If a recalculation would make `payable_amount` lower than completed payments, the request returns 400 and nothing is saved.
+
+Example errors:
+
+```json
+{"offer_code": ["Invalid offer code for this branch."]}
+{"offer_id": ["This offer needs a minimum order amount of 500.00."]}
+{"discount_amount": ["Discount is calculated from the offer; do not send both."]}
+```
 
 Select any number of distinct tables from the same branch. Dine-in orders require at least one table. Newly selected tables must be `AVAILABLE`; no minimum or maximum table count is inferred from `guest_count`.
 
@@ -3968,7 +3989,7 @@ The API test files cover:
 | Tables                 | List, create, retrieve, own-branch validation, super admin write denial.                                                                                                                                                      |
 | Warehouses             | List, create, retrieve, update, delete, filters, permissions, incharge validation, default warehouse constraint.                                                                                                              |
 | Staff                  | List, create, retrieve, update, delete, permissions, branch scope, duplicate email, plan limits.                                                                                                                              |
-| Order Management       | Customer CRUD, reservation CRUD, order CRUD, branch scope, staff scope, multiple tables, order number sequencing, item/addon pricing, payment status, occupied table blocking, table release endpoint, and table status sync. |
+| Order Management       | Customer CRUD, reservation CRUD, order CRUD, branch scope, staff scope, multiple tables, order number sequencing, item/addon pricing, payment status, occupied table blocking, table release endpoint, table status sync, branch VAT calculation, offer discounts (code/id, caps, item/category restriction, minimum amount, invalid offers), and recalculation on update. |
 | Payments               | CRUD, nested order payments, pending/completed/refunded totals, overpayment rollback, legacy balances, immutable order links, branch/staff scope, super admin write denial, authentication, filtering, and table occupancy.   |
 | Kitchen Management     | Auto kitchen ticket creation from orders, ticket queue, ticket/item status actions, staff assignment tracking, status logs, dashboard counts, and super admin write denial.                                                   |
 | Inventory & Purchasing | Unit, supplier, category, ingredient creation, purchase order totals, GRN stock receiving, consumption, wastage, completed branch transfer, insufficient stock rejection, super admin write denial, recipe CRUD/validation, and order stock deduction/return (variants, combos, edits, kitchen cancel, delete). |
