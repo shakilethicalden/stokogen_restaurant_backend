@@ -8,6 +8,7 @@ from rest_framework.response import Response
 from branches.models import BranchModel
 from core.utils.api_response import api_response
 from core.utils.pagination import BasePagination
+from core.utils.plan_limits import check_plan_limit
 from core.utils.periods import LocalPeriod
 from core.utils.viewsets import BaseModelViewSet
 from inventory_purchasing_management.models import (
@@ -124,6 +125,11 @@ class SupplierViewSet(InventoryAccessMixin, BaseModelViewSet):
 
     def get_queryset(self):
         return self.scope_business(SupplierModel.objects.all())
+
+    @transaction.atomic
+    def perform_create(self, serializer):
+        check_plan_limit(serializer.validated_data["business"], "suppliers")
+        serializer.save()
 
     @action(detail=True, methods=("get",), url_path="statement")
     def statement(self, request, *args, **kwargs):
@@ -277,6 +283,11 @@ class PurchaseOrderViewSet(InventoryAccessMixin, BaseModelViewSet):
             if value:
                 queryset = queryset.filter(**{param: value})
         return self.scope_branch(queryset)
+
+    @transaction.atomic
+    def perform_create(self, serializer):
+        check_plan_limit(serializer.validated_data["business"], "purchase_orders")
+        serializer.save()
 
     @transaction.atomic
     def perform_destroy(self, instance):

@@ -8,7 +8,7 @@ from rest_framework.response import Response
 from branches.models import TableModel
 from core.utils.api_response import api_response
 from core.utils.pagination import BasePagination
-from core.utils.plan_limits import get_plan_limit
+from core.utils.plan_limits import check_plan_limit
 from core.utils.viewsets import BaseModelViewSet
 from inventory_purchasing_management.order_stock import sync_order_stock
 from order_management.models import CustomerModel, OrderModel, PaymentModel, ReservationModel
@@ -89,12 +89,9 @@ class CustomerViewSet(OrderManagementAccessMixin, BaseModelViewSet):
             queryset = queryset.filter(branch_id=serializers.UUIDField().run_validation(branch_id))
         return self.scope_queryset_to_user(queryset)
 
+    @transaction.atomic
     def perform_create(self, serializer):
-        branch = serializer.validated_data["branch"]
-        business = branch.business
-        limit = get_plan_limit(business.plan, "customers")
-        if limit is not None and CustomerModel.objects.filter(branch__business=business).count() >= limit:
-            raise serializers.ValidationError({"customers": "Customer limit reached for the current plan."})
+        check_plan_limit(serializer.validated_data["branch"].business, "customers")
         serializer.save()
 
 
@@ -218,6 +215,7 @@ class OrderViewSet(OrderManagementAccessMixin, BaseModelViewSet):
 
     @transaction.atomic
     def perform_create(self, serializer):
+        check_plan_limit(serializer.validated_data["branch"].business, "sales")
         order = serializer.save()
         self._sync_table_status(order)
 

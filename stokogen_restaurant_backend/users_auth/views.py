@@ -1,4 +1,4 @@
-from rest_framework import filters, generics, status, viewsets
+from rest_framework import filters, generics, serializers, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
@@ -6,7 +6,7 @@ from rest_framework.throttling import ScopedRateThrottle
 
 from core.utils.api_response import api_response
 from core.utils.pagination import BasePagination
-from core.utils.plan_limits import PLAN_LIMIT_TYPES
+from core.utils.plan_limits import PLAN_LIMIT_TYPES, plan_usage_summary
 from core.utils.timezones import time_zone_names
 from core.utils.viewsets import BaseModelViewSet, BaseReadOnlyViewSet
 from users_auth.models import BusinessModel, CouponModel, PlanLimitModel, PlanModel, SubscriptionModel, User
@@ -327,6 +327,27 @@ class SubscriptionViewSet(BaseReadOnlyViewSet):
         if not subscription:
             return Response({"detail": "No active subscription found."}, status=status.HTTP_404_NOT_FOUND)
         return Response(self.get_serializer(subscription).data)
+
+    @action(detail=False, methods=["get"], url_path="usage")
+    def usage(self, request):
+        """Plan limits with current usage, so the client can warn before a limit is reached."""
+        user = request.user
+        if user.role == User.Role.SUPER_ADMIN:
+            business_id = request.query_params.get("business_id")
+            if not business_id:
+                return Response({"business_id": ["This field is required for super admins."]}, status=status.HTTP_400_BAD_REQUEST)
+            business = BusinessModel.objects.select_related("plan").filter(pk=serializers.UUIDField().run_validation(business_id)).first()
+        elif user.role == User.Role.BUSINESS_ADMIN:
+            business = BusinessModel.objects.select_related("plan").filter(owner=user).first()
+        else:
+            return Response({"detail": "Only business admins can view plan usage."}, status=status.HTTP_403_FORBIDDEN)
+        if not business:
+            return Response({"detail": "Business not found."}, status=status.HTTP_404_NOT_FOUND)
+        return Response({
+            "business_id": str(business.pk),
+            "plan": {"id": str(business.plan.pk), "name": business.plan.name} if business.plan else None,
+            "limits": plan_usage_summary(business),
+        })
 
     @action(detail=False, methods=["get"], url_path="billing-history")
     def billing_history(self, request):

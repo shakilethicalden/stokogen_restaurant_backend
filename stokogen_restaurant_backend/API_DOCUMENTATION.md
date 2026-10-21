@@ -501,17 +501,23 @@ Success:
 
 ## Plan Limits
 
-Available limit codes:
+Available limit codes and how they are enforced:
 
-| Code                | Label           |
-| ------------------- | --------------- |
-| `products`        | Products        |
-| `branches`        | Branches        |
-| `staffs`          | Staffs          |
-| `customers`       | Customers       |
-| `suppliers`       | Suppliers       |
-| `purchase_orders` | Purchase Orders |
-| `sales`           | Sales           |
+| Code              | Label           | Counts                                                             | Checked when creating            |
+| ----------------- | --------------- | ------------------------------------------------------------------ | -------------------------------- |
+| `products`        | Products        | Menu items of the business that are not deleted                    | `POST /api/menu-items/`          |
+| `branches`        | Branches        | Branches of the business                                           | `POST /api/branches/`            |
+| `tables`          | Tables          | Tables in all branches                                             | `POST /api/tables/`              |
+| `staffs`          | Staffs          | Staff members of the business                                      | `POST /api/staff/`               |
+| `customers`       | Customers       | Customers in all branches                                          | `POST /api/customers/`           |
+| `suppliers`       | Suppliers       | Suppliers of the business                                          | `POST /api/suppliers/`           |
+| `purchase_orders` | Purchase Orders | Purchase orders created **this calendar month** (business time zone) | `POST /api/purchase-orders/`   |
+| `sales`           | Sales           | Orders created **this calendar month** (business time zone)          | `POST /api/orders/`            |
+
+- A limit applies when the business plan has a plan limit with that code and a `limit_value`. A missing limit, `limit_value: null`, or a business without a plan means unlimited.
+- When the limit is reached, the create request returns `400`, for example `{"sales": ["Monthly sales limit reached for the current plan."]}` or `{"products": ["Product limit reached for the current plan."]}`.
+- Monthly limits reset on the 1st of each month in the business time zone. Deleting records frees room for total limits (a deleted menu item no longer counts).
+- See current usage with [Plan Usage](#plan-usage).
 
 ### List Plan Limits
 
@@ -1022,6 +1028,26 @@ Responses:
 | ------- | ----------------------------- |
 | `200` | Active subscription found.    |
 | `404` | No active subscription found. |
+
+### Plan Usage
+
+`GET /api/subscriptions/usage/`
+
+Permission: business admin (own business). Super admins must pass `?business_id=business-uuid`. Other roles get `403`.
+
+```json
+{
+  "business_id": "business-uuid",
+  "plan": {"id": "plan-uuid", "name": "Starter"},
+  "limits": [
+    {"code": "products", "label": "Products", "period": "total", "used": 1, "limit": 3, "remaining": 2, "reached": false},
+    {"code": "sales", "label": "Sales", "period": "month", "used": 1, "limit": 1, "remaining": 0, "reached": true},
+    {"code": "suppliers", "label": "Suppliers", "period": "total", "used": 1, "limit": null, "remaining": null, "reached": false}
+  ]
+}
+```
+
+All eight limit codes are listed. `limit` and `remaining` are `null` when the limit is unlimited. `period` is `month` for `sales` and `purchase_orders`, otherwise `total`.
 
 ### Billing History
 
@@ -4641,5 +4667,6 @@ The API test files cover:
 | Kitchen Management     | Auto kitchen ticket creation from orders, ticket queue, ticket/item status actions, staff assignment tracking, status logs, dashboard counts, and super admin write denial.                                                   |
 | Inventory & Purchasing | Unit, supplier, category, ingredient creation, purchase order totals, GRN stock receiving, consumption, wastage, completed branch transfer, insufficient stock rejection, super admin write denial, recipe CRUD/validation, order stock deduction/return (variants, combos, edits, kitchen cancel, delete), stock adjustments (add/remove/count, costing, permissions, immutable), stock movement history and date filters, low-stock list/filter, low-stock email alert once per drop, blocked edits/deletes of GRN, consumption, wastage and completed transfers, supplier payments against orders and on account (due/owed limits, permissions, branch scope, void), purchase order paid_amount and protection rules, supplier balance recalculation, and supplier statement with running balance. |
 | Menu Management        | Category, item, variant, addon, modifier, combo, offer creation and ownership validation.                                                                                                                                     |
+| Plan limits            | Product, supplier, monthly sales and monthly purchase order limits (blocked at the limit, monthly reset, deleted products freed, no plan = unlimited), plan usage endpoint and its permissions. |
 | Reports                | Dashboard (today vs yesterday, collected, open orders, tables, reservations, low stock, top items), sales totals and day/month series, payments by method/status, top items by quantity/revenue without cancelled lines, inventory value/low stock/movements/wastage, purchases without cancelled orders, role and branch scope, date validation. |
 | Permissions            | Business admin is denied super-admin plan writes; super admin is denied branch/table writes.                                                                                                                                  |

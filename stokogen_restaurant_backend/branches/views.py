@@ -6,7 +6,7 @@ from rest_framework.response import Response
 from branches.models import BranchModel, TableModel, WarehouseModel
 from branches.serializers import BranchSerializer, TableSerializer, WarehouseSerializer
 from core.utils.pagination import BasePagination
-from core.utils.plan_limits import get_plan_limit
+from core.utils.plan_limits import check_plan_limit
 from core.utils.viewsets import BaseModelViewSet
 from users_auth.models import BusinessModel, User
 
@@ -68,13 +68,10 @@ class BranchViewSet(BusinessOwnedWriteMixin, BaseModelViewSet):
             return queryset.filter(business=business).order_by("-created_at")
         return queryset.none()
 
+    @transaction.atomic
     def perform_create(self, serializer):
         business = self._get_user_business()
-        limit = get_plan_limit(business.plan, "branches")
-        if limit is not None and BranchModel.objects.filter(business=business).count() >= limit:
-            from rest_framework import serializers
-
-            raise serializers.ValidationError({"branches": "Branch limit reached for the current plan."})
+        check_plan_limit(business, "branches")
         serializer.save(business=business)
 
 
@@ -101,14 +98,9 @@ class TableViewSet(BusinessOwnedWriteMixin, BaseModelViewSet):
             return queryset.filter(branch__business=business).order_by("-created_at")
         return queryset.none()
 
+    @transaction.atomic
     def perform_create(self, serializer):
-        branch = serializer.validated_data["branch"]
-        business = branch.business
-        limit = get_plan_limit(business.plan, "tables")
-        if limit is not None and TableModel.objects.filter(branch__business=business).count() >= limit:
-            from rest_framework import serializers
-
-            raise serializers.ValidationError({"tables": "Table limit reached for the current plan."})
+        check_plan_limit(serializer.validated_data["branch"].business, "tables")
         serializer.save()
 
 

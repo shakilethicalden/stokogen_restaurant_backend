@@ -1,9 +1,11 @@
+from django.db import transaction
 from rest_framework import filters, status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from core.utils.api_response import api_response
 from core.utils.pagination import BasePagination
+from core.utils.plan_limits import check_plan_limit
 from core.utils.viewsets import BaseModelViewSet
 from menu_management.models import (
     ComboItem,
@@ -102,6 +104,11 @@ class MenuCategoryViewSet(BusinessMenuWriteMixin, MenuScopedQuerysetMixin, BaseM
 
 class MenuItemViewSet(BusinessMenuWriteMixin, MenuScopedQuerysetMixin, BaseModelViewSet):
     serializer_class = MenuItemSerializer
+
+    @transaction.atomic
+    def perform_create(self, serializer):
+        check_plan_limit(serializer.validated_data["category"].branch.business, "products")
+        serializer.save()
     search_fields = ("name", "slug", "sku", "description", "category__name", "category__branch__name")
     ordering_fields = ("sort_order", "name", "preparation_time", "created_at", "updated_at")
     ordering = ("sort_order", "name")
