@@ -27,6 +27,7 @@ from order_management.loyalty import enabled_settings, points_value, redeem_for_
 from order_management.payments import preserve_legacy_payment, sync_payment_totals
 from order_management.pricing import apply_order_pricing, validate_offer_is_usable
 from core.utils.timezones import branch_tz
+from menu_management.rules import addon_problem, branch_now, combo_problem, menu_item_problem, variant_problem
 from order_management.reservations import (
     PAST_GRACE,
     conflict_details,
@@ -797,7 +798,21 @@ class OrderSerializer(BranchOwnedValidationMixin, serializers.ModelSerializer):
         if staff.branch_id != branch.id or staff.role != role or staff.status != "active":
             raise serializers.ValidationError({field: f"Select an active {role} staff member in this branch."})
 
+    def _already_ordered(self):
+        """Menu choices already on this order. Editing an order keeps them even if the menu changed since."""
+        if not self.instance:
+            return {"lines": set(), "addons": set(), "options": set()}
+        return {
+            "lines": set(self.instance.items.values_list("menu_item_id", "variant_id", "combo_id")),
+            "addons": set(OrderItemAddonModel.objects.filter(order_item__order=self.instance).values_list("addon_id", flat=True)),
+            "options": set(
+                OrderItemModifierModel.objects.filter(order_item__order=self.instance).values_list("modifier_option_id", flat=True)
+            ),
+        }
+
     def _validate_items(self, items, branch):
+        already = self._already_ordered()
+        local_now = branch_now(branch)
         for item in items:
             menu_item = item.get("menu_item")
             variant = item.get("variant")
@@ -815,13 +830,23 @@ class OrderSerializer(BranchOwnedValidationMixin, serializers.ModelSerializer):
                 item["variant"] = variant
             if variant and (not menu_item or variant.food_item_id != menu_item.id):
                 raise serializers.ValidationError({"variant_id": "Variant must belong to the selected menu item."})
+            line = (getattr(menu_item, "pk", None), getattr(variant, "pk", None), getattr(combo, "pk", None))
+            if line not in already["lines"]:
+                problem = combo_problem(combo, local_now) if combo else (
+                    menu_item_problem(menu_item, local_now) or variant_problem(variant)
+                )
+                if problem:
+                    raise serializers.ValidationError({"items": problem})
             for addon_data in item.get("addons", []):
                 addon = addon_data["addon"]
                 if not menu_item or addon.food_item_id != menu_item.id:
                     raise serializers.ValidationError({"addon_id": "Addon must belong to the selected menu item."})
-            item["modifiers"] = self._validate_modifiers(item.get("modifiers", []), menu_item)
+                problem = None if addon.pk in already["addons"] else addon_problem(addon)
+                if problem:
+                    raise serializers.ValidationError({"addon_id": problem})
+            item["modifiers"] = self._validate_modifiers(item.get("modifiers", []), menu_item, already["options"])
 
-    def _validate_modifiers(self, modifier_data, menu_item):
+    def _validate_modifiers(self, modifier_data, menu_item, already_ordered=frozenset()):
         """Check selections against each modifier group and fill required groups from their defaults."""
         options = [data["modifier_option"] for data in modifier_data]
         if options and not menu_item:
@@ -832,10 +857,14 @@ class OrderSerializer(BranchOwnedValidationMixin, serializers.ModelSerializer):
             return []
         groups = {group.pk: group for group in menu_item.modifier_groups.filter(is_deleted=False).prefetch_related("options")}
         selected = {group_id: [] for group_id in groups}
+        kept = []
         for option in options:
+            if option.pk in already_ordered and option.group_id not in groups:
+                kept.append(option)  # Its group was removed after the order was placed.
+                continue
             if option.group_id not in groups:
                 raise serializers.ValidationError({"modifier_option_id": f"{option.name} is not a modifier of {menu_item.name}."})
-            if option.is_deleted or not option.is_available:
+            if option.pk not in already_ordered and (option.is_deleted or not option.is_available):
                 raise serializers.ValidationError({"modifier_option_id": f"{option.name} is not available."})
             selected[option.group_id].append(option)
         for group_id, group in groups.items():
@@ -849,7 +878,7 @@ class OrderSerializer(BranchOwnedValidationMixin, serializers.ModelSerializer):
                 raise serializers.ValidationError({"modifiers": f"Select at least {minimum} option(s) for {group.name}."})
             if group.max_select and count > group.max_select:
                 raise serializers.ValidationError({"modifiers": f"Select at most {group.max_select} option(s) for {group.name}."})
-        return [option for group_id in groups for option in selected[group_id]]
+        return [option for group_id in groups for option in selected[group_id]] + kept
 
     def _price_for_item(self, item_data):
         combo = item_data.get("combo")

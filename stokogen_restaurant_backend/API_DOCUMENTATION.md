@@ -2076,22 +2076,41 @@ Menu endpoints follow the same ownership policy as branches and tables.
 | User role      | Access                                                                                         |
 | -------------- | ---------------------------------------------------------------------------------------------- |
 | Super Admin    | Can list/retrieve all menu resources. Cannot create, update, or delete.                        |
-| Business Admin | Can list/retrieve/create/update/delete menu resources only for branches in their own business. |
+| Business Admin | Can list/retrieve/create/update/delete/restore menu resources only for branches in their own business. |
+| Branch staff   | Active staff can list/retrieve the menu of their own branch (to take orders). Cannot change it. |
 
-All delete operations are soft deletes using `is_deleted=true`; deleted records are hidden from API lists.
+### Deleting, Trash and Restore
+
+- All deletes are soft deletes (`is_deleted=true`). Deleted records are hidden from lists, details and nested lists (an item's `variants`, `addons`, `modifier_groups` and `options`, a combo's `items`, an offer's items and categories). Records under a deleted parent are hidden too, and come back when the parent is restored.
+- Old orders are not affected: order lines keep their own copy of the item name and price.
+- Business admins list deleted categories, menu items and combo meals with `?deleted=true`, for example `GET /api/menu-items/?deleted=true`, and restore one with `POST /api/menu-categories/{id}/restore/`, `POST /api/menu-items/{id}/restore/` or `POST /api/combo-meals/{id}/restore/`. The response is the restored record.
+- A menu item can only be restored when its category is not deleted (`{"category": ["Restore the category first."]}`), when its SKU and its variants' SKUs have not been reused since, and when the plan's `products` limit allows it. Restoring a category checks the SKUs of its items the same way.
+- Other roles cannot restore (`403`), and `?deleted=true` is ignored for them.
+
+### Unique Values
+
+| Value | Unique within | Notes |
+| ----- | ------------- | ----- |
+| Menu item `sku` | The business | Case-insensitive. Another business can use the same SKU. |
+| Variant `sku` | The business | Case-insensitive. |
+| Variant, addon and modifier group `name` | The menu item | Case-insensitive. |
+| Modifier option `name` | The modifier group | Case-insensitive. |
+| Offer `code` | The business | Case-insensitive. |
+
+Only records that are not deleted count, so a deleted item's name or SKU can be used again right away. Example error: `{"sku": ["SKU BURGER is already used in this business."]}`.
 Category, menu item, and combo meal `slug` values are generated automatically from `name` and returned in responses. Do not send `slug` in request bodies.
 
 ### Endpoint Summary
 
 | Resource           | Endpoint                     | Common filters                                                                    |
 | ------------------ | ---------------------------- | --------------------------------------------------------------------------------- |
-| Menu Categories    | `/api/menu-categories/`    | `branch_id`, `search`, `ordering`, `page`, `page_size`                  |
-| Menu Items         | `/api/menu-items/`         | `branch_id`, `category_id`, `search`, `ordering`, `page`, `page_size` |
+| Menu Categories    | `/api/menu-categories/`    | `branch_id`, `search`, `ordering`, `page`, `page_size`, `deleted` (business admin); `POST {id}/restore/` |
+| Menu Items         | `/api/menu-items/`         | `branch_id`, `category_id`, `search`, `ordering`, `page`, `page_size`, `deleted` (business admin); `POST {id}/restore/` |
 | Menu Item Variants | `/api/menu-item-variants/` | `food_item_id`, `search`, `ordering`, `page`, `page_size`               |
 | Menu Item Addons   | `/api/menu-item-addons/`   | `food_item_id`, `search`, `ordering`, `page`, `page_size`               |
 | Modifier Groups    | `/api/modifier-groups/`    | `food_item_id`, `search`, `ordering`, `page`, `page_size`               |
 | Modifier Options   | `/api/modifier-options/`   | `group_id`, `search`, `ordering`, `page`, `page_size`                   |
-| Combo Meals        | `/api/combo-meals/`        | `branch_id`, `search`, `ordering`, `page`, `page_size`                  |
+| Combo Meals        | `/api/combo-meals/`        | `branch_id`, `search`, `ordering`, `page`, `page_size`, `deleted` (business admin); `POST {id}/restore/` |
 | Combo Items        | `/api/combo-items/`        | `combo_id`, `search`, `ordering`, `page`, `page_size`                   |
 | Offers             | `/api/offers/`             | `branch_id`, `search`, `ordering`, `page`, `page_size`                  |
 
@@ -4116,6 +4135,29 @@ Notes:
 | `modifiers`                   | Depends on groups       | Array of `{"modifier_option_id": "uuid"}`. See [Order Item Modifiers](#order-item-modifiers). Responses return `id`, `modifier_option`, `group_name`, `name`, `extra_price`. |
 | `kitchen_status`              | No                      | `PENDING`, `PREPARING`, `READY`, `SERVED`, or `CANCELLED`. Defaults to `PENDING`.                                                                                                                               |
 
+#### What Can Be Ordered
+
+New order lines are checked against the current menu. The request returns `400` with the reason in `items` (or `addon_id` / `modifier_option_id`) when:
+
+| Choice | Rejected when |
+| ------ | ------------- |
+| Menu item | Deleted, `is_active: false`, `is_available: false`, its category is deleted or `is_active: false`, or the current time is outside the item's or category's `available_from`–`available_to` window. |
+| Variant | Deleted or `is_available: false`. |
+| Addon | Deleted or `is_available: false`. |
+| Modifier option | Deleted, `is_available: false`, or not part of the item's modifier groups. |
+| Combo | Deleted, `is_active: false`, `is_available: false`, outside `valid_from`–`valid_to`, or any of its items or variants is unavailable as above. |
+
+- Time windows use the branch's local time (see [Time Zones](#time-zones)). A window such as `22:00`–`02:00` crosses midnight.
+- When editing an order, lines, addons and modifier options already on the order are kept even if the menu changed since; only newly added choices are checked.
+
+Example errors:
+
+```json
+{"items": ["Burger is not available right now."]}
+{"items": ["Breakfast Platter is not served at this time."]}
+{"items": ["Burger Combo is not available: Fries has been removed from the menu."]}
+```
+
 #### Order Item Modifiers
 
 Modifier groups are defined per menu item under [Modifier Groups](#modifier-groups). When ordering a menu item:
@@ -4891,5 +4933,6 @@ The API test files cover:
 | Subscription expiry    | Active and grace access, read-only `402` when expired, suspended or deactivated, account endpoints and super admins unaffected, status on login and `/me`, early renewal keeps remaining days, plan change ends the old subscription, business status filter, reminder emails command. |
 | Business profile       | Business admin edits own business (`/me` and by id, PATCH and PUT), uniqueness and time zone validation, staff read-only, other business hidden, super admin suspend and reactivate, logo upload, replace, size limit, invalid image and removal. |
 | Loyalty points         | Settings access and validation, earning when fully paid, reversal on refund, nothing while disabled, redeeming as a payment (amount from points, minimum, maximum percent, balance), refund/re-complete/delete of points payments, no earning on points, locked customer, order delete returns points, manual adjustments and history. |
+| Menu availability      | Ordering blocked for unavailable, inactive or deleted items, variants, addons, modifiers and categories, time windows, combo dates and components; edits keep existing lines; nested lists hide deleted records; names and SKUs reusable after delete and SKUs unique per business; offer codes per business; trash and restore with conflict checks; staff menu read access. |
 | Reports                | Dashboard (today vs yesterday, collected, open orders, tables, reservations, low stock, top items), sales totals and day/month series, payments by method/status, top items by quantity/revenue without cancelled lines, inventory value/low stock/movements/wastage, purchases without cancelled orders, role and branch scope, date validation. |
 | Permissions            | Business admin is denied super-admin plan writes; super admin is denied branch/table writes.                                                                                                                                  |

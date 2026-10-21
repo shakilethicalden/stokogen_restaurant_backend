@@ -76,7 +76,8 @@ class MenuItem(TimeStampedModel):
     description = models.TextField(blank=True)
     image = models.ImageField(upload_to='menu/items/', null=True, blank=True)
     preparation_time = models.PositiveIntegerField(help_text="Minutes")
-    sku = models.CharField(max_length=50, unique=True)
+    # Unique per business among items that are not deleted; checked by the serializer.
+    sku = models.CharField(max_length=50)
   
     sort_order = models.PositiveIntegerField(default=0)
     is_available = models.BooleanField(default=True)
@@ -105,7 +106,8 @@ class MenuItemVariant(TimeStampedModel):
         'MenuItem', on_delete=models.CASCADE, related_name='variants'
     )
     name = models.CharField(max_length=100)
-    sku = models.CharField(max_length=50, unique=True)
+    # Unique per business among variants that are not deleted; checked by the serializer.
+    sku = models.CharField(max_length=50)
     base_price = models.DecimalField(max_digits=10, decimal_places=2)
     discount_price = models.DecimalField(
         max_digits=10, decimal_places=2, null=True, blank=True
@@ -115,8 +117,12 @@ class MenuItemVariant(TimeStampedModel):
     sort_order = models.PositiveIntegerField(default=0)
 
     class Meta:
-        unique_together = ('food_item', 'name')
-        ordering = ['sort_order']
+        constraints = [
+            models.UniqueConstraint(
+                fields=('food_item', 'name'), condition=models.Q(is_deleted=False), name='unique_active_variant_name',
+            ),
+        ]
+        ordering = ['sort_order', 'created_at', 'id']
 
     @property
     def final_price(self):
@@ -137,8 +143,12 @@ class MenuItemAddon(TimeStampedModel):
     sort_order = models.PositiveIntegerField(default=0)
 
     class Meta:
-        unique_together = ('food_item', 'name')
-        ordering = ['sort_order']
+        constraints = [
+            models.UniqueConstraint(
+                fields=('food_item', 'name'), condition=models.Q(is_deleted=False), name='unique_active_addon_name',
+            ),
+        ]
+        ordering = ['sort_order', 'created_at', 'id']
 
     def __str__(self):
         return f"{self.name} (+{self.price})"
@@ -155,8 +165,12 @@ class ModifierGroup(TimeStampedModel):
     sort_order = models.PositiveIntegerField(default=0)
 
     class Meta:
-        unique_together = ('food_item', 'name')
-        ordering = ['sort_order']
+        constraints = [
+            models.UniqueConstraint(
+                fields=('food_item', 'name'), condition=models.Q(is_deleted=False), name='unique_active_modifier_group_name',
+            ),
+        ]
+        ordering = ['sort_order', 'created_at', 'id']
 
     def __str__(self):
         return f"{self.food_item.name} - {self.name}"
@@ -173,8 +187,12 @@ class ModifierOption(TimeStampedModel):
     sort_order = models.PositiveIntegerField(default=0)
 
     class Meta:
-        unique_together = ('group', 'name')
-        ordering = ['sort_order']
+        constraints = [
+            models.UniqueConstraint(
+                fields=('group', 'name'), condition=models.Q(is_deleted=False), name='unique_active_modifier_option_name',
+            ),
+        ]
+        ordering = ['sort_order', 'created_at', 'id']
 
     def __str__(self):
         return f"{self.name} (+{self.extra_price})"
@@ -223,7 +241,7 @@ class ComboItem(TimeStampedModel):
     sort_order = models.PositiveIntegerField(default=0)
 
     class Meta:
-        ordering = ['sort_order']
+        ordering = ['sort_order', 'created_at', 'id']
 
     def __str__(self):
         return f"{self.combo.name} - {self.menu_item.name}"
@@ -238,7 +256,8 @@ class Offer(TimeStampedModel):
         'branches.BranchModel', on_delete=models.CASCADE, related_name='offers'
     )
     title = models.CharField(max_length=150)
-    code = models.CharField(max_length=30, unique=True, null=True, blank=True)
+    # Unique per business among offers that are not deleted; checked by the serializer.
+    code = models.CharField(max_length=30, null=True, blank=True)
 
     discount_type = models.CharField(max_length=10, choices=DISCOUNT_TYPE)
     discount_value = models.DecimalField(max_digits=8, decimal_places=2)

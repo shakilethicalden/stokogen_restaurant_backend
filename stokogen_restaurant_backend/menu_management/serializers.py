@@ -13,7 +13,19 @@ from menu_management.models import (
     ModifierOption,
     Offer,
 )
+from menu_management.rules import check_unique_name, check_unique_offer_code, check_unique_sku
 from users_auth.models import BusinessModel, User
+
+
+class ActiveListSerializer(serializers.ListSerializer):
+    """Leaves out soft-deleted records, so nested lists (an item's variants, a combo's items) match the menu."""
+
+    def to_representation(self, data):
+        if self.parent is None:
+            # A top-level list is already filtered by the view (the trash list shows deleted records on purpose).
+            return super().to_representation(data)
+        records = data.all() if hasattr(data, "all") else data
+        return super().to_representation([record for record in records if not record.is_deleted])
 
 
 def get_user_business(user):
@@ -81,6 +93,7 @@ class MenuCategorySerializer(BusinessBranchValidationMixin, serializers.ModelSer
         )
         read_only_fields = ("id", "branch", "slug", "created_at", "updated_at")
         validators = []
+        list_serializer_class = ActiveListSerializer
 
     def validate_branch_id(self, value):
         return self.validate_owned_branch(value)
@@ -105,6 +118,8 @@ class MenuItemVariantSerializer(serializers.ModelSerializer):
             "updated_at",
         )
         read_only_fields = ("id", "final_price", "created_at", "updated_at")
+        list_serializer_class = ActiveListSerializer
+        validators = []
 
 
 class MenuItemAddonSerializer(serializers.ModelSerializer):
@@ -121,6 +136,8 @@ class MenuItemAddonSerializer(serializers.ModelSerializer):
             "updated_at",
         )
         read_only_fields = ("id", "created_at", "updated_at")
+        list_serializer_class = ActiveListSerializer
+        validators = []
 
 
 class ModifierOptionSerializer(serializers.ModelSerializer):
@@ -137,6 +154,8 @@ class ModifierOptionSerializer(serializers.ModelSerializer):
             "updated_at",
         )
         read_only_fields = ("id", "created_at", "updated_at")
+        list_serializer_class = ActiveListSerializer
+        validators = []
 
 
 class ModifierGroupSerializer(serializers.ModelSerializer):
@@ -156,6 +175,8 @@ class ModifierGroupSerializer(serializers.ModelSerializer):
             "updated_at",
         )
         read_only_fields = ("id", "options", "created_at", "updated_at")
+        list_serializer_class = ActiveListSerializer
+        validators = []
 
     def validate(self, attrs):
         min_select = attrs.get("min_select", getattr(self.instance, "min_select", 0))
@@ -202,10 +223,18 @@ class MenuItemSerializer(BusinessBranchValidationMixin, serializers.ModelSeriali
         )
         read_only_fields = ("id", "category", "slug", "variants", "addons", "modifier_groups", "created_at", "updated_at")
         validators = []
+        list_serializer_class = ActiveListSerializer
 
     def validate_category_id(self, value):
         self.validate_owned_menu_object(value, "This category does not belong to your business.")
         return value
+
+    def validate(self, attrs):
+        category = attrs.get("category", getattr(self.instance, "category", None))
+        sku = attrs.get("sku", getattr(self.instance, "sku", None))
+        if category:
+            check_unique_sku(MenuItem, sku, category.branch.business, exclude_pk=getattr(self.instance, "pk", None))
+        return attrs
 
 
 class MenuItemVariantWriteSerializer(BusinessBranchValidationMixin, MenuItemVariantSerializer):
@@ -222,6 +251,14 @@ class MenuItemVariantWriteSerializer(BusinessBranchValidationMixin, MenuItemVari
         self.validate_owned_menu_object(value, "This menu item does not belong to your business.")
         return value
 
+    def validate(self, attrs):
+        food_item = attrs.get("food_item", getattr(self.instance, "food_item", None))
+        pk = getattr(self.instance, "pk", None)
+        check_unique_name(MenuItemVariant, "food_item", food_item, attrs.get("name", getattr(self.instance, "name", None)), pk)
+        check_unique_sku(MenuItemVariant, attrs.get("sku", getattr(self.instance, "sku", None)),
+                         food_item.category.branch.business, exclude_pk=pk)
+        return attrs
+
 
 class MenuItemAddonWriteSerializer(BusinessBranchValidationMixin, MenuItemAddonSerializer):
     food_item_id = serializers.PrimaryKeyRelatedField(
@@ -236,6 +273,12 @@ class MenuItemAddonWriteSerializer(BusinessBranchValidationMixin, MenuItemAddonS
     def validate_food_item_id(self, value):
         self.validate_owned_menu_object(value, "This menu item does not belong to your business.")
         return value
+
+    def validate(self, attrs):
+        food_item = attrs.get("food_item", getattr(self.instance, "food_item", None))
+        check_unique_name(MenuItemAddon, "food_item", food_item, attrs.get("name", getattr(self.instance, "name", None)),
+                          getattr(self.instance, "pk", None))
+        return attrs
 
 
 class ModifierGroupWriteSerializer(BusinessBranchValidationMixin, ModifierGroupSerializer):
@@ -252,6 +295,13 @@ class ModifierGroupWriteSerializer(BusinessBranchValidationMixin, ModifierGroupS
         self.validate_owned_menu_object(value, "This menu item does not belong to your business.")
         return value
 
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        food_item = attrs.get("food_item", getattr(self.instance, "food_item", None))
+        check_unique_name(ModifierGroup, "food_item", food_item, attrs.get("name", getattr(self.instance, "name", None)),
+                          getattr(self.instance, "pk", None))
+        return attrs
+
 
 class ModifierOptionWriteSerializer(BusinessBranchValidationMixin, ModifierOptionSerializer):
     group_id = serializers.PrimaryKeyRelatedField(
@@ -266,6 +316,12 @@ class ModifierOptionWriteSerializer(BusinessBranchValidationMixin, ModifierOptio
     def validate_group_id(self, value):
         self.validate_owned_menu_object(value, "This modifier group does not belong to your business.")
         return value
+
+    def validate(self, attrs):
+        group = attrs.get("group", getattr(self.instance, "group", None))
+        check_unique_name(ModifierOption, "group", group, attrs.get("name", getattr(self.instance, "name", None)),
+                          getattr(self.instance, "pk", None))
+        return attrs
 
 
 class ComboItemSerializer(serializers.ModelSerializer):
@@ -285,6 +341,7 @@ class ComboItemSerializer(serializers.ModelSerializer):
             "updated_at",
         )
         read_only_fields = ("id", "menu_item", "variant", "created_at", "updated_at")
+        list_serializer_class = ActiveListSerializer
 
 
 class ComboMealSerializer(BusinessBranchValidationMixin, serializers.ModelSerializer):
@@ -435,4 +492,7 @@ class OfferSerializer(BusinessBranchValidationMixin, serializers.ModelSerializer
         for category in attrs.get("applies_to_categories", []):
             if branch and category.branch_id != branch.id:
                 raise serializers.ValidationError({"applies_to_category_ids": "All categories must belong to the offer branch."})
+        if branch:
+            check_unique_offer_code(attrs.get("code", getattr(self.instance, "code", None)), branch.business,
+                                    exclude_pk=getattr(self.instance, "pk", None))
         return attrs

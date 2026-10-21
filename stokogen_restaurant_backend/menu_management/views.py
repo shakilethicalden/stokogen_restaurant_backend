@@ -1,5 +1,6 @@
 from django.db import transaction
-from rest_framework import filters, status
+from rest_framework import filters, serializers, status
+from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
@@ -18,6 +19,7 @@ from menu_management.models import (
     ModifierOption,
     Offer,
 )
+from menu_management.rules import check_item_restore
 from menu_management.serializers import (
     ComboItemSerializer,
     ComboItemWriteSerializer,
@@ -85,30 +87,55 @@ class MenuScopedQuerysetMixin:
             if not business:
                 return queryset.none()
             return queryset.filter(**{f"{branch_path}business": business})
+        staff = getattr(user, "staff_profile", None)
+        if staff and staff.status == "active" and staff.branch_id:
+            return queryset.filter(**{f"{branch_path}id": staff.branch_id})
         return queryset.none()
 
 
-class MenuCategoryViewSet(BusinessMenuWriteMixin, MenuScopedQuerysetMixin, BaseModelViewSet):
+class RestorableMenuMixin:
+    """Deleted records: business admins list them with ?deleted=true and bring them back with POST {id}/restore/."""
+
+    def show_deleted(self):
+        wants_deleted = self.action == "restore" or self.request.query_params.get("deleted") in ("true", "1")
+        return wants_deleted and self._user_can_write()
+
+    def validate_restore(self, instance):
+        pass
+
+    @action(detail=True, methods=("post",), url_path="restore")
+    @transaction.atomic
+    def restore(self, request, *args, **kwargs):
+        if not self._user_can_write():
+            return Response({"detail": "Only business admins can restore this resource."}, status=status.HTTP_403_FORBIDDEN)
+        instance = self.get_object()
+        self.validate_restore(instance)
+        instance.is_deleted = False
+        instance.save(update_fields=("is_deleted", "updated_at"))
+        return api_response(success=True, message="Restored successfully", data=self.get_serializer(instance).data)
+
+
+class MenuCategoryViewSet(RestorableMenuMixin, BusinessMenuWriteMixin, MenuScopedQuerysetMixin, BaseModelViewSet):
     serializer_class = MenuCategorySerializer
     search_fields = ("name", "slug", "description", "branch__name")
     ordering_fields = ("sort_order", "name", "created_at", "updated_at")
     ordering = ("sort_order", "name")
 
     def get_queryset(self):
-        queryset = MenuCategory.objects.select_related("branch", "branch__business").filter(is_deleted=False)
+        queryset = MenuCategory.objects.select_related("branch", "branch__business").filter(is_deleted=self.show_deleted())
         branch_id = self.request.query_params.get("branch_id")
         if branch_id:
             queryset = queryset.filter(branch_id=branch_id)
         return self.scope_queryset_to_user(queryset, "branch__")
 
+    def validate_restore(self, instance):
+        # Its items come back too, so their SKUs must still be free.
+        for item in instance.items.filter(is_deleted=False):
+            check_item_restore(item, instance.branch.business)
 
-class MenuItemViewSet(BusinessMenuWriteMixin, MenuScopedQuerysetMixin, BaseModelViewSet):
+
+class MenuItemViewSet(RestorableMenuMixin, BusinessMenuWriteMixin, MenuScopedQuerysetMixin, BaseModelViewSet):
     serializer_class = MenuItemSerializer
-
-    @transaction.atomic
-    def perform_create(self, serializer):
-        check_plan_limit(serializer.validated_data["category"].branch.business, "products")
-        serializer.save()
     search_fields = ("name", "slug", "sku", "description", "category__name", "category__branch__name")
     ordering_fields = ("sort_order", "name", "preparation_time", "created_at", "updated_at")
     ordering = ("sort_order", "name")
@@ -117,8 +144,11 @@ class MenuItemViewSet(BusinessMenuWriteMixin, MenuScopedQuerysetMixin, BaseModel
         queryset = (
             MenuItem.objects.select_related("category", "category__branch", "category__branch__business")
             .prefetch_related("variants", "addons", "modifier_groups__options")
-            .filter(is_deleted=False, category__is_deleted=False)
         )
+        if self.show_deleted():
+            queryset = queryset.filter(is_deleted=True)
+        else:
+            queryset = queryset.filter(is_deleted=False, category__is_deleted=False)
         category_id = self.request.query_params.get("category_id")
         branch_id = self.request.query_params.get("branch_id")
         if category_id:
@@ -126,6 +156,18 @@ class MenuItemViewSet(BusinessMenuWriteMixin, MenuScopedQuerysetMixin, BaseModel
         if branch_id:
             queryset = queryset.filter(category__branch_id=branch_id)
         return self.scope_queryset_to_user(queryset, "category__branch__")
+
+    @transaction.atomic
+    def perform_create(self, serializer):
+        check_plan_limit(serializer.validated_data["category"].branch.business, "products")
+        serializer.save()
+
+    def validate_restore(self, instance):
+        if instance.category.is_deleted:
+            raise serializers.ValidationError({"category": "Restore the category first."})
+        business = instance.category.branch.business
+        check_item_restore(instance, business)
+        check_plan_limit(business, "products")
 
 
 class MenuItemVariantViewSet(BusinessMenuWriteMixin, MenuScopedQuerysetMixin, BaseModelViewSet):
@@ -213,7 +255,7 @@ class ModifierOptionViewSet(BusinessMenuWriteMixin, MenuScopedQuerysetMixin, Bas
         return self.scope_queryset_to_user(queryset, "group__food_item__category__branch__")
 
 
-class ComboMealViewSet(BusinessMenuWriteMixin, MenuScopedQuerysetMixin, BaseModelViewSet):
+class ComboMealViewSet(RestorableMenuMixin, BusinessMenuWriteMixin, MenuScopedQuerysetMixin, BaseModelViewSet):
     serializer_class = ComboMealSerializer
     search_fields = ("name", "slug", "description", "branch__name")
     ordering_fields = ("sort_order", "name", "combo_price", "created_at", "updated_at")
@@ -223,7 +265,7 @@ class ComboMealViewSet(BusinessMenuWriteMixin, MenuScopedQuerysetMixin, BaseMode
         queryset = (
             ComboMeal.objects.select_related("branch", "branch__business")
             .prefetch_related("items__menu_item", "items__variant")
-            .filter(is_deleted=False)
+            .filter(is_deleted=self.show_deleted())
         )
         branch_id = self.request.query_params.get("branch_id")
         if branch_id:

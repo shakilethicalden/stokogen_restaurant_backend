@@ -191,7 +191,7 @@ class IngredientSerializer(InventoryValidationMixin, serializers.ModelSerializer
 class RecipeIngredientSerializer(InventoryValidationMixin, serializers.ModelSerializer):
     business_id = serializers.UUIDField(source="business.id", read_only=True)
     menu_item_id = serializers.PrimaryKeyRelatedField(
-        queryset=MenuItem.objects.select_related("category", "category__branch"), source="menu_item",
+        queryset=MenuItem.objects.select_related("category", "category__branch").filter(is_deleted=False), source="menu_item",
     )
     menu_item_name = serializers.CharField(source="menu_item.name", read_only=True)
     variant_id = serializers.PrimaryKeyRelatedField(

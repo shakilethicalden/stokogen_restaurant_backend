@@ -175,7 +175,7 @@ class RecipeIngredientViewSet(InventoryAccessMixin, BaseModelViewSet):
     def get_queryset(self):
         queryset = RecipeIngredientModel.objects.select_related(
             "business", "menu_item", "menu_item__category", "variant", "ingredient", "ingredient__unit",
-        )
+        ).filter(menu_item__is_deleted=False)
         for param in ("menu_item_id", "variant_id", "ingredient_id"):
             value = self.request.query_params.get(param)
             if value:
