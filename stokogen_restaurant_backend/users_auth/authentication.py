@@ -6,9 +6,20 @@ from rest_framework_simplejwt.exceptions import InvalidToken
 # Endpoints a user with a temporary password can still call.
 PASSWORD_CHANGE_ALLOWED_PATHS = (
     "/api/auth/me/",
+    "/api/auth/change-password/request-otp/",
+    "/api/auth/change-password/verify-otp/",
     "/api/auth/change-password/",
     "/api/auth/logout/",
 )
+
+
+PASSWORD_STAMP_CLAIM = "pwd"
+
+
+def password_stamp(user):
+    """Changes whenever the password changes; tokens carrying an older stamp are rejected."""
+    changed_at = user.password_changed_at
+    return int(changed_at.timestamp() * 1_000_000) if changed_at else 0
 
 
 class PasswordChangeRequired(PermissionDenied):
@@ -22,8 +33,7 @@ class AccountJWTAuthentication(JWTAuthentication):
         if result is None:
             return None
         user, token = result
-        changed_at = user.password_changed_at
-        if changed_at and token.get("iat", 0) < int(changed_at.timestamp()):
+        if token.get(PASSWORD_STAMP_CLAIM, 0) != password_stamp(user):
             raise InvalidToken("Token was issued before the last password change.")
         if user.must_change_password and request.path not in PASSWORD_CHANGE_ALLOWED_PATHS:
             raise PasswordChangeRequired()

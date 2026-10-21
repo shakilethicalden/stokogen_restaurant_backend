@@ -1,16 +1,10 @@
 from datetime import timedelta
-from urllib.parse import urlencode
 
-from django.conf import settings
 from django.contrib.auth import authenticate
 from django.contrib.auth.password_validation import validate_password
-from django.contrib.auth.tokens import default_token_generator
 from django.core.exceptions import ValidationError as DjangoValidationError
-from django.core.mail import send_mail
 from django.db import transaction
 from django.utils import timezone
-from django.utils.encoding import force_bytes, force_str
-from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
 from rest_framework import serializers
 from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
@@ -21,7 +15,9 @@ from core.utils.plan_limits import (
     PLAN_LIMIT_TYPES
 )
 
-from .models import BusinessModel, CouponModel, PlanLimitModel, PlanModel, SubscriptionModel, User
+from .authentication import PASSWORD_STAMP_CLAIM, password_stamp
+from .models import BusinessModel, CouponModel, PasswordOTPModel, PlanLimitModel, PlanModel, SubscriptionModel, User
+from .otp import get_verified_otp, issue_otp, verify_otp
 
 
 class UserSerializer(serializers.ModelSerializer):
@@ -69,6 +65,7 @@ class TokenUserSerializer(UserSerializer):
 
 def get_tokens_for_user(user):
     refresh = RefreshToken.for_user(user)
+    refresh[PASSWORD_STAMP_CLAIM] = password_stamp(user)
     return {
         "refresh": str(refresh),
         "access": str(refresh.access_token),
@@ -288,72 +285,85 @@ class LogoutSerializer(serializers.Serializer):
         self.validated_data["token"].blacklist()
 
 
-class ChangePasswordSerializer(NewPasswordMixin, serializers.Serializer):
-    old_password = serializers.CharField(write_only=True)
+def get_active_user_by_email(email):
+    return User.objects.filter(email__iexact=email, is_active=True).first()
+
+
+class OTPCodeField(serializers.RegexField):
+    def __init__(self, **kwargs):
+        super().__init__(r"^\d{6}$", error_messages={"invalid": "Enter the 6-digit OTP."}, **kwargs)
+
+
+class SetPasswordWithOTPSerializer(NewPasswordMixin, serializers.Serializer):
+    """Final step: set the password using the token returned by OTP verification."""
+    purpose = None
+
+    verification_token = serializers.CharField()
     new_password = serializers.CharField(write_only=True)
     new_password_confirm = serializers.CharField(write_only=True)
 
-    def validate(self, attrs):
-        user = self.context["request"].user
-        if not user.check_password(attrs["old_password"]):
-            raise serializers.ValidationError({"old_password": "Current password is incorrect."})
-        if attrs["old_password"] == attrs["new_password"]:
+    def get_user(self, attrs):
+        raise NotImplementedError
+
+    @transaction.atomic
+    def save(self):
+        # Password checks run only after the token is confirmed, so they reveal nothing without a valid OTP.
+        data = self.validated_data
+        user = self.get_user(data)
+        otp = get_verified_otp(user, self.purpose, data["verification_token"])
+        if user.check_password(data["new_password"]):
             raise serializers.ValidationError({"new_password": "New password must be different from the current password."})
-        self.validate_new_password_pair(attrs, user)
-        return attrs
+        self.validate_new_password_pair(data, user)
+        change_user_password(user, data["new_password"])
+        otp.used_at = timezone.now()
+        otp.save(update_fields=("used_at",))
+        return user
+
+
+class ChangePasswordOTPRequestSerializer(serializers.Serializer):
+    def save(self):
+        issue_otp(self.context["request"].user, PasswordOTPModel.Purpose.CHANGE)
+
+
+class ChangePasswordOTPVerifySerializer(serializers.Serializer):
+    otp = OTPCodeField()
 
     def save(self):
-        user = self.context["request"].user
-        change_user_password(user, self.validated_data["new_password"])
-        return user
+        return verify_otp(self.context["request"].user, PasswordOTPModel.Purpose.CHANGE, self.validated_data["otp"])
+
+
+class ChangePasswordSerializer(SetPasswordWithOTPSerializer):
+    purpose = PasswordOTPModel.Purpose.CHANGE
+
+    def get_user(self, attrs):
+        return self.context["request"].user
 
 
 class PasswordResetRequestSerializer(serializers.Serializer):
     email = serializers.EmailField()
 
     def save(self):
-        user = User.objects.filter(email__iexact=self.validated_data["email"], is_active=True).first()
-        if not user or not user.has_usable_password():
-            return
-        query = urlencode({
-            "uid": urlsafe_base64_encode(force_bytes(user.pk)),
-            "token": default_token_generator.make_token(user),
-        })
-        link = f"{settings.PASSWORD_RESET_URL}?{query}"
-        minutes = settings.PASSWORD_RESET_TIMEOUT // 60
-        send_mail(
-            subject="Reset your Stokogen password",
-            message=(
-                f"We received a request to reset the password for {user.email}.\n\n"
-                f"Open this link to choose a new password (valid for {minutes} minutes):\n{link}\n\n"
-                "If you did not request this, you can ignore this email."
-            ),
-            from_email=settings.DEFAULT_FROM_EMAIL,
-            recipient_list=[user.email],
-        )
+        user = get_active_user_by_email(self.validated_data["email"])
+        if user and user.has_usable_password():
+            issue_otp(user, PasswordOTPModel.Purpose.RESET)
 
 
-class PasswordResetConfirmSerializer(NewPasswordMixin, serializers.Serializer):
-    uid = serializers.CharField()
-    token = serializers.CharField()
-    new_password = serializers.CharField(write_only=True)
-    new_password_confirm = serializers.CharField(write_only=True)
-
-    def validate(self, attrs):
-        try:
-            user = User.objects.get(pk=force_str(urlsafe_base64_decode(attrs["uid"])), is_active=True)
-        except (User.DoesNotExist, ValueError, TypeError, OverflowError, DjangoValidationError):
-            user = None
-        if not user or not default_token_generator.check_token(user, attrs["token"]):
-            raise serializers.ValidationError({"token": "This password reset link is invalid or has expired."})
-        self.validate_new_password_pair(attrs, user)
-        attrs["user"] = user
-        return attrs
+class PasswordResetOTPVerifySerializer(serializers.Serializer):
+    email = serializers.EmailField()
+    otp = OTPCodeField()
 
     def save(self):
-        user = self.validated_data["user"]
-        change_user_password(user, self.validated_data["new_password"])
-        return user
+        user = get_active_user_by_email(self.validated_data["email"])
+        return verify_otp(user, PasswordOTPModel.Purpose.RESET, self.validated_data["otp"])
+
+
+class PasswordResetConfirmSerializer(SetPasswordWithOTPSerializer):
+    purpose = PasswordOTPModel.Purpose.RESET
+
+    email = serializers.EmailField()
+
+    def get_user(self, attrs):
+        return get_active_user_by_email(attrs["email"])
 
 
 class PlanLimitSerializer(serializers.ModelSerializer):

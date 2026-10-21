@@ -77,6 +77,38 @@ class LogoutView(generics.GenericAPIView):
         return Response({"message": "Logged out successfully."})
 
 
+class OTPVerifyMixin:
+    throttle_classes = (ScopedRateThrottle,)
+    throttle_scope = "password_otp_verify"
+
+    def post(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        token = serializer.save()
+        return Response({
+            "message": "OTP verified. Use the verification token to set a new password.",
+            "verification_token": token,
+        })
+
+
+class ChangePasswordOTPRequestView(generics.GenericAPIView):
+    serializer_class = ChangePasswordOTPRequestSerializer
+    permission_classes = (IsAuthenticated,)
+    throttle_classes = (ScopedRateThrottle,)
+    throttle_scope = "password_otp"
+
+    def post(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response({"message": "An OTP has been sent to your email."})
+
+
+class ChangePasswordOTPVerifyView(OTPVerifyMixin, generics.GenericAPIView):
+    serializer_class = ChangePasswordOTPVerifySerializer
+    permission_classes = (IsAuthenticated,)
+
+
 class ChangePasswordView(generics.GenericAPIView):
     serializer_class = ChangePasswordSerializer
     permission_classes = (IsAuthenticated,)
@@ -99,14 +131,20 @@ class PasswordResetRequestView(generics.GenericAPIView):
     permission_classes = (AllowAny,)
     authentication_classes = ()
     throttle_classes = (ScopedRateThrottle,)
-    throttle_scope = "password_reset"
+    throttle_scope = "password_otp"
 
     def post(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         serializer.save()
         # Same reply whether or not the email exists, so accounts cannot be discovered.
-        return Response({"message": "If an account exists for this email, a password reset link has been sent."})
+        return Response({"message": "If an account exists for this email, an OTP has been sent."})
+
+
+class PasswordResetOTPVerifyView(OTPVerifyMixin, generics.GenericAPIView):
+    serializer_class = PasswordResetOTPVerifySerializer
+    permission_classes = (AllowAny,)
+    authentication_classes = ()
 
 
 class PasswordResetConfirmView(generics.GenericAPIView):

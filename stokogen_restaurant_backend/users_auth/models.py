@@ -20,7 +20,7 @@ class User(AbstractUser):
     role = models.CharField(max_length=20, choices=Role.choices, default=Role.SUPER_ADMIN, null=True)
     email = models.EmailField(unique=True, null=True)
     must_change_password = models.BooleanField(default=False)
-    # Access tokens issued before this time are rejected.
+    # Tokens issued before the last password change are rejected (see users_auth.authentication).
     password_changed_at = models.DateTimeField(null=True, blank=True)
 
     USERNAME_FIELD = 'email'
@@ -29,6 +29,30 @@ class User(AbstractUser):
     def __str__(self):
         return f"{self.email} - {self.role}"
     
+class PasswordOTPModel(models.Model):
+    class Purpose(models.TextChoices):
+        RESET = "RESET", "Reset Password"
+        CHANGE = "CHANGE", "Change Password"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey("User", on_delete=models.CASCADE, related_name="password_otps")
+    purpose = models.CharField(max_length=10, choices=Purpose.choices)
+    # Only HMAC hashes are stored; the OTP and verification token are never saved in plain text.
+    otp_hash = models.CharField(max_length=64)
+    expires_at = models.DateTimeField()
+    attempts = models.PositiveSmallIntegerField(default=0)
+    verification_token_hash = models.CharField(max_length=64, blank=True, default="")
+    verified_at = models.DateTimeField(null=True, blank=True)
+    used_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("-created_at",)
+
+    def __str__(self):
+        return f"{self.user.email} - {self.purpose}"
+
+
 class PlanModel(models.Model):
     class PlanType(models.TextChoices):
         FREE_TIER = "Trail", "Trail"

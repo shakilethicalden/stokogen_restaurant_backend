@@ -194,21 +194,66 @@ Success: `200 OK` with `{"message": "Logged out successfully."}`. The refresh to
 
 Errors (`400`): an invalid or expired token, or a refresh token that belongs to another user.
 
+### Password OTP Rules
+
+Change password and forgot password both use a 6-digit code (OTP) sent to the account email, in three steps: request OTP → verify OTP → set the new password.
+
+| Rule | Behavior |
+| ---- | -------- |
+| OTP lifetime | 10 minutes (`PASSWORD_OTP_TIMEOUT`, seconds). |
+| Wrong attempts | After 5 wrong codes (`PASSWORD_OTP_MAX_ATTEMPTS`) the OTP stops working; request a new one. |
+| New request | Requesting a new OTP cancels the previous unused one. |
+| Verification token | Returned after a correct OTP. Valid for 10 minutes, usable once, and only in the same flow (a reset token cannot be used to change a password, and the other way round). |
+| Rate limits | OTP requests: 5 per hour (`PASSWORD_OTP_THROTTLE_RATE`). OTP verification: 20 per hour (`PASSWORD_OTP_VERIFY_THROTTLE_RATE`). Counted per user when logged in, otherwise per IP. Extra requests return `429`. |
+| Password rules | At least 8 characters, not too common, not entirely numeric, not too similar to the email, and different from the current password. |
+| After success | All existing sessions are signed out: refresh tokens are blacklisted and older access tokens return `401`. `must_change_password` becomes `false`. |
+
+Emails are sent with the `EMAIL_*` settings; the default console backend only prints them to the server log.
+
 ### Change Password
 
-`POST /api/auth/change-password/`
+Permission: Authenticated. Works for users with a temporary password.
 
-Permission: Authenticated
+**Step 1: request an OTP**
+
+`POST /api/auth/change-password/request-otp/` (no body)
+
+```json
+{"message": "An OTP has been sent to your email."}
+```
+
+**Step 2: verify the OTP**
+
+`POST /api/auth/change-password/verify-otp/`
+
+```json
+{"otp": "482913"}
+```
+
+Success: `200 OK`
 
 ```json
 {
-  "old_password": "12345678",
+  "message": "OTP verified. Use the verification token to set a new password.",
+  "verification_token": "<verification_token>"
+}
+```
+
+Error (`400`): `{"otp": ["Invalid or expired OTP."]}`, or `{"otp": ["Enter the 6-digit OTP."]}` for a badly formatted code.
+
+**Step 3: set the new password**
+
+`POST /api/auth/change-password/`
+
+```json
+{
+  "verification_token": "<verification_token>",
   "new_password": "An0ther-Pass!2026",
   "new_password_confirm": "An0ther-Pass!2026"
 }
 ```
 
-Success: `200 OK`
+Success: `200 OK`. Store the new tokens; the old ones no longer work.
 
 ```json
 {
@@ -218,57 +263,66 @@ Success: `200 OK`
 }
 ```
 
-- The new password must pass Django's password rules: at least 8 characters, not too common, not entirely numeric, and not too similar to the email. It must also differ from the current password.
-- All existing refresh tokens for the user are blacklisted, and access tokens issued before the change return `401`. Store the new tokens from the response.
-
-Errors (`400`): `old_password` incorrect, `new_password` too weak or unchanged, `new_password_confirm` mismatch.
+Errors (`400`): `{"verification_token": ["Invalid or expired verification token. Verify the OTP again."]}`, or password errors on `new_password` / `new_password_confirm`. A password error does not use up the verification token, so the user can try again with the same token.
 
 ### Temporary Passwords
 
-Business admins created through `POST /api/auth/register/business-admin/` and staff created through `POST /api/staff/` get the temporary password `12345678` and `must_change_password: true`. Until they change it, every endpoint except `GET /api/auth/me/`, `POST /api/auth/change-password/` and `POST /api/auth/logout/` returns:
+Business admins created through `POST /api/auth/register/business-admin/` and staff created through `POST /api/staff/` get the temporary password `12345678` and `must_change_password: true`. Until they change it, every endpoint except `GET /api/auth/me/`, `POST /api/auth/logout/` and the three change-password endpoints returns `403`:
 
 ```json
 {"detail": "You must change your temporary password before using the API."}
 ```
 
-with status `403`. Clients should check `user.must_change_password` after login and show the change-password screen.
+Clients should check `user.must_change_password` after login and start the change-password flow.
 
 ### Forgot Password
 
-`POST /api/auth/password-reset/`
+Permission: Public
 
-Permission: Public. Limited to 5 requests per hour per client IP (set `PASSWORD_RESET_THROTTLE_RATE` to change it); extra requests return `429`.
+**Step 1: request an OTP**
+
+`POST /api/auth/password-reset/`
 
 ```json
 {"email": "owner@example.com"}
 ```
 
-Success: always `200 OK` with the same message, whether or not the email exists:
+Success: always `200 OK` with the same message, whether or not the email has an account:
 
 ```json
-{"message": "If an account exists for this email, a password reset link has been sent."}
+{"message": "If an account exists for this email, an OTP has been sent."}
 ```
 
-For an active account, an email is sent with the link `PASSWORD_RESET_URL?uid=<uid>&token=<token>`. `PASSWORD_RESET_URL` is the frontend reset page (default `http://localhost:5173/reset-password`). The link is valid for `PASSWORD_RESET_TIMEOUT` seconds (default 3600), and it stops working once the password has changed. Email is sent with the `EMAIL_*` settings; the default console backend only prints emails to the server log.
+**Step 2: verify the OTP**
 
-### Reset Password
+`POST /api/auth/password-reset/verify-otp/`
+
+```json
+{"email": "owner@example.com", "otp": "482913"}
+```
+
+Success: `200 OK` with `verification_token`, same shape as change password step 2. A wrong code and an unknown email both return `{"otp": ["Invalid or expired OTP."]}`.
+
+**Step 3: set the new password**
 
 `POST /api/auth/password-reset/confirm/`
 
-Permission: Public
-
 ```json
 {
-  "uid": "<uid from the link>",
-  "token": "<token from the link>",
+  "email": "owner@example.com",
+  "verification_token": "<verification_token>",
   "new_password": "An0ther-Pass!2026",
   "new_password_confirm": "An0ther-Pass!2026"
 }
 ```
 
-Success: `200 OK` with `{"message": "Password has been reset. Please log in with your new password."}`. This clears `must_change_password` and signs out all existing sessions.
+Success: `200 OK`
 
-Errors (`400`): `{"token": ["This password reset link is invalid or has expired."]}`, or password validation errors on `new_password` / `new_password_confirm`.
+```json
+{"message": "Password has been reset. Please log in with your new password."}
+```
+
+Errors (`400`): `{"verification_token": ["Invalid or expired verification token. Verify the OTP again."]}`, or password errors on `new_password` / `new_password_confirm`. The token is checked before the password, so password errors only appear with a valid token.
 
 ## Plans
 
@@ -4099,7 +4153,7 @@ The API test files cover:
 
 | Area                   | Tested endpoints                                                                                                                                                                                                              |
 | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Authentication         | Super admin registration, business admin registration, login, token refresh, current user, logout blacklisting, change password (validation, session sign-out), temporary password enforcement, forgot/reset password email flow, reset rate limit. |
+| Authentication         | Super admin registration, business admin registration, login, token refresh, current user, logout blacklisting, email OTP change password and forgot password (verify, wrong-attempt lock, expiry, single-use and per-flow tokens, password validation, session sign-out), temporary password enforcement, OTP rate limit. |
 | Plans                  | List, types, create, retrieve, update, delete.                                                                                                                                                                                |
 | Plan limits            | List, types, create, retrieve, update, delete.                                                                                                                                                                                |
 | Coupons                | List, create, retrieve, update, validate, delete.                                                                                                                                                                             |
