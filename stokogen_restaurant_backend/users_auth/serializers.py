@@ -1,9 +1,19 @@
 from datetime import timedelta
+from urllib.parse import urlencode
 
+from django.conf import settings
 from django.contrib.auth import authenticate
+from django.contrib.auth.password_validation import validate_password
+from django.contrib.auth.tokens import default_token_generator
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.core.mail import send_mail
 from django.db import transaction
 from django.utils import timezone
+from django.utils.encoding import force_bytes, force_str
+from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
 from rest_framework import serializers
+from rest_framework_simplejwt.exceptions import TokenError
+from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from core.utils.plan_limits import (
@@ -33,7 +43,9 @@ class TokenUserSerializer(UserSerializer):
             "staff_id",
             "branch_id",
             "staff_role",
+            "must_change_password",
         )
+        read_only_fields = UserSerializer.Meta.read_only_fields + ("must_change_password",)
 
     def get_business_id(self, obj):
         business = getattr(obj, "business_owner", None)
@@ -181,6 +193,7 @@ class BusinessAdminRegisterSerializer(serializers.Serializer):
         )
         user.username = user.email
         user.set_password(self.DEFAULT_PASSWORD)
+        user.must_change_password = True
         user.save()
 
         subscription = None
@@ -236,6 +249,111 @@ class LoginSerializer(serializers.Serializer):
             raise serializers.ValidationError("This account is inactive.")
         attrs["user"] = user
         return attrs
+
+
+def change_user_password(user, password):
+    """Set a new password and sign the user out of every existing session."""
+    user.set_password(password)
+    user.must_change_password = False
+    user.password_changed_at = timezone.now()
+    user.save(update_fields=("password", "must_change_password", "password_changed_at"))
+    for token in OutstandingToken.objects.filter(user=user, blacklistedtoken__isnull=True):
+        BlacklistedToken.objects.get_or_create(token=token)
+
+
+class NewPasswordMixin:
+    def validate_new_password_pair(self, attrs, user):
+        if attrs["new_password"] != attrs["new_password_confirm"]:
+            raise serializers.ValidationError({"new_password_confirm": "Passwords do not match."})
+        try:
+            validate_password(attrs["new_password"], user)
+        except DjangoValidationError as error:
+            raise serializers.ValidationError({"new_password": list(error.messages)})
+
+
+class LogoutSerializer(serializers.Serializer):
+    refresh = serializers.CharField()
+
+    def validate(self, attrs):
+        try:
+            token = RefreshToken(attrs["refresh"])
+        except TokenError:
+            raise serializers.ValidationError({"refresh": "Invalid or expired refresh token."})
+        if str(token.get("user_id")) != str(self.context["request"].user.pk):
+            raise serializers.ValidationError({"refresh": "This refresh token belongs to another user."})
+        attrs["token"] = token
+        return attrs
+
+    def save(self):
+        self.validated_data["token"].blacklist()
+
+
+class ChangePasswordSerializer(NewPasswordMixin, serializers.Serializer):
+    old_password = serializers.CharField(write_only=True)
+    new_password = serializers.CharField(write_only=True)
+    new_password_confirm = serializers.CharField(write_only=True)
+
+    def validate(self, attrs):
+        user = self.context["request"].user
+        if not user.check_password(attrs["old_password"]):
+            raise serializers.ValidationError({"old_password": "Current password is incorrect."})
+        if attrs["old_password"] == attrs["new_password"]:
+            raise serializers.ValidationError({"new_password": "New password must be different from the current password."})
+        self.validate_new_password_pair(attrs, user)
+        return attrs
+
+    def save(self):
+        user = self.context["request"].user
+        change_user_password(user, self.validated_data["new_password"])
+        return user
+
+
+class PasswordResetRequestSerializer(serializers.Serializer):
+    email = serializers.EmailField()
+
+    def save(self):
+        user = User.objects.filter(email__iexact=self.validated_data["email"], is_active=True).first()
+        if not user or not user.has_usable_password():
+            return
+        query = urlencode({
+            "uid": urlsafe_base64_encode(force_bytes(user.pk)),
+            "token": default_token_generator.make_token(user),
+        })
+        link = f"{settings.PASSWORD_RESET_URL}?{query}"
+        minutes = settings.PASSWORD_RESET_TIMEOUT // 60
+        send_mail(
+            subject="Reset your Stokogen password",
+            message=(
+                f"We received a request to reset the password for {user.email}.\n\n"
+                f"Open this link to choose a new password (valid for {minutes} minutes):\n{link}\n\n"
+                "If you did not request this, you can ignore this email."
+            ),
+            from_email=settings.DEFAULT_FROM_EMAIL,
+            recipient_list=[user.email],
+        )
+
+
+class PasswordResetConfirmSerializer(NewPasswordMixin, serializers.Serializer):
+    uid = serializers.CharField()
+    token = serializers.CharField()
+    new_password = serializers.CharField(write_only=True)
+    new_password_confirm = serializers.CharField(write_only=True)
+
+    def validate(self, attrs):
+        try:
+            user = User.objects.get(pk=force_str(urlsafe_base64_decode(attrs["uid"])), is_active=True)
+        except (User.DoesNotExist, ValueError, TypeError, OverflowError, DjangoValidationError):
+            user = None
+        if not user or not default_token_generator.check_token(user, attrs["token"]):
+            raise serializers.ValidationError({"token": "This password reset link is invalid or has expired."})
+        self.validate_new_password_pair(attrs, user)
+        attrs["user"] = user
+        return attrs
+
+    def save(self):
+        user = self.validated_data["user"]
+        change_user_password(user, self.validated_data["new_password"])
+        return user
 
 
 class PlanLimitSerializer(serializers.ModelSerializer):

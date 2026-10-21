@@ -44,7 +44,7 @@ Create, retrieve, update, delete, and custom action endpoints commonly return:
 | -------------- | ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------- |
 | Super Admin    | `SUPER_ADMIN`                                                          | Can manage plans, plan limits, coupons, businesses, and subscriptions.                                    |
 | Business Admin | `BUSINESS_ADMIN`                                                       | Can register a business, view own business, own subscriptions, current subscription, and billing history. |
-| Staff roles    | `MANAGER`, `CASHIER`, `WAITER`, `KITCHEN`, `INVENTORY_MANAGER` | Defined in the user model; no registration endpoints are currently exposed in this app.                   |
+| Staff roles    | `MANAGER`, `CASHIER`, `WAITER`, `KITCHEN`, `INVENTORY_MANAGER`, `WAREHOUSE_INCHARGE` | Login accounts are created through `POST /api/staff/` with a temporary password that must be changed on first login. |
 
 ## Authentication
 
@@ -172,10 +172,103 @@ Success: `200 OK`
     "business_id": "business-uuid",
     "staff_id": null,
     "branch_id": null,
-    "staff_role": null
+    "staff_role": null,
+    "must_change_password": false
   }
 }
 ```
+
+`must_change_password` is also returned in the `user` object from login, registration and change password.
+
+### Logout
+
+`POST /api/auth/logout/`
+
+Permission: Authenticated
+
+```json
+{"refresh": "<refresh_token>"}
+```
+
+Success: `200 OK` with `{"message": "Logged out successfully."}`. The refresh token is blacklisted and can no longer be used at `/api/auth/token/refresh/`. The client should also discard its access token, which stays valid until it expires.
+
+Errors (`400`): an invalid or expired token, or a refresh token that belongs to another user.
+
+### Change Password
+
+`POST /api/auth/change-password/`
+
+Permission: Authenticated
+
+```json
+{
+  "old_password": "12345678",
+  "new_password": "An0ther-Pass!2026",
+  "new_password_confirm": "An0ther-Pass!2026"
+}
+```
+
+Success: `200 OK`
+
+```json
+{
+  "message": "Password changed successfully. Other sessions have been signed out.",
+  "user": {"id": "uuid", "email": "owner@example.com", "must_change_password": false},
+  "tokens": {"refresh": "<new_refresh_token>", "access": "<new_access_token>"}
+}
+```
+
+- The new password must pass Django's password rules: at least 8 characters, not too common, not entirely numeric, and not too similar to the email. It must also differ from the current password.
+- All existing refresh tokens for the user are blacklisted, and access tokens issued before the change return `401`. Store the new tokens from the response.
+
+Errors (`400`): `old_password` incorrect, `new_password` too weak or unchanged, `new_password_confirm` mismatch.
+
+### Temporary Passwords
+
+Business admins created through `POST /api/auth/register/business-admin/` and staff created through `POST /api/staff/` get the temporary password `12345678` and `must_change_password: true`. Until they change it, every endpoint except `GET /api/auth/me/`, `POST /api/auth/change-password/` and `POST /api/auth/logout/` returns:
+
+```json
+{"detail": "You must change your temporary password before using the API."}
+```
+
+with status `403`. Clients should check `user.must_change_password` after login and show the change-password screen.
+
+### Forgot Password
+
+`POST /api/auth/password-reset/`
+
+Permission: Public. Limited to 5 requests per hour per client IP (set `PASSWORD_RESET_THROTTLE_RATE` to change it); extra requests return `429`.
+
+```json
+{"email": "owner@example.com"}
+```
+
+Success: always `200 OK` with the same message, whether or not the email exists:
+
+```json
+{"message": "If an account exists for this email, a password reset link has been sent."}
+```
+
+For an active account, an email is sent with the link `PASSWORD_RESET_URL?uid=<uid>&token=<token>`. `PASSWORD_RESET_URL` is the frontend reset page (default `http://localhost:5173/reset-password`). The link is valid for `PASSWORD_RESET_TIMEOUT` seconds (default 3600), and it stops working once the password has changed. Email is sent with the `EMAIL_*` settings; the default console backend only prints emails to the server log.
+
+### Reset Password
+
+`POST /api/auth/password-reset/confirm/`
+
+Permission: Public
+
+```json
+{
+  "uid": "<uid from the link>",
+  "token": "<token from the link>",
+  "new_password": "An0ther-Pass!2026",
+  "new_password_confirm": "An0ther-Pass!2026"
+}
+```
+
+Success: `200 OK` with `{"message": "Password has been reset. Please log in with your new password."}`. This clears `must_change_password` and signs out all existing sessions.
+
+Errors (`400`): `{"token": ["This password reset link is invalid or has expired."]}`, or password validation errors on `new_password` / `new_password_confirm`.
 
 ## Plans
 
@@ -4006,7 +4099,7 @@ The API test files cover:
 
 | Area                   | Tested endpoints                                                                                                                                                                                                              |
 | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Authentication         | Super admin registration, business admin registration, login, token refresh, current user.                                                                                                                                    |
+| Authentication         | Super admin registration, business admin registration, login, token refresh, current user, logout blacklisting, change password (validation, session sign-out), temporary password enforcement, forgot/reset password email flow, reset rate limit. |
 | Plans                  | List, types, create, retrieve, update, delete.                                                                                                                                                                                |
 | Plan limits            | List, types, create, retrieve, update, delete.                                                                                                                                                                                |
 | Coupons                | List, create, retrieve, update, validate, delete.                                                                                                                                                                             |

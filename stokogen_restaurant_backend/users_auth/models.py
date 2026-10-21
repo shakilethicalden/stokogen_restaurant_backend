@@ -19,7 +19,10 @@ class User(AbstractUser):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     role = models.CharField(max_length=20, choices=Role.choices, default=Role.SUPER_ADMIN, null=True)
     email = models.EmailField(unique=True, null=True)
-    
+    must_change_password = models.BooleanField(default=False)
+    # Access tokens issued before this time are rejected.
+    password_changed_at = models.DateTimeField(null=True, blank=True)
+
     USERNAME_FIELD = 'email'
     REQUIRED_FIELDS = ['username']
     

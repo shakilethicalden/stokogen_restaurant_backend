@@ -60,7 +60,7 @@ class StaffSerializer(serializers.ModelSerializer):
         email = validated_data["email"]
         role = validated_data.get("role", StaffModel.Role.WAITER)
         status = validated_data.get("status", "active")
-        user = User(email=email, username=email, role=role, is_active=status == "active")
+        user = User(email=email, username=email, role=role, is_active=status == "active", must_change_password=True)
         user.set_password(self.DEFAULT_PASSWORD)
         user.save()
         return StaffModel.objects.create(user=user, **validated_data)
