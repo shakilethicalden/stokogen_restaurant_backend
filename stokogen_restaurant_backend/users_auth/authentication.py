@@ -1,6 +1,10 @@
-from rest_framework.exceptions import PermissionDenied
+from rest_framework import status
+from rest_framework.exceptions import APIException, PermissionDenied
+from rest_framework.permissions import SAFE_METHODS
 from rest_framework_simplejwt.authentication import JWTAuthentication
 from rest_framework_simplejwt.exceptions import InvalidToken
+
+from users_auth.subscription_status import SUSPENDED, business_for_user, subscription_state
 
 
 # Endpoints a user with a temporary password can still call.
@@ -27,6 +31,12 @@ class PasswordChangeRequired(PermissionDenied):
     default_code = "password_change_required"
 
 
+class SubscriptionInactive(APIException):
+    status_code = status.HTTP_402_PAYMENT_REQUIRED
+    default_detail = "Your subscription has expired. Data is read-only until the subscription is renewed."
+    default_code = "subscription_inactive"
+
+
 class AccountJWTAuthentication(JWTAuthentication):
     def authenticate(self, request):
         result = super().authenticate(request)
@@ -37,4 +47,18 @@ class AccountJWTAuthentication(JWTAuthentication):
             raise InvalidToken("Token was issued before the last password change.")
         if user.must_change_password and request.path not in PASSWORD_CHANGE_ALLOWED_PATHS:
             raise PasswordChangeRequired()
+        self.check_subscription(request, user)
         return result
+
+    def check_subscription(self, request, user):
+        """Expired or suspended businesses can read but not change data. Account endpoints stay open."""
+        if request.method in SAFE_METHODS or request.path.startswith("/api/auth/"):
+            return
+        if user.role == user.Role.SUPER_ADMIN:
+            return
+        state = subscription_state(business_for_user(user))
+        if state["read_only"]:
+            detail = SubscriptionInactive.default_detail
+            if state["status"] == SUSPENDED:
+                detail = "This business is suspended. Data is read-only; contact support."
+            raise SubscriptionInactive(detail)

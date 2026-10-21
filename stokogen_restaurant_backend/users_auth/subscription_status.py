@@ -1,0 +1,75 @@
+"""Whether a business's subscription lets it change data. Expired or suspended businesses are read-only."""
+from datetime import timedelta
+
+from django.conf import settings
+from django.db.models import Q
+from django.utils import timezone
+
+ACTIVE = "active"
+GRACE = "grace"
+EXPIRED = "expired"
+SUSPENDED = "suspended"
+NONE = "none"
+STATUSES = (ACTIVE, GRACE, EXPIRED, SUSPENDED, NONE)
+READ_ONLY_STATUSES = (EXPIRED, SUSPENDED)
+
+
+def grace_period():
+    return timedelta(days=settings.SUBSCRIPTION_GRACE_DAYS)
+
+
+def business_for_user(user):
+    business = getattr(user, "business_owner", None)
+    if business:
+        return business
+    staff = getattr(user, "staff_profile", None)
+    return staff.business if staff else None
+
+
+def subscription_state(business, now=None):
+    now = now or timezone.now()
+    subscription = business.subscription if business else None
+    end_date = subscription.end_date if subscription else None
+    if not business:
+        status = NONE
+    elif not business.is_active:
+        status = SUSPENDED
+    elif not subscription:
+        status = NONE
+    elif not subscription.is_active:
+        status = EXPIRED
+    elif end_date is None or now < end_date:
+        status = ACTIVE
+    elif now < end_date + grace_period():
+        status = GRACE
+    else:
+        status = EXPIRED
+    if end_date is None:
+        days_left = None
+    elif status == ACTIVE:
+        days_left = (end_date - now).days
+    else:
+        days_left = 0
+    return {
+        "status": status,
+        "plan_name": subscription.plan.name if subscription else None,
+        "end_date": end_date,
+        "grace_ends_at": end_date + grace_period() if end_date else None,
+        "days_left": days_left,
+        "read_only": status in READ_ONLY_STATUSES,
+    }
+
+
+def subscription_status_q(status, now=None):
+    """Database filter for businesses with the given subscription status."""
+    now = now or timezone.now()
+    grace_start = now - grace_period()
+    usable = Q(is_active=True, subscription__isnull=False, subscription__is_active=True)
+    return {
+        SUSPENDED: Q(is_active=False),
+        NONE: Q(is_active=True, subscription__isnull=True),
+        ACTIVE: usable & (Q(subscription__end_date__isnull=True) | Q(subscription__end_date__gt=now)),
+        GRACE: usable & Q(subscription__end_date__lte=now, subscription__end_date__gt=grace_start),
+        EXPIRED: Q(is_active=True, subscription__isnull=False)
+        & (Q(subscription__is_active=False) | Q(subscription__end_date__lte=grace_start)),
+    }[status]

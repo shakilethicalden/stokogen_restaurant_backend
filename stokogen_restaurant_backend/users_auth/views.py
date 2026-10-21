@@ -8,6 +8,7 @@ from core.utils.api_response import api_response
 from core.utils.pagination import BasePagination
 from core.utils.plan_limits import PLAN_LIMIT_TYPES, plan_usage_summary
 from core.utils.timezones import time_zone_names
+from users_auth.subscription_status import STATUSES as SUBSCRIPTION_STATUSES, subscription_status_q
 from core.utils.viewsets import BaseModelViewSet, BaseReadOnlyViewSet
 from users_auth.models import BusinessModel, CouponModel, PlanLimitModel, PlanModel, SubscriptionModel, User
 from users_auth.permissions import IsSuperAdmin
@@ -269,8 +270,13 @@ class BusinessViewSet(BaseReadOnlyViewSet):
 
     def get_queryset(self):
         user = self.request.user
-        queryset = BusinessModel.objects.select_related("owner", "created_by", "plan", "subscription").prefetch_related("plan__limits")
+        queryset = BusinessModel.objects.select_related("owner", "created_by", "plan", "subscription", "subscription__plan").prefetch_related("plan__limits")
         if user.role == User.Role.SUPER_ADMIN:
+            subscription_status = self.request.query_params.get("subscription_status")
+            if subscription_status:
+                if subscription_status not in SUBSCRIPTION_STATUSES:
+                    raise serializers.ValidationError({"subscription_status": f"Choose one of: {', '.join(SUBSCRIPTION_STATUSES)}."})
+                queryset = queryset.filter(subscription_status_q(subscription_status))
             return queryset.order_by("-created_at")
         return queryset.filter(owner=user).order_by("-created_at")
 

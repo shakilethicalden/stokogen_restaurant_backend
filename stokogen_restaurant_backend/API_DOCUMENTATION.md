@@ -173,10 +173,13 @@ Success: `200 OK`
     "staff_id": null,
     "branch_id": null,
     "staff_role": null,
-    "must_change_password": false
+    "must_change_password": false,
+    "subscription": {"status": "active", "plan_name": "Starter", "end_date": "2026-11-20T09:00:00Z", "grace_ends_at": "2026-11-23T09:00:00Z", "days_left": 30, "read_only": false}
   }
 }
 ```
+
+`subscription` is explained in [Subscription Expiry](#subscription-expiry).
 
 `must_change_password` is also returned in the `user` object from login, registration and change password.
 
@@ -951,6 +954,8 @@ Behavior:
 | Super Admin    | All businesses, newest first.                    |
 | Business Admin | Only businesses owned by the authenticated user. |
 
+Each business includes `subscription_status` (`active`, `grace`, `expired`, `suspended`, or `none`; see [Subscription Expiry](#subscription-expiry)). Super admins can filter with `?subscription_status=expired`.
+
 ### Get Business
 
 `GET /api/businesses/{id}/`
@@ -966,6 +971,10 @@ The same ownership filtering from list applies. A business admin cannot retrieve
 Permission: Super Admin
 
 Creates a new subscription for the business owner, deactivates previous active subscriptions, updates the business plan/subscription, and increments coupon usage when a coupon is applied.
+
+- **Renewal:** when `plan_id` is the business's current plan and the current subscription has not ended yet, the new period starts at the current `end_date`, so no paid days are lost. The previous subscription keeps its end date.
+- **Plan change or late renewal:** the new period starts now, and the previous subscription ends now.
+- Renewing an expired business removes the read-only restriction immediately.
 
 Request:
 
@@ -990,6 +999,47 @@ Success: `200 OK`
   }
 }
 ```
+
+## Subscription Expiry
+
+Every business admin and staff user works under their business's subscription. Its state is returned as `user.subscription` from login, registration, change password and `GET /api/auth/me/` (it is `null` for super admins):
+
+```json
+"subscription": {
+  "status": "grace",
+  "plan_name": "Starter",
+  "end_date": "2026-10-20T09:00:00Z",
+  "grace_ends_at": "2026-10-23T09:00:00Z",
+  "days_left": 0,
+  "read_only": false
+}
+```
+
+| `status` | Meaning | Access |
+| -------- | ------- | ------ |
+| `active` | Before `end_date` (or no end date). `days_left` counts whole days left. | Full |
+| `grace` | Up to `SUBSCRIPTION_GRACE_DAYS` (default 3) days after `end_date`. Show a renew warning. | Full |
+| `expired` | Grace period over, or the subscription was deactivated. | Read-only |
+| `suspended` | The business is set to `is_active: false`. | Read-only |
+| `none` | The business has no subscription yet. | Full |
+
+Read-only means `GET` requests still work (so data can be viewed and exported), but `POST`, `PUT`, `PATCH` and `DELETE` return `402 Payment Required`:
+
+```json
+{"detail": "Your subscription has expired. Data is read-only until the subscription is renewed."}
+```
+
+Account endpoints under `/api/auth/` (login, logout, `/me`, change and reset password) keep working, and super admins are never restricted. A super admin renews a business with [Change Business Subscription](#change-business-subscription).
+
+### Expiry Reminder Emails
+
+`python manage.py send_subscription_reminders` emails the business owner when the subscription ends in `SUBSCRIPTION_REMINDER_DAYS` days (default `7,3,1`), on the end date, and when the grace period ends. Run it once a day, for example with cron:
+
+```
+0 9 * * * cd /path/to/project && python manage.py send_subscription_reminders
+```
+
+Use `--dry-run` to list the emails without sending them. Days are counted in each business's time zone.
 
 ## Subscriptions
 
@@ -4668,5 +4718,6 @@ The API test files cover:
 | Inventory & Purchasing | Unit, supplier, category, ingredient creation, purchase order totals, GRN stock receiving, consumption, wastage, completed branch transfer, insufficient stock rejection, super admin write denial, recipe CRUD/validation, order stock deduction/return (variants, combos, edits, kitchen cancel, delete), stock adjustments (add/remove/count, costing, permissions, immutable), stock movement history and date filters, low-stock list/filter, low-stock email alert once per drop, blocked edits/deletes of GRN, consumption, wastage and completed transfers, supplier payments against orders and on account (due/owed limits, permissions, branch scope, void), purchase order paid_amount and protection rules, supplier balance recalculation, and supplier statement with running balance. |
 | Menu Management        | Category, item, variant, addon, modifier, combo, offer creation and ownership validation.                                                                                                                                     |
 | Plan limits            | Product, supplier, monthly sales and monthly purchase order limits (blocked at the limit, monthly reset, deleted products freed, no plan = unlimited), plan usage endpoint and its permissions. |
+| Subscription expiry    | Active and grace access, read-only `402` when expired, suspended or deactivated, account endpoints and super admins unaffected, status on login and `/me`, early renewal keeps remaining days, plan change ends the old subscription, business status filter, reminder emails command. |
 | Reports                | Dashboard (today vs yesterday, collected, open orders, tables, reservations, low stock, top items), sales totals and day/month series, payments by method/status, top items by quantity/revenue without cancelled lines, inventory value/low stock/movements/wastage, purchases without cancelled orders, role and branch scope, date validation. |
 | Permissions            | Business admin is denied super-admin plan writes; super admin is denied branch/table writes.                                                                                                                                  |

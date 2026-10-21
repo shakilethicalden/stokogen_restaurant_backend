@@ -19,6 +19,7 @@ from core.utils.plan_limits import (
 from .authentication import PASSWORD_STAMP_CLAIM, password_stamp
 from .models import BusinessModel, CouponModel, PasswordOTPModel, PlanLimitModel, PlanModel, SubscriptionModel, User
 from .otp import get_verified_otp, issue_otp, verify_otp
+from .subscription_status import business_for_user, subscription_state
 
 
 class UserSerializer(serializers.ModelSerializer):
@@ -28,8 +29,18 @@ class UserSerializer(serializers.ModelSerializer):
         read_only_fields = ("id", "role")
 
 
+class SubscriptionStateSerializer(serializers.Serializer):
+    status = serializers.CharField()
+    plan_name = serializers.CharField(allow_null=True)
+    end_date = serializers.DateTimeField(allow_null=True)
+    grace_ends_at = serializers.DateTimeField(allow_null=True)
+    days_left = serializers.IntegerField(allow_null=True)
+    read_only = serializers.BooleanField()
+
+
 class TokenUserSerializer(UserSerializer):
     business_id = serializers.SerializerMethodField()
+    subscription = serializers.SerializerMethodField()
     staff_id = serializers.SerializerMethodField()
     branch_id = serializers.SerializerMethodField()
     staff_role = serializers.SerializerMethodField()
@@ -41,6 +52,7 @@ class TokenUserSerializer(UserSerializer):
             "branch_id",
             "staff_role",
             "must_change_password",
+            "subscription",
         )
         read_only_fields = UserSerializer.Meta.read_only_fields + ("must_change_password",)
 
@@ -59,6 +71,11 @@ class TokenUserSerializer(UserSerializer):
         staff = getattr(obj, "staff_profile", None)
         return str(staff.branch_id) if staff and staff.branch_id else None
 
+    def get_subscription(self, obj):
+        if obj.role == User.Role.SUPER_ADMIN:
+            return None
+        return SubscriptionStateSerializer(subscription_state(business_for_user(obj))).data
+
     def get_staff_role(self, obj):
         staff = getattr(obj, "staff_profile", None)
         return staff.role if staff else None
@@ -73,10 +90,11 @@ def get_tokens_for_user(user):
     }
 
 
-def calculate_subscription_end_date(plan):
+def calculate_subscription_end_date(plan, starts_from=None):
+    starts_from = starts_from or timezone.now()
     if plan.billing_cycle == PlanModel.BillingCycle.YEARLY:
-        return timezone.now() + timedelta(days=365)
-    return timezone.now() + timedelta(days=30)
+        return starts_from + timedelta(days=365)
+    return starts_from + timedelta(days=30)
 
 
 class SuperAdminRegisterSerializer(serializers.ModelSerializer):
@@ -603,6 +621,7 @@ class SubscriptionSerializer(serializers.ModelSerializer):
 class BusinessSerializer(serializers.ModelSerializer):
     created_by = UserSerializer(read_only=True)
     subscription = SubscriptionSerializer(read_only=True)
+    subscription_status = serializers.SerializerMethodField()
 
     class Meta:
         model = BusinessModel
@@ -616,6 +635,7 @@ class BusinessSerializer(serializers.ModelSerializer):
             "website",
             "time_zone",
             "subscription",
+            "subscription_status",
             "joined_date",
             "is_active",
             "created_by",
@@ -624,6 +644,10 @@ class BusinessSerializer(serializers.ModelSerializer):
         )
         read_only_fields = fields
         
+    def get_subscription_status(self, obj):
+        return subscription_state(obj)["status"]
+
+
 class BusinessLiteSerializer(serializers.ModelSerializer):
     user_details = UserSerializer(source="owner", read_only=True)
     class Meta:
@@ -668,16 +692,23 @@ class BusinessSubscriptionChangeSerializer(serializers.Serializer):
             raise serializers.ValidationError({"business": "Business has no owner."})
 
         self.previous_subscription = business.subscription
+        now = timezone.now()
+        starts_from = now
+        previous = self.previous_subscription
+        if previous and previous.is_active and previous.plan_id == plan.pk and previous.end_date and previous.end_date > now:
+            starts_from = previous.end_date
         active_subscriptions = owner.subscriptions.filter(is_active=True)
-        if self.previous_subscription:
-            active_subscriptions = active_subscriptions.exclude(pk=self.previous_subscription.pk)
-            self.previous_subscription.is_active = False
-            self.previous_subscription.end_date = timezone.now()
-            self.previous_subscription.save(update_fields=("is_active", "end_date"))
-        active_subscriptions.update(is_active=False, end_date=timezone.now())
+        if previous:
+            active_subscriptions = active_subscriptions.exclude(pk=previous.pk)
+            previous.is_active = False
+            # A renewal keeps the old end date; a plan change ends the old subscription now.
+            if starts_from == now:
+                previous.end_date = now
+            previous.save(update_fields=("is_active", "end_date"))
+        active_subscriptions.update(is_active=False, end_date=now)
 
         discount_amount = coupon.calculate_discount(plan.price) if coupon else 0
-        end_date = calculate_subscription_end_date(plan)
+        end_date = calculate_subscription_end_date(plan, starts_from)
         self.subscription = SubscriptionModel.objects.create(
             user=owner,
             plan=plan,

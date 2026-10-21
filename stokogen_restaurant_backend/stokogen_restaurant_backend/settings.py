@@ -154,6 +154,11 @@ ANNOUNCEMENT_EMAIL_BATCH_SIZE = int(os.getenv("ANNOUNCEMENT_EMAIL_BATCH_SIZE", "
 # Email the business owner, branch manager and warehouse incharge when stock drops to the reorder level.
 LOW_STOCK_EMAIL_ALERTS = os.getenv("LOW_STOCK_EMAIL_ALERTS", "True") == "True"
 
+# After a subscription ends, the business keeps full access for this many days, then becomes read-only.
+SUBSCRIPTION_GRACE_DAYS = int(os.getenv("SUBSCRIPTION_GRACE_DAYS", "3"))
+# Days before the end date when send_subscription_reminders emails the owner.
+SUBSCRIPTION_REMINDER_DAYS = [int(day) for day in os.getenv("SUBSCRIPTION_REMINDER_DAYS", "7,3,1").split(",")]
+
 # Reservations hold their tables from this many minutes before the start time until the end.
 RESERVATION_HOLD_MINUTES = int(os.getenv("RESERVATION_HOLD_MINUTES", "30"))
 
