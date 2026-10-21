@@ -8,7 +8,7 @@ from core.utils.api_response import api_response
 from core.utils.pagination import BasePagination
 from core.utils.plan_limits import PLAN_LIMIT_TYPES, plan_usage_summary
 from core.utils.timezones import time_zone_names
-from users_auth.subscription_status import STATUSES as SUBSCRIPTION_STATUSES, subscription_status_q
+from users_auth.subscription_status import STATUSES as SUBSCRIPTION_STATUSES, business_for_user, subscription_status_q
 from core.utils.viewsets import BaseModelViewSet, BaseReadOnlyViewSet
 from users_auth.models import BusinessModel, CouponModel, PlanLimitModel, PlanModel, SubscriptionModel, User
 from users_auth.permissions import IsSuperAdmin
@@ -267,6 +267,39 @@ class BusinessViewSet(BaseReadOnlyViewSet):
         if self.action == "change_subscription":
             return [IsAuthenticated(), IsSuperAdmin()]
         return super().get_permissions()
+
+    def _can_edit(self):
+        return self.request.user.role in (User.Role.SUPER_ADMIN, User.Role.BUSINESS_ADMIN)
+
+    def _save_profile(self, request, business, partial):
+        serializer = BusinessUpdateSerializer(business, data=request.data, partial=partial, context={"request": request})
+        serializer.is_valid(raise_exception=True)
+        business = serializer.save()
+        return api_response(
+            success=True, message="Business updated successfully",
+            data=BusinessSerializer(business, context={"request": request}).data,
+        )
+
+    def update(self, request, *args, **kwargs):
+        if not self._can_edit():
+            return Response({"detail": "Only business admins can edit the business."}, status=status.HTTP_403_FORBIDDEN)
+        return self._save_profile(request, self.get_object(), partial=kwargs.get("partial", False))
+
+    def partial_update(self, request, *args, **kwargs):
+        return self.update(request, *args, partial=True, **kwargs)
+
+    @action(detail=False, methods=["get", "put", "patch"], url_path="me")
+    def me(self, request):
+        """The signed-in user's business. Staff can read it; only its business admin can edit it."""
+        business = business_for_user(request.user)
+        if not business:
+            return Response({"detail": "Your account is not linked to a business."}, status=status.HTTP_404_NOT_FOUND)
+        if request.method == "GET":
+            return api_response(success=True, message="Data retrieved successfully",
+                                data=BusinessSerializer(business, context={"request": request}).data)
+        if request.user.role != User.Role.BUSINESS_ADMIN:
+            return Response({"detail": "Only business admins can edit the business."}, status=status.HTTP_403_FORBIDDEN)
+        return self._save_profile(request, business, partial=request.method == "PATCH")
 
     def get_queryset(self):
         user = self.request.user

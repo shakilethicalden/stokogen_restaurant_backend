@@ -633,6 +633,7 @@ class BusinessSerializer(serializers.ModelSerializer):
             "phone_number",
             "email",
             "website",
+            "logo",
             "time_zone",
             "subscription",
             "subscription_status",
@@ -646,6 +647,47 @@ class BusinessSerializer(serializers.ModelSerializer):
         
     def get_subscription_status(self, obj):
         return subscription_state(obj)["status"]
+
+
+class BusinessUpdateSerializer(serializers.ModelSerializer):
+    """Profile fields a business admin can change. Plan and subscription change through change-subscription."""
+    MAX_LOGO_BYTES = 2 * 1024 * 1024
+
+    name = serializers.CharField(max_length=100)
+    contact_person = serializers.CharField(max_length=100)
+    address = serializers.CharField(max_length=200)
+    phone_number = serializers.CharField(max_length=15)
+    email = serializers.EmailField()
+    time_zone = serializers.CharField(validators=[validate_time_zone])
+    logo = serializers.ImageField(required=False, allow_null=True)
+
+    class Meta:
+        model = BusinessModel
+        fields = ("name", "contact_person", "address", "phone_number", "email", "website", "time_zone", "logo", "is_active")
+        validators = []
+
+    def validate_is_active(self, value):
+        if self.context["request"].user.role != User.Role.SUPER_ADMIN and value != self.instance.is_active:
+            raise serializers.ValidationError("Only super admins can suspend or reactivate a business.")
+        return value
+
+    def validate_logo(self, value):
+        if value and value.size > self.MAX_LOGO_BYTES:
+            raise serializers.ValidationError("Logo must be 2 MB or smaller.")
+        return value
+
+    def validate(self, attrs):
+        # Unique, case-insensitive, with readable errors instead of database errors.
+        for field, lookup, label in (("name", "name__iexact", "name"), ("email", "email__iexact", "email"),
+                                     ("phone_number", "phone_number", "phone number")):
+            if field in attrs and BusinessModel.objects.filter(**{lookup: attrs[field]}).exclude(pk=self.instance.pk).exists():
+                raise serializers.ValidationError({field: f"A business with this {label} already exists."})
+        return attrs
+
+    def update(self, instance, validated_data):
+        if "logo" in validated_data and instance.logo and validated_data["logo"] != instance.logo:
+            instance.logo.delete(save=False)
+        return super().update(instance, validated_data)
 
 
 class BusinessLiteSerializer(serializers.ModelSerializer):

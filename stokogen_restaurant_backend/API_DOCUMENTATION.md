@@ -964,6 +964,84 @@ Permission: Authenticated
 
 The same ownership filtering from list applies. A business admin cannot retrieve another ownerâ€™s business.
 
+### My Business
+
+`GET /api/businesses/me/`
+
+Permission: business admin or staff. Returns the business of the signed-in user in the same shape as Get Business (including `logo`, `time_zone` and `subscription_status`). Users without a business, such as super admins, get `404`.
+
+### Update Business
+
+`PATCH /api/businesses/me/` or `PATCH /api/businesses/{id}/` (partial update)
+
+`PUT /api/businesses/me/` or `PUT /api/businesses/{id}/` (all required fields)
+
+Permission: the business admin of that business, or a super admin. Staff get `403`; a business admin asking for another business gets `404`.
+
+```json
+{
+  "name": "Demo Restaurant",
+  "contact_person": "Business Owner",
+  "address": "42 Food Street",
+  "phone_number": "01700000001",
+  "email": "restaurant@example.com",
+  "website": "https://restaurant.example.com",
+  "time_zone": "Asia/Dhaka"
+}
+```
+
+| Field | Required on `PUT` | Notes |
+| ----- | ----------------- | ----- |
+| `name` | Yes | Unique across businesses (case-insensitive). |
+| `contact_person` | Yes | |
+| `address` | Yes | Up to 200 characters. |
+| `phone_number` | Yes | Unique across businesses. |
+| `email` | Yes | Business contact email, unique (case-insensitive). Not the login email. |
+| `website` | No | URL, or `null`. |
+| `time_zone` | Yes | IANA time zone; see [Time Zones](#time-zones). Branches without their own `time_zone` follow it. Existing reservations keep their saved local date and time. |
+| `logo` | No | Image file, at most 2 MB. Send it as `multipart/form-data`. Send `null` (JSON) to remove it. The old file is deleted when it is replaced. |
+| `is_active` | No | Super admins only: `false` suspends the business (read-only, see [Subscription Expiry](#subscription-expiry)), `true` reactivates it. |
+
+Plan and subscription cannot be changed here; use [Change Business Subscription](#change-business-subscription).
+
+Upload a logo:
+
+```
+PATCH /api/businesses/me/
+Content-Type: multipart/form-data
+
+logo=<image file>
+```
+
+Success: `200 OK`
+
+```json
+{
+  "success": true,
+  "message": "Business updated successfully",
+  "data": {
+    "id": "business-uuid",
+    "name": "Demo Restaurant",
+    "contact_person": "Business Owner",
+    "address": "42 Food Street",
+    "phone_number": "01700000001",
+    "email": "restaurant@example.com",
+    "website": "https://restaurant.example.com",
+    "logo": "https://stokogenrestuapi.mrshakil.com/media/business/logos/logo.png",
+    "time_zone": "Asia/Dhaka",
+    "subscription": {},
+    "subscription_status": "active",
+    "joined_date": "2026-10-10T10:00:00Z",
+    "is_active": true,
+    "created_by": {},
+    "created_at": "2026-10-10T10:00:00Z",
+    "updated_at": "2026-10-21T10:00:00Z"
+  }
+}
+```
+
+Example error: `{"name": ["A business with this name already exists."]}`. While the business is expired or suspended, updates return `402`.
+
 ### Change Business Subscription
 
 `POST /api/businesses/{id}/change-subscription/`
@@ -4719,5 +4797,6 @@ The API test files cover:
 | Menu Management        | Category, item, variant, addon, modifier, combo, offer creation and ownership validation.                                                                                                                                     |
 | Plan limits            | Product, supplier, monthly sales and monthly purchase order limits (blocked at the limit, monthly reset, deleted products freed, no plan = unlimited), plan usage endpoint and its permissions. |
 | Subscription expiry    | Active and grace access, read-only `402` when expired, suspended or deactivated, account endpoints and super admins unaffected, status on login and `/me`, early renewal keeps remaining days, plan change ends the old subscription, business status filter, reminder emails command. |
+| Business profile       | Business admin edits own business (`/me` and by id, PATCH and PUT), uniqueness and time zone validation, staff read-only, other business hidden, super admin suspend and reactivate, logo upload, replace, size limit, invalid image and removal. |
 | Reports                | Dashboard (today vs yesterday, collected, open orders, tables, reservations, low stock, top items), sales totals and day/month series, payments by method/status, top items by quantity/revenue without cancelled lines, inventory value/low stock/movements/wastage, purchases without cancelled orders, role and branch scope, date validation. |
 | Permissions            | Business admin is denied super-admin plan writes; super admin is denied branch/table writes.                                                                                                                                  |
