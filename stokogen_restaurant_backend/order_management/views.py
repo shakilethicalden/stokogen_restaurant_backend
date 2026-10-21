@@ -1,7 +1,8 @@
 from django.db import transaction
 from django.utils import timezone
 from rest_framework.decorators import action
-from rest_framework import filters, serializers, status
+from rest_framework import filters, generics, serializers, status
+from rest_framework.exceptions import NotFound
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
@@ -11,10 +12,21 @@ from core.utils.pagination import BasePagination
 from core.utils.plan_limits import check_plan_limit
 from core.utils.viewsets import BaseModelViewSet
 from inventory_purchasing_management.order_stock import sync_order_stock
-from order_management.models import CustomerModel, OrderModel, PaymentModel, ReservationModel
+from order_management.loyalty import change_points, release_order_loyalty, return_redeemed
+from order_management.models import (
+    CustomerModel,
+    LoyaltySettingsModel,
+    LoyaltyTransactionModel,
+    OrderModel,
+    PaymentModel,
+    ReservationModel,
+)
 from order_management.payments import sync_payment_totals
 from order_management.serializers import (
     CustomerSerializer,
+    LoyaltyAdjustmentSerializer,
+    LoyaltySettingsSerializer,
+    LoyaltyTransactionSerializer,
     OrderSerializer,
     PaymentSerializer,
     ReservationAvailabilitySerializer,
@@ -22,7 +34,8 @@ from order_management.serializers import (
     get_user_business,
     get_user_staff,
 )
-from users_auth.models import User
+from users_auth.models import BusinessModel, User
+from users_auth.subscription_status import business_for_user
 
 
 class OrderManagementAccessMixin:
@@ -93,6 +106,26 @@ class CustomerViewSet(OrderManagementAccessMixin, BaseModelViewSet):
     def perform_create(self, serializer):
         check_plan_limit(serializer.validated_data["branch"].business, "customers")
         serializer.save()
+
+    @action(detail=True, methods=("get",), url_path="loyalty-transactions")
+    def loyalty_transactions(self, request, *args, **kwargs):
+        customer = self.get_object()
+        queryset = customer.loyalty_transactions.select_related("created_by")
+        page = self.paginate_queryset(queryset)
+        return self.get_paginated_response(LoyaltyTransactionSerializer(page, many=True).data)
+
+    @action(detail=True, methods=("post",), url_path="loyalty-adjustment")
+    @transaction.atomic
+    def loyalty_adjustment(self, request, *args, **kwargs):
+        if request.user.role not in (User.Role.BUSINESS_ADMIN, User.Role.MANAGER):
+            return Response({"detail": "Only business admins and managers can adjust points."}, status=status.HTTP_403_FORBIDDEN)
+        customer = self.get_object()
+        serializer = LoyaltyAdjustmentSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        entry = change_points(customer, serializer.validated_data["points"], LoyaltyTransactionModel.Type.ADJUSTMENT,
+                              note=serializer.validated_data["note"], user=request.user)
+        return api_response(success=True, message="Loyalty points adjusted", data=LoyaltyTransactionSerializer(entry).data,
+                            status_code=status.HTTP_201_CREATED)
 
 
 class ReservationViewSet(OrderManagementAccessMixin, BaseModelViewSet):
@@ -227,6 +260,7 @@ class OrderViewSet(OrderManagementAccessMixin, BaseModelViewSet):
 
     @transaction.atomic
     def perform_destroy(self, instance):
+        release_order_loyalty(instance, self.request.user)
         table_ids = self._table_ids(instance)
         sync_order_stock(instance, user=self.request.user, release_all=True)
         pk = instance.pk
@@ -286,6 +320,45 @@ class PaymentViewSet(OrderManagementAccessMixin, BaseModelViewSet):
     @transaction.atomic
     def perform_destroy(self, instance):
         order = OrderModel.objects.select_for_update().get(pk=instance.order_id)
+        if instance.payment_method == PaymentModel.Method.LOYALTY_POINTS and instance.status == PaymentModel.Status.COMPLETED:
+            return_redeemed(instance, self.request.user, note=f"Payment on order {order.order_number} deleted.")
         instance.delete()
         sync_payment_totals(order)
+
+
+class LoyaltySettingsView(generics.GenericAPIView):
+    """The business's loyalty settings. Staff can read them; business admins (and super admins) can change them."""
+    permission_classes = (IsAuthenticated,)
+    serializer_class = LoyaltySettingsSerializer
+
+    def get_settings(self, request):
+        user = request.user
+        if user.role == User.Role.SUPER_ADMIN:
+            business_id = request.query_params.get("business_id")
+            if not business_id:
+                raise serializers.ValidationError({"business_id": "Super admins must choose a business_id."})
+            business = BusinessModel.objects.filter(pk=serializers.UUIDField().run_validation(business_id)).first()
+        else:
+            business = business_for_user(user)
+        if not business:
+            raise NotFound("Your account is not linked to a business.")
+        settings, _ = LoyaltySettingsModel.objects.get_or_create(business=business)
+        return settings
+
+    def get(self, request, *args, **kwargs):
+        return api_response(success=True, message="Data retrieved successfully", data=self.get_serializer(self.get_settings(request)).data)
+
+    def put(self, request, *args, **kwargs):
+        return self._save(request, partial=False)
+
+    def patch(self, request, *args, **kwargs):
+        return self._save(request, partial=True)
+
+    def _save(self, request, partial):
+        if request.user.role not in (User.Role.BUSINESS_ADMIN, User.Role.SUPER_ADMIN):
+            return Response({"detail": "Only business admins can change loyalty settings."}, status=status.HTTP_403_FORBIDDEN)
+        serializer = self.get_serializer(self.get_settings(request), data=request.data, partial=partial)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return api_response(success=True, message="Loyalty settings updated", data=serializer.data)
 

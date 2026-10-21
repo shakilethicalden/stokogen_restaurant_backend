@@ -4,6 +4,7 @@ from decimal import Decimal
 from django.db.models import Sum
 from rest_framework import serializers
 
+from order_management.loyalty import sync_order_loyalty
 from order_management.models import OrderModel, PaymentModel
 
 
@@ -28,3 +29,4 @@ def sync_payment_totals(order):
     else:
         order.payment_status = OrderModel.PaymentStatus.UNPAID
     order.save(update_fields=("paid_amount", "payment_status", "updated_at"))
+    sync_order_loyalty(order)

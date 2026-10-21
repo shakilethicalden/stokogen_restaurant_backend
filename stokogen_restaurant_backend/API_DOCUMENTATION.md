@@ -4251,6 +4251,97 @@ Response body:
 
 If the order has no table, the API returns `400 Bad Request`. If another open dine-in order is already using the same table, the table is not released.
 
+## Loyalty Points
+
+Customers earn points when their orders are fully paid and can spend them as a payment. Points belong to a customer (customers are per branch). Loyalty is off until a business admin enables it.
+
+### Loyalty Settings
+
+`GET /api/loyalty-settings/`, `PATCH /api/loyalty-settings/`, `PUT /api/loyalty-settings/`
+
+Permission: business admins and staff can read; only business admins (and super admins, with `?business_id=`) can change. The settings are created with defaults the first time they are read.
+
+```json
+{
+  "is_enabled": true,
+  "earn_points": 1,
+  "earn_per_amount": "100.00",
+  "point_value": "1.00",
+  "min_redeem_points": 0,
+  "max_redeem_percent": 100
+}
+```
+
+| Field | Default | Meaning |
+| ----- | ------- | ------- |
+| `is_enabled` | `false` | Turns earning and redeeming on or off. While off, existing balances are kept and nothing is earned or reversed. |
+| `earn_points`, `earn_per_amount` | `1`, `100.00` | Earn `earn_points` for every full `earn_per_amount` paid. With the defaults, an order paid 250.00 earns 2 points. |
+| `point_value` | `1.00` | Money value of one point when redeemed. |
+| `min_redeem_points` | `0` | Fewest points that can be redeemed in one payment. |
+| `max_redeem_percent` | `100` | Points can pay at most this percent (1–100) of an order's `payable_amount`, across all points payments on it. |
+
+### Earning Points
+
+- Points are added when an order with a customer becomes `PAID`. They are based on completed payments excluding `LOYALTY_POINTS` payments, so spending points does not earn points.
+- If a payment is refunded, failed or deleted and the order is no longer fully paid, the earned points are reversed. When the order is paid again, they are earned again.
+- Deleting an order returns points redeemed on it and reverses points earned on it.
+- If the customer has already spent the points, only the points they still have are reversed.
+
+### Redeeming Points
+
+Pay with points through the payments API:
+
+`POST /api/payments/`
+
+```json
+{
+  "order_id": "order-uuid",
+  "payment_method": "LOYALTY_POINTS",
+  "loyalty_points": 40
+}
+```
+
+- `amount` is calculated as `loyalty_points × point_value` (any sent `amount` is ignored), and the payment is always `COMPLETED`.
+- The order must have a customer with enough points, loyalty must be enabled, and `min_redeem_points` and `max_redeem_percent` apply.
+- Setting the payment to `REFUNDED` or `FAILED`, or deleting it, gives the points back. Setting it back to `COMPLETED` takes them again.
+- A points payment can only change its `status` and `notes`; its amount, points and method cannot change. An order paid with points cannot change its customer until that payment is refunded.
+- Points payments appear as `LOYALTY_POINTS` in the [Payments Report](#payments-report).
+
+Example errors: `{"loyalty_points": ["The customer has only 15 points."]}`, `{"loyalty_points": ["Points can pay at most 50% (110.00) of this order."]}`, `{"payment_method": ["Loyalty points are not enabled for this business."]}`.
+
+### Customer Points History
+
+`GET /api/customers/{id}/loyalty-transactions/` (paginated, newest first)
+
+```json
+{
+  "id": "transaction-uuid",
+  "transaction_type": "REDEEM",
+  "points": -40,
+  "balance_after": 60,
+  "order_id": "order-uuid",
+  "order_number": "ORD-20261021-0001",
+  "payment_id": "payment-uuid",
+  "note": "Paid order ORD-20261021-0001.",
+  "created_by_email": "cashier@example.com",
+  "created_at": "2026-10-21T10:00:00Z"
+}
+```
+
+`transaction_type` is `EARN`, `EARN_REVERSAL`, `REDEEM`, `REDEEM_RETURN` or `ADJUSTMENT`. `order_id` becomes `null` if the order is deleted; `order_number` is kept. The current balance is the customer's `loyalty_points`.
+
+### Adjust Customer Points
+
+`POST /api/customers/{id}/loyalty-adjustment/`
+
+Permission: business admins and managers.
+
+```json
+{"points": 50, "note": "Birthday bonus"}
+```
+
+`points` can be positive or negative but not zero, and the balance cannot go below zero. `note` is required. Returns the new history entry with status `201`.
+
 ## Payments
 
 Payments record collections against a restaurant order. One order can have multiple payments, including split payments using different methods. These endpoints record payments and refund status; they do not charge a card, contact a payment provider, or send money back to a customer.
@@ -4275,8 +4366,9 @@ Deleting an order also deletes its related payment records. Deleting a payment r
 | `id`                          | Read-only | Payment UUID.                                                                                                         |
 | `order_id`                    | Yes       | Order UUID; cannot be changed to another order after creation. Returned in responses too.                             |
 | `order_number`, `branch_id` | Read-only | Taken from the associated order.                                                                                      |
-| `amount`                      | Yes       | Positive decimal with at most 10 total digits and 2 decimal places. Minimum`0.01`.                                  |
-| `payment_method`              | Yes       | `CASH`, `CARD`, `MOBILE_BANKING`, `BANK_TRANSFER`, or `OTHER`.                                              |
+| `amount`                      | Yes       | Positive decimal with at most 10 total digits and 2 decimal places. Minimum`0.01`. Not needed for `LOYALTY_POINTS` (calculated from the points). |
+| `payment_method`              | Yes       | `CASH`, `CARD`, `MOBILE_BANKING`, `BANK_TRANSFER`, `LOYALTY_POINTS`, or `OTHER`.                            |
+| `loyalty_points`              | For `LOYALTY_POINTS` | Points to redeem. See [Redeeming Points](#redeeming-points). `0` for other methods.                  |
 | `status`                      | No        | `PENDING`, `COMPLETED`, `FAILED`, or `REFUNDED`. Defaults to `COMPLETED`.                                   |
 | `transaction_reference`       | No        | Optional reference, up to 255 characters; defaults to an empty string. References are not unique or idempotency keys. |
 | `notes`                       | No        | Optional text; defaults to an empty string.                                                                           |
@@ -4798,5 +4890,6 @@ The API test files cover:
 | Plan limits            | Product, supplier, monthly sales and monthly purchase order limits (blocked at the limit, monthly reset, deleted products freed, no plan = unlimited), plan usage endpoint and its permissions. |
 | Subscription expiry    | Active and grace access, read-only `402` when expired, suspended or deactivated, account endpoints and super admins unaffected, status on login and `/me`, early renewal keeps remaining days, plan change ends the old subscription, business status filter, reminder emails command. |
 | Business profile       | Business admin edits own business (`/me` and by id, PATCH and PUT), uniqueness and time zone validation, staff read-only, other business hidden, super admin suspend and reactivate, logo upload, replace, size limit, invalid image and removal. |
+| Loyalty points         | Settings access and validation, earning when fully paid, reversal on refund, nothing while disabled, redeeming as a payment (amount from points, minimum, maximum percent, balance), refund/re-complete/delete of points payments, no earning on points, locked customer, order delete returns points, manual adjustments and history. |
 | Reports                | Dashboard (today vs yesterday, collected, open orders, tables, reservations, low stock, top items), sales totals and day/month series, payments by method/status, top items by quantity/revenue without cancelled lines, inventory value/low stock/movements/wastage, purchases without cancelled orders, role and branch scope, date validation. |
 | Permissions            | Business admin is denied super-admin plan writes; super admin is denied branch/table writes.                                                                                                                                  |

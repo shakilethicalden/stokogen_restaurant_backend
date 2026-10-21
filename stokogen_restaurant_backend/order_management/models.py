@@ -174,6 +174,7 @@ class PaymentModel(models.Model):
         CARD = "CARD", "Card"
         MOBILE_BANKING = "MOBILE_BANKING", "Mobile Banking"
         BANK_TRANSFER = "BANK_TRANSFER", "Bank Transfer"
+        LOYALTY_POINTS = "LOYALTY_POINTS", "Loyalty Points"
         OTHER = "OTHER", "Other"
 
     class Status(models.TextChoices):
@@ -185,6 +186,8 @@ class PaymentModel(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     order = models.ForeignKey("OrderModel", on_delete=models.CASCADE, related_name="payments")
     amount = models.DecimalField(max_digits=10, decimal_places=2, validators=[MinValueValidator(Decimal("0.01"))])
+    # Points spent when payment_method is LOYALTY_POINTS; amount = points x point value.
+    loyalty_points = models.PositiveIntegerField(default=0)
     payment_method = models.CharField(max_length=20, choices=Method.choices)
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.COMPLETED)
     transaction_reference = models.CharField(max_length=255, blank=True, default="")
@@ -273,3 +276,55 @@ class OrderItemModifierModel(models.Model):
 
     def __str__(self):
         return f"{self.group_name}: {self.name} (+{self.extra_price})"
+
+
+class LoyaltySettingsModel(models.Model):
+    """How a business's customers earn and spend loyalty points. Off until the business enables it."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    business = models.OneToOneField("users_auth.BusinessModel", on_delete=models.CASCADE, related_name="loyalty_settings")
+    is_enabled = models.BooleanField(default=False)
+    # Customers earn `earn_points` for every `earn_per_amount` paid.
+    earn_points = models.PositiveIntegerField(default=1)
+    earn_per_amount = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal("100.00"),
+                                          validators=[MinValueValidator(Decimal("0.01"))])
+    # Money value of one point when it is redeemed.
+    point_value = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal("1.00"),
+                                      validators=[MinValueValidator(Decimal("0.01"))])
+    min_redeem_points = models.PositiveIntegerField(default=0)
+    max_redeem_percent = models.PositiveSmallIntegerField(default=100, validators=[MinValueValidator(1), MaxValueValidator(100)])
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"Loyalty - {self.business.name}"
+
+
+class LoyaltyTransactionModel(models.Model):
+    """Every change to a customer's points, with the balance after it."""
+
+    class Type(models.TextChoices):
+        EARN = "EARN", "Earned"
+        EARN_REVERSAL = "EARN_REVERSAL", "Earned Points Reversed"
+        REDEEM = "REDEEM", "Redeemed"
+        REDEEM_RETURN = "REDEEM_RETURN", "Redeemed Points Returned"
+        ADJUSTMENT = "ADJUSTMENT", "Manual Adjustment"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    customer = models.ForeignKey("CustomerModel", on_delete=models.CASCADE, related_name="loyalty_transactions")
+    order = models.ForeignKey("OrderModel", on_delete=models.SET_NULL, related_name="loyalty_transactions", null=True, blank=True)
+    payment = models.ForeignKey("PaymentModel", on_delete=models.SET_NULL, related_name="loyalty_transactions", null=True, blank=True)
+    # Kept so history still shows the order after the order itself is deleted.
+    order_number = models.CharField(max_length=30, blank=True, default="")
+    transaction_type = models.CharField(max_length=20, choices=Type.choices)
+    points = models.IntegerField()
+    balance_after = models.PositiveIntegerField()
+    note = models.TextField(blank=True, default="")
+    created_by = models.ForeignKey("users_auth.User", on_delete=models.SET_NULL, related_name="loyalty_transactions", null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("-created_at", "id")
+
+    def __str__(self):
+        return f"{self.customer.full_name} {self.points:+d} ({self.transaction_type})"

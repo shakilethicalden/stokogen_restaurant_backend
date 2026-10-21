@@ -10,6 +10,8 @@ from inventory_purchasing_management.order_stock import sync_order_stock
 from menu_management.models import ComboMeal, MenuItem, MenuItemAddon, MenuItemVariant, ModifierOption, Offer
 from order_management.models import (
     CustomerModel,
+    LoyaltySettingsModel,
+    LoyaltyTransactionModel,
     OrderItemAddonModel,
     OrderItemModel,
     OrderItemModifierModel,
@@ -21,6 +23,7 @@ from staff_management.models import StaffModel
 from staff_management.serializers import StaffSerializer
 from users_auth.models import BusinessModel, User
 from users_auth.serializers import UserSerializer
+from order_management.loyalty import enabled_settings, points_value, redeem_for_payment, return_redeemed
 from order_management.payments import preserve_legacy_payment, sync_payment_totals
 from order_management.pricing import apply_order_pricing, validate_offer_is_usable
 from core.utils.timezones import branch_tz
@@ -366,12 +369,59 @@ class PaymentSerializer(serializers.ModelSerializer):
     order_id = serializers.PrimaryKeyRelatedField(queryset=OrderModel.objects.select_related("branch"), source="order")
     order_number = serializers.CharField(source="order.order_number", read_only=True)
     branch_id = serializers.UUIDField(source="order.branch_id", read_only=True)
+    # Not needed for LOYALTY_POINTS payments, where the amount comes from the points.
+    amount = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=Decimal("0.01"), required=False)
+    loyalty_points = serializers.IntegerField(min_value=1, required=False)
 
     class Meta:
         model = PaymentModel
-        fields = ("id", "order_id", "order_number", "branch_id", "amount", "payment_method", "status",
+        fields = ("id", "order_id", "order_number", "branch_id", "amount", "payment_method", "loyalty_points", "status",
                   "transaction_reference", "notes", "received_by", "created_at", "updated_at")
         read_only_fields = ("id", "received_by", "created_at", "updated_at")
+
+    def validate(self, attrs):
+        loyalty = PaymentModel.Method.LOYALTY_POINTS
+        method = attrs.get("payment_method", getattr(self.instance, "payment_method", None))
+        if self.instance:
+            if loyalty in (self.instance.payment_method, method):
+                if method != self.instance.payment_method:
+                    raise serializers.ValidationError({"payment_method": "A payment cannot change to or from LOYALTY_POINTS."})
+                if "amount" in attrs or "loyalty_points" in attrs:
+                    raise serializers.ValidationError({"loyalty_points": "A points payment can only change its status or notes."})
+            elif "loyalty_points" in attrs:
+                raise serializers.ValidationError({"loyalty_points": "Only LOYALTY_POINTS payments use points."})
+            return attrs
+        if method != loyalty:
+            if "loyalty_points" in attrs:
+                raise serializers.ValidationError({"loyalty_points": "Only LOYALTY_POINTS payments use points."})
+            if "amount" not in attrs:
+                raise serializers.ValidationError({"amount": "This field is required."})
+            return attrs
+        return self._validate_points_payment(attrs)
+
+    def _validate_points_payment(self, attrs):
+        order = attrs["order"]
+        settings = enabled_settings(order.branch.business)
+        if not settings:
+            raise serializers.ValidationError({"payment_method": "Loyalty points are not enabled for this business."})
+        if not order.customer_id:
+            raise serializers.ValidationError({"order_id": "Add a customer to the order before paying with points."})
+        points = attrs.get("loyalty_points")
+        if not points:
+            raise serializers.ValidationError({"loyalty_points": "Enter how many points to redeem."})
+        if points < settings.min_redeem_points:
+            raise serializers.ValidationError({"loyalty_points": f"Redeem at least {settings.min_redeem_points} points."})
+        attrs["amount"] = points_value(settings, points)
+        attrs["status"] = PaymentModel.Status.COMPLETED
+        already = order.payments.filter(
+            payment_method=PaymentModel.Method.LOYALTY_POINTS, status=PaymentModel.Status.COMPLETED,
+        ).aggregate(total=Sum("amount"))["total"] or Decimal("0.00")
+        limit = (order.payable_amount * settings.max_redeem_percent / Decimal("100")).quantize(Decimal("0.01"))
+        if already + attrs["amount"] > limit:
+            raise serializers.ValidationError(
+                {"loyalty_points": f"Points can pay at most {settings.max_redeem_percent}% ({limit}) of this order."}
+            )
+        return attrs
 
     def validate_order_id(self, order):
         if not user_can_access_branch(self.context["request"].user, order.branch):
@@ -387,6 +437,8 @@ class PaymentSerializer(serializers.ModelSerializer):
         preserve_legacy_payment(order)
         validated_data["order"] = order
         payment = PaymentModel.objects.create(received_by=self.context["request"].user, **validated_data)
+        if payment.payment_method == PaymentModel.Method.LOYALTY_POINTS:
+            redeem_for_payment(payment, self.context["request"].user)
         sync_payment_totals(order)
         return payment
 
@@ -395,9 +447,48 @@ class PaymentSerializer(serializers.ModelSerializer):
         order = OrderModel.objects.select_for_update().get(pk=instance.order_id)
         self.validate_order_id(order)
         instance = PaymentModel.objects.get(pk=instance.pk)
+        was_completed = instance.status == PaymentModel.Status.COMPLETED
         payment = super().update(instance, validated_data)
+        if payment.payment_method == PaymentModel.Method.LOYALTY_POINTS:
+            is_completed = payment.status == PaymentModel.Status.COMPLETED
+            if was_completed and not is_completed:
+                return_redeemed(payment, self.context["request"].user)
+            elif is_completed and not was_completed:
+                redeem_for_payment(payment, self.context["request"].user)
         sync_payment_totals(order)
         return payment
+
+
+class LoyaltySettingsSerializer(serializers.ModelSerializer):
+    business_id = serializers.UUIDField(read_only=True)
+
+    class Meta:
+        model = LoyaltySettingsModel
+        fields = ("business_id", "is_enabled", "earn_points", "earn_per_amount", "point_value", "min_redeem_points",
+                  "max_redeem_percent", "updated_at")
+        read_only_fields = ("business_id", "updated_at")
+
+
+class LoyaltyTransactionSerializer(serializers.ModelSerializer):
+    order_id = serializers.UUIDField(read_only=True, allow_null=True)
+    payment_id = serializers.UUIDField(read_only=True, allow_null=True)
+    created_by_email = serializers.EmailField(source="created_by.email", read_only=True, default=None)
+
+    class Meta:
+        model = LoyaltyTransactionModel
+        fields = ("id", "transaction_type", "points", "balance_after", "order_id", "order_number", "payment_id", "note",
+                  "created_by_email", "created_at")
+        read_only_fields = fields
+
+
+class LoyaltyAdjustmentSerializer(serializers.Serializer):
+    points = serializers.IntegerField()
+    note = serializers.CharField(max_length=500)
+
+    def validate_points(self, value):
+        if value == 0:
+            raise serializers.ValidationError("Points cannot be zero.")
+        return value
 
 
 class OrderItemAddonSerializer(serializers.ModelSerializer):
@@ -664,6 +755,10 @@ class OrderSerializer(BranchOwnedValidationMixin, serializers.ModelSerializer):
             if attrs.get(field, 0) < 0:
                 raise serializers.ValidationError({field: "Must be non-negative."})
         customer = attrs.get("customer", getattr(self.instance, "customer", None))
+        if self.instance and customer != self.instance.customer and self.instance.payments.filter(
+            payment_method=PaymentModel.Method.LOYALTY_POINTS, status=PaymentModel.Status.COMPLETED,
+        ).exists():
+            raise serializers.ValidationError({"customer_id": "This order was paid with the customer's points; refund that payment first."})
         tables = attrs.get("tables")
         if tables is None:
             tables = list(self.instance.tables.all()) if self.instance else []
