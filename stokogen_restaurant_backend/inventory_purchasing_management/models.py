@@ -80,6 +80,34 @@ class IngredientModel(TimeStampedModel):
         return self.name
 
 
+class RecipeIngredientModel(TimeStampedModel):
+    business = models.ForeignKey("users_auth.BusinessModel", on_delete=models.CASCADE, related_name="recipe_ingredients")
+    menu_item = models.ForeignKey("menu_management.MenuItem", on_delete=models.CASCADE, related_name="recipe_ingredients")
+    # Empty variant means the ingredient is used by every variant of the menu item.
+    variant = models.ForeignKey("menu_management.MenuItemVariant", on_delete=models.CASCADE, related_name="recipe_ingredients", null=True, blank=True)
+    ingredient = models.ForeignKey(IngredientModel, on_delete=models.PROTECT, related_name="recipe_ingredients")
+    quantity = models.DecimalField(max_digits=12, decimal_places=3)
+    note = models.TextField(null=True, blank=True)
+
+    class Meta:
+        ordering = ("menu_item__name", "ingredient__name")
+        constraints = [
+            models.UniqueConstraint(
+                fields=("menu_item", "ingredient"),
+                condition=models.Q(variant__isnull=True),
+                name="unique_recipe_ingredient_per_item",
+            ),
+            models.UniqueConstraint(
+                fields=("menu_item", "variant", "ingredient"),
+                condition=models.Q(variant__isnull=False),
+                name="unique_recipe_ingredient_per_variant",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.menu_item.name} - {self.ingredient.name}: {self.quantity}"
+
+
 class IngredientStockModel(TimeStampedModel):
     branch = models.ForeignKey("branches.BranchModel", on_delete=models.CASCADE, related_name="ingredient_stocks")
     warehouse = models.ForeignKey("branches.WarehouseModel", on_delete=models.CASCADE, related_name="ingredient_stocks")
@@ -194,6 +222,8 @@ class StockMovementModel(TimeStampedModel):
         WASTAGE = "WASTAGE", "Wastage"
         TRANSFER_IN = "TRANSFER_IN", "Transfer In"
         TRANSFER_OUT = "TRANSFER_OUT", "Transfer Out"
+        SALE = "SALE", "Sale"
+        SALE_RETURN = "SALE_RETURN", "Sale Return"
 
     branch = models.ForeignKey("branches.BranchModel", on_delete=models.CASCADE, related_name="stock_movements")
     warehouse = models.ForeignKey("branches.WarehouseModel", on_delete=models.CASCADE, related_name="stock_movements")

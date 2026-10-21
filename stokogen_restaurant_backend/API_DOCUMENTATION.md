@@ -2431,6 +2431,8 @@ Common response wrapper:
 | GET, PUT, PATCH, DELETE | `/api/ingredient-categories/{id}/`  | Retrieve, update, or delete one category.                                        |
 | GET, POST               | `/api/ingredients/`                 | List or create ingredients.                                                      |
 | GET, PUT, PATCH, DELETE | `/api/ingredients/{id}/`            | Retrieve, update, or delete one ingredient.                                      |
+| GET, POST               | `/api/recipe-ingredients/`          | List or add ingredients to a menu item recipe.                                   |
+| GET, PUT, PATCH, DELETE | `/api/recipe-ingredients/{id}/`     | Retrieve, update, or delete one recipe line.                                     |
 | GET                     | `/api/ingredient-stocks/`           | Read-only branch/warehouse stock list.                                           |
 | GET                     | `/api/ingredient-stocks/{id}/`      | Read-only stock detail.                                                          |
 | GET, POST               | `/api/purchase-orders/`             | List or create purchase orders.                                                  |
@@ -2737,6 +2739,64 @@ Response:
 
 Validation: cancelled purchases cannot be received, purchase items must belong to `purchase_ref_id`, and `received_quantity` cannot exceed the remaining quantity.
 
+### Recipe Ingredients
+
+A recipe line says how much of an ingredient one unit of a menu item uses. Leave `variant_id` empty to apply the line to every variant of the item, or set it to apply only to that variant. When a burger is ordered as the `Double` variant, both the shared lines and the `Double` lines are used.
+
+`POST /api/recipe-ingredients/`
+
+Request:
+
+```json
+{
+  "menu_item_id": "menu-item-uuid",
+  "variant_id": null,
+  "ingredient_id": "ingredient-uuid",
+  "quantity": "0.150",
+  "note": "150 g per burger"
+}
+```
+
+Response:
+
+```json
+{
+  "success": true,
+  "message": "Created successfully",
+  "data": {
+    "id": "recipe-ingredient-uuid",
+    "business_id": "business-uuid",
+    "menu_item_id": "menu-item-uuid",
+    "menu_item_name": "Burger",
+    "variant_id": null,
+    "variant_name": null,
+    "ingredient_id": "ingredient-uuid",
+    "ingredient": {"id": "ingredient-uuid", "name": "Beef", "sku": "BEEF-001", "unit": {"short_name": "kg"}},
+    "quantity": "0.150",
+    "note": "150 g per burger",
+    "created_at": "2026-10-21T10:00:00Z",
+    "updated_at": "2026-10-21T10:00:00Z"
+  }
+}
+```
+
+List filters: `menu_item_id`, `variant_id`, `ingredient_id`, `branch_id`. Search: menu item, variant, ingredient name or SKU.
+
+Validation: the menu item must be in a branch you can access, the variant must belong to the menu item, the ingredient must belong to your business, `quantity` must be greater than zero, and the same ingredient cannot be added twice to the same item/variant.
+
+#### Automatic Stock Deduction From Orders
+
+- When an order is created, recipe ingredients for all non-cancelled items are taken out of the branch's **default sale warehouse** (`is_default_sale_warehouse=true`). Combos use the recipes of their combo items multiplied by the combo item quantity.
+- Each deduction is recorded as a stock movement with `movement_type: "SALE"` and the order as its reference.
+- Editing order items, cancelling a kitchen ticket or ticket item, and deleting an order adjust stock to match. Returned stock is recorded as `SALE_RETURN` and does not change `last_purchase_price`.
+- If any ingredient is short, the order request fails with `400` and nothing is saved:
+
+```json
+{"items": ["Insufficient stock for: Beef (needs 0.300, available 0.100)."]}
+```
+
+- If the order uses recipe ingredients and the branch has no default sale warehouse, the request fails with `400`. Items without a recipe and addons do not affect stock.
+
 ### Ingredient Stock
 
 `GET /api/ingredient-stocks/?branch_id=branch-uuid&warehouse_id=warehouse-uuid`
@@ -2915,7 +2975,7 @@ Response:
 | Business ownership | Units, suppliers, categories, ingredients, purchases, GRNs, and transfers are isolated by business.                                        |
 | Branch access      | Business admins can access all own branches; staff can access only their assigned branch.                                                  |
 | Warehouse relation | `warehouse_id` must belong to the selected `branch_id`. Transfer warehouses must belong to their matching source/destination branches. |
-| Stock availability | Consumption, wastage, and completed transfers fail with`400` if source stock is insufficient.                                            |
+| Stock availability | Consumption, wastage, completed transfers, and orders that use recipe ingredients fail with `400` if source stock is insufficient.         |
 | Auto numbers       | Purchase order, GRN, and transfer numbers are generated automatically per business and date.                                               |
 
 ## Order Management
@@ -3242,7 +3302,7 @@ Typical order flow:
 3. Create the order with `items`. Each item references either a menu item/variant or a combo.
 4. Addons are submitted under each item. The API snapshots addon name and price.
 5. The API generates `order_number`, calculates `subtotal`, item totals, `payable_amount`, and `payment_status`.
-6. Kitchen tracks each order item using `kitchen_status`.
+6. Kitchen tracks each order item using `kitchen_status`. Recipe ingredients are deducted from the branch's default sale warehouse; see [Recipe Ingredients](#recipe-ingredients).
 7. The logged-in user is stored automatically as `order_by`. Record payments through `/api/payments/`; completed payments determine `paid_amount` and `payment_status`.
 8. For dine-in orders, the selected table must be `AVAILABLE`. After order creation, the table becomes `OCCUPIED` so another dine-in order cannot be created on that table until it is released.
 9. On creation, any selected table becomes `OCCUPIED`, including when the order is paid upfront; the order response includes this updated status. Payment completion or refunds do not release the table, and ordinary order edits preserve its status. Staff release the table manually after service by calling `/api/orders/{id}/release-table/`.
@@ -3911,6 +3971,6 @@ The API test files cover:
 | Order Management       | Customer CRUD, reservation CRUD, order CRUD, branch scope, staff scope, multiple tables, order number sequencing, item/addon pricing, payment status, occupied table blocking, table release endpoint, and table status sync. |
 | Payments               | CRUD, nested order payments, pending/completed/refunded totals, overpayment rollback, legacy balances, immutable order links, branch/staff scope, super admin write denial, authentication, filtering, and table occupancy.   |
 | Kitchen Management     | Auto kitchen ticket creation from orders, ticket queue, ticket/item status actions, staff assignment tracking, status logs, dashboard counts, and super admin write denial.                                                   |
-| Inventory & Purchasing | Unit, supplier, category, ingredient creation, purchase order totals, GRN stock receiving, consumption, wastage, completed branch transfer, insufficient stock rejection, and super admin write denial.                       |
+| Inventory & Purchasing | Unit, supplier, category, ingredient creation, purchase order totals, GRN stock receiving, consumption, wastage, completed branch transfer, insufficient stock rejection, super admin write denial, recipe CRUD/validation, and order stock deduction/return (variants, combos, edits, kitchen cancel, delete). |
 | Menu Management        | Category, item, variant, addon, modifier, combo, offer creation and ownership validation.                                                                                                                                     |
 | Permissions            | Business admin is denied super-admin plan writes; super admin is denied branch/table writes.                                                                                                                                  |

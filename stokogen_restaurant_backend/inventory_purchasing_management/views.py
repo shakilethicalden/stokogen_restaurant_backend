@@ -14,6 +14,7 @@ from inventory_purchasing_management.models import (
     InventoryConsumptionModel,
     KitchenWastageModel,
     PurchaseOrderModel,
+    RecipeIngredientModel,
     SupplierModel,
     UnitModel,
 )
@@ -26,6 +27,7 @@ from inventory_purchasing_management.serializers import (
     InventoryConsumptionSerializer,
     KitchenWastageSerializer,
     PurchaseOrderSerializer,
+    RecipeIngredientSerializer,
     SupplierSerializer,
     UnitSerializer,
     get_user_business,
@@ -126,6 +128,26 @@ class IngredientViewSet(InventoryAccessMixin, BaseModelViewSet):
             if value:
                 queryset = queryset.filter(**{param: value})
         return self.scope_business(queryset)
+
+
+class RecipeIngredientViewSet(InventoryAccessMixin, BaseModelViewSet):
+    serializer_class = RecipeIngredientSerializer
+    search_fields = ("menu_item__name", "variant__name", "ingredient__name", "ingredient__sku")
+    ordering_fields = ("quantity", "created_at", "menu_item__name", "ingredient__name")
+    ordering = ("menu_item__name", "ingredient__name")
+
+    def get_queryset(self):
+        queryset = RecipeIngredientModel.objects.select_related(
+            "business", "menu_item", "menu_item__category", "variant", "ingredient", "ingredient__unit",
+        )
+        for param in ("menu_item_id", "variant_id", "ingredient_id"):
+            value = self.request.query_params.get(param)
+            if value:
+                queryset = queryset.filter(**{param: serializers.UUIDField().run_validation(value)})
+        branch_id = self.request.query_params.get("branch_id")
+        if branch_id:
+            queryset = queryset.filter(menu_item__category__branch_id=serializers.UUIDField().run_validation(branch_id))
+        return self.scope_branch(queryset, branch_path="menu_item__category__branch__")
 
 
 class IngredientStockViewSet(InventoryAccessMixin, BaseModelViewSet):

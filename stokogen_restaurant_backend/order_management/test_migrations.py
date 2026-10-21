@@ -5,7 +5,7 @@ from django.test import TransactionTestCase
 
 class OrderTablesMigrationTests(TransactionTestCase):
     def test_existing_single_table_order_is_preserved(self):
-        previous = [("order_management", "0002_initial")]
+        previous = [("order_management", "0003_paymentmodel")]
         target = [("order_management", "0004_remove_order_table")]
         executor = MigrationExecutor(connection)
         latest = executor.loader.graph.leaf_nodes()

@@ -8,6 +8,7 @@ from branches.models import TableModel
 from core.utils.pagination import BasePagination
 from core.utils.plan_limits import get_plan_limit
 from core.utils.viewsets import BaseModelViewSet
+from inventory_purchasing_management.order_stock import sync_order_stock
 from order_management.models import CustomerModel, OrderModel, PaymentModel, ReservationModel
 from order_management.payments import sync_payment_totals
 from order_management.serializers import (
@@ -241,6 +242,7 @@ class OrderViewSet(OrderManagementAccessMixin, BaseModelViewSet):
     @transaction.atomic
     def perform_destroy(self, instance):
         table_ids = self._table_ids(instance)
+        sync_order_stock(instance, user=self.request.user, release_all=True)
         pk = instance.pk
         instance.delete()
         for table_id in table_ids:

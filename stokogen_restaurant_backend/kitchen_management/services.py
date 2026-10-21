@@ -7,6 +7,7 @@ from kitchen_management.models import (
     KitchenTicketItemModel,
     KitchenTicketModel,
 )
+from inventory_purchasing_management.order_stock import sync_order_stock
 from order_management.models import OrderItemModel
 
 
@@ -130,5 +131,7 @@ def update_ticket_item_status(ticket_item, status, user=None, note=None):
             changed_by=user if getattr(user, "is_authenticated", False) else None,
             note=note,
         )
+        if KitchenTicketItemModel.Status.CANCELLED in (previous_status, status):
+            sync_order_stock(ticket_item.ticket.order, user=user)
     refresh_ticket_status(ticket_item.ticket)
     return ticket_item

@@ -5,6 +5,7 @@ from rest_framework import serializers
 
 from branches.models import BranchModel, TableModel
 from branches.serializers import BranchLiteSerializer, BranchSerializer, TableLiteSerializer
+from inventory_purchasing_management.order_stock import sync_order_stock
 from menu_management.models import ComboMeal, MenuItem, MenuItemAddon, MenuItemVariant
 from order_management.models import (
     CustomerModel,
@@ -537,6 +538,7 @@ class OrderSerializer(BranchOwnedValidationMixin, serializers.ModelSerializer):
         from kitchen_management.services import sync_kitchen_ticket_for_order
 
         sync_kitchen_ticket_for_order(order)
+        sync_order_stock(order, user=request.user if request else None)
         return order
 
     @transaction.atomic
@@ -562,4 +564,6 @@ class OrderSerializer(BranchOwnedValidationMixin, serializers.ModelSerializer):
         from kitchen_management.services import sync_kitchen_ticket_for_order
 
         sync_kitchen_ticket_for_order(instance)
+        request = self.context.get("request")
+        sync_order_stock(instance, user=request.user if request else None)
         return instance

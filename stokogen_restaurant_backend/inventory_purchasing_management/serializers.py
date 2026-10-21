@@ -17,11 +17,13 @@ from inventory_purchasing_management.models import (
     KitchenWastageModel,
     PurchaseOrderItemModel,
     PurchaseOrderModel,
+    RecipeIngredientModel,
     StockMovementModel,
     SupplierModel,
     UnitModel,
 )
 from inventory_purchasing_management.stock import decrease_stock, get_stock, increase_stock
+from menu_management.models import MenuItem, MenuItemVariant
 from users_auth.models import BusinessModel, User
 from users_auth.serializers import UserSerializer
 
@@ -162,6 +164,49 @@ class IngredientSerializer(InventoryValidationMixin, serializers.ModelSerializer
                 duplicate = duplicate.exclude(pk=self.instance.pk)
             if duplicate.exists():
                 raise serializers.ValidationError({field: f"Ingredient {field} already exists."})
+        return attrs
+
+
+class RecipeIngredientSerializer(InventoryValidationMixin, serializers.ModelSerializer):
+    business_id = serializers.UUIDField(source="business.id", read_only=True)
+    menu_item_id = serializers.PrimaryKeyRelatedField(
+        queryset=MenuItem.objects.select_related("category", "category__branch"), source="menu_item",
+    )
+    menu_item_name = serializers.CharField(source="menu_item.name", read_only=True)
+    variant_id = serializers.PrimaryKeyRelatedField(
+        queryset=MenuItemVariant.objects.all(), source="variant", required=False, allow_null=True,
+    )
+    variant_name = serializers.CharField(source="variant.name", read_only=True, default=None)
+    ingredient_id = serializers.PrimaryKeyRelatedField(queryset=IngredientModel.objects.all(), source="ingredient")
+    ingredient = IngredientSerializer(read_only=True)
+
+    class Meta:
+        model = RecipeIngredientModel
+        fields = ("id", "business_id", "menu_item_id", "menu_item_name", "variant_id", "variant_name", "ingredient_id",
+                  "ingredient", "quantity", "note", "created_at", "updated_at")
+        read_only_fields = ("id", "business_id", "menu_item_name", "variant_name", "ingredient", "created_at", "updated_at")
+        validators = []
+
+    def validate(self, attrs):
+        business = self.user_business()
+        menu_item = attrs.get("menu_item", getattr(self.instance, "menu_item", None))
+        variant = attrs.get("variant", getattr(self.instance, "variant", None))
+        ingredient = attrs.get("ingredient", getattr(self.instance, "ingredient", None))
+        branch = menu_item.category.branch
+        if branch.business_id != business.id:
+            raise serializers.ValidationError({"menu_item_id": "This menu item does not belong to your business."})
+        self.validate_branch(branch, "menu_item_id")
+        if variant and variant.food_item_id != menu_item.id:
+            raise serializers.ValidationError({"variant_id": "Variant must belong to the selected menu item."})
+        self.validate_business_object(ingredient, "ingredient_id")
+        if attrs.get("quantity", getattr(self.instance, "quantity", None)) <= 0:
+            raise serializers.ValidationError({"quantity": "Quantity must be greater than zero."})
+        duplicate = RecipeIngredientModel.objects.filter(menu_item=menu_item, variant=variant, ingredient=ingredient)
+        if self.instance:
+            duplicate = duplicate.exclude(pk=self.instance.pk)
+        if duplicate.exists():
+            raise serializers.ValidationError({"ingredient_id": "This ingredient is already in the recipe."})
+        attrs["business"] = business
         return attrs
 
 

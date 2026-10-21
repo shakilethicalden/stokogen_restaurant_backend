@@ -15,13 +15,15 @@ def get_stock(branch, warehouse, ingredient):
     return stock
 
 
-def increase_stock(*, branch, warehouse, ingredient, quantity, unit_cost, movement_type, reference=None, note=None, user=None):
+def increase_stock(*, branch, warehouse, ingredient, quantity, unit_cost, movement_type, reference=None, note=None, user=None,
+                   is_purchase=True):
     stock = get_stock(branch, warehouse, ingredient)
     old_value = stock.quantity * stock.avg_cost
     added_value = quantity * unit_cost
     new_quantity = stock.quantity + quantity
     stock.quantity = new_quantity
-    stock.last_purchase_price = unit_cost
+    if is_purchase:
+        stock.last_purchase_price = unit_cost
     stock.avg_cost = (old_value + added_value) / new_quantity if new_quantity else Decimal("0.00")
     stock.save(update_fields=("quantity", "avg_cost", "last_purchase_price", "updated_at"))
     create_movement(branch, warehouse, ingredient, movement_type, quantity, unit_cost, reference, note, user)
