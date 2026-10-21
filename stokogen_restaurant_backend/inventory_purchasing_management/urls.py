@@ -13,6 +13,7 @@ from inventory_purchasing_management.views import (
     RecipeIngredientViewSet,
     StockAdjustmentViewSet,
     StockMovementViewSet,
+    SupplierPaymentViewSet,
     SupplierViewSet,
     UnitViewSet,
 )
@@ -27,6 +28,7 @@ router.register("ingredient-stocks", IngredientStockViewSet, basename="ingredien
 router.register("stock-movements", StockMovementViewSet, basename="stock-movements")
 router.register("stock-adjustments", StockAdjustmentViewSet, basename="stock-adjustments")
 router.register("purchase-orders", PurchaseOrderViewSet, basename="purchase-orders")
+router.register("supplier-payments", SupplierPaymentViewSet, basename="supplier-payments")
 router.register("goods-received", GoodsReceivedViewSet, basename="goods-received")
 router.register("inventory-consumptions", InventoryConsumptionViewSet, basename="inventory-consumptions")
 router.register("kitchen-wastages", KitchenWastageViewSet, basename="kitchen-wastages")

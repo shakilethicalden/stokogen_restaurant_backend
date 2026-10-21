@@ -2603,7 +2603,11 @@ Common response wrapper:
 | GET, POST               | `/api/ingredient-units/`            | List or create ingredient units.                                                 |
 | GET, PUT, PATCH, DELETE | `/api/ingredient-units/{id}/`       | Retrieve, update, or delete one unit.                                            |
 | GET, POST               | `/api/suppliers/`                   | List or create suppliers.                                                        |
-| GET, PUT, PATCH, DELETE | `/api/suppliers/{id}/`              | Retrieve, update, or delete one supplier.                                        |
+| GET, PUT, PATCH, DELETE | `/api/suppliers/{id}/`              | Retrieve, update, or delete one supplier. `current_balance` is calculated.       |
+| GET                     | `/api/suppliers/{id}/statement/`    | Purchases and payments with a running balance. See [Supplier Statement](#supplier-statement). |
+| GET, POST               | `/api/supplier-payments/`           | List or record supplier payments. See [Supplier Payments](#supplier-payments).   |
+| GET                     | `/api/supplier-payments/{id}/`      | Retrieve one supplier payment. Payments cannot be edited or deleted.             |
+| POST                    | `/api/supplier-payments/{id}/void/` | Void a payment with a reason.                                                    |
 | GET, POST               | `/api/ingredient-categories/`       | List or create ingredient categories.                                            |
 | GET, PUT, PATCH, DELETE | `/api/ingredient-categories/{id}/`  | Retrieve, update, or delete one category.                                        |
 | GET, POST               | `/api/ingredients/`                 | List or create ingredients.                                                      |
@@ -2617,7 +2621,7 @@ Common response wrapper:
 | GET, POST               | `/api/stock-adjustments/`           | List or create manual stock corrections. See [Stock Adjustments](#stock-adjustments). |
 | GET                     | `/api/stock-adjustments/{id}/`      | Retrieve one adjustment. Adjustments cannot be edited or deleted.                |
 | GET, POST               | `/api/purchase-orders/`             | List or create purchase orders.                                                  |
-| GET, PUT, PATCH, DELETE | `/api/purchase-orders/{id}/`        | Retrieve, update, or delete one purchase order.                                  |
+| GET, PUT, PATCH, DELETE | `/api/purchase-orders/{id}/`        | Retrieve, update, or delete one purchase order. `paid_amount` comes from supplier payments. |
 | GET, POST               | `/api/goods-received/`              | List or receive purchase order items into stock.                                 |
 | GET                     | `/api/goods-received/{id}/`         | Retrieve one GRN record. GRNs cannot be edited or deleted; use a stock adjustment to correct stock. |
 | GET, POST               | `/api/inventory-consumptions/`      | List or create kitchen/production consumption.                                   |
@@ -2863,6 +2867,107 @@ Response:
   }
 }
 ```
+
+### Supplier Balance and Payments
+
+`current_balance` is what the business owes the supplier. It is always recalculated from the records:
+
+`current_balance = opening_balance + payable of confirmed purchase orders − completed supplier payments`
+
+- Confirmed purchase orders are `ORDERED`, `PARTIAL_RECEIVED` and `RECEIVED`. `DRAFT` and `CANCELLED` orders are not owed.
+- A purchase order's `paid_amount` and `payment_status` (`UNPAID`, `PARTIAL`, `PAID`) come from its completed payments.
+- `paid_amount` can still be sent when creating a confirmed purchase order; it is recorded as an `OTHER` payment. On update, sending `paid_amount` returns `400`; use `/api/supplier-payments/`.
+- A purchase order with completed payments cannot change supplier, be set back to `DRAFT` or `CANCELLED`, or have its payable amount reduced below what is already paid. Void its payments first. It also cannot be deleted.
+- Changing a supplier's `opening_balance`, or deleting an unpaid purchase order, recalculates the balance.
+- A negative balance means the supplier owes the business (for example after an advance).
+
+#### Supplier Payments
+
+`GET /api/supplier-payments/`, `GET /api/supplier-payments/{id}/`, `POST /api/supplier-payments/`, `POST /api/supplier-payments/{id}/void/`
+
+Payments are created and read only; a wrong payment is voided, never edited or deleted. Creating and voiding is allowed for business admins, managers and inventory managers (others get `403`).
+
+Pay a purchase order:
+
+```json
+{
+  "purchase_order_id": "purchase-order-uuid",
+  "amount": "20.00",
+  "payment_method": "BANK_TRANSFER",
+  "payment_date": "2026-10-21",
+  "transaction_reference": "TRX-1001",
+  "note": "First installment"
+}
+```
+
+Pay on account (against the supplier's total balance, business admins only):
+
+```json
+{
+  "supplier_id": "supplier-uuid",
+  "amount": "30.00",
+  "payment_method": "CASH"
+}
+```
+
+| Field | Notes |
+| ----- | ----- |
+| `purchase_order_id` | Optional. The order must be confirmed and in a branch you can access. The amount cannot be more than its due (`payable_amount - paid_amount`). |
+| `supplier_id` | Required without `purchase_order_id`; optional with it (must match the order's supplier). On-account amounts cannot be more than the supplier's balance. |
+| `amount` | Greater than zero. |
+| `payment_method` | `CASH`, `BANK_TRANSFER`, `CHEQUE`, `MOBILE_BANKING`, `CARD`, or `OTHER`. |
+| `payment_date` | Optional, defaults to today in the business time zone. |
+
+Response (`201`):
+
+```json
+{
+  "id": "payment-uuid",
+  "payment_number": "SPY-20261021-0001",
+  "supplier": {"id": "supplier-uuid", "name": "Fresh Supplier"},
+  "purchase_order": {"id": "purchase-order-uuid", "purchase_number": "PUR-20261021-0001"},
+  "amount": "20.00",
+  "payment_method": "BANK_TRANSFER",
+  "payment_date": "2026-10-21",
+  "status": "COMPLETED",
+  "transaction_reference": "TRX-1001",
+  "note": "First installment",
+  "created_by_email": "owner@example.com",
+  "voided_at": null,
+  "voided_by_email": null,
+  "void_reason": "",
+  "created_at": "2026-10-21T10:00:00Z"
+}
+```
+
+Void a payment: `POST /api/supplier-payments/{id}/void/` with `{"reason": "Cheque bounced"}`. The payment becomes `VOID`, and the purchase order and supplier balance are recalculated. Voiding twice returns `400`. Only business admins can void on-account payments.
+
+List filters: `supplier_id`, `purchase_order_id`, `status`, `payment_method`, `date_from`/`date_to` (on `payment_date`), `search`. Business admins see all payments of the business; branch staff see only payments for purchase orders of their branch.
+
+#### Supplier Statement
+
+`GET /api/suppliers/{id}/statement/?date_from=2026-10-01&date_to=2026-10-31`
+
+Dates are optional. Available to business admins, managers and inventory managers.
+
+```json
+{
+  "supplier": {"id": "supplier-uuid", "name": "Fresh Supplier"},
+  "date_from": "2026-10-01",
+  "date_to": "2026-10-31",
+  "opening_balance": "100.00",
+  "total_purchases": "70.00",
+  "total_payments": "50.00",
+  "closing_balance": "120.00",
+  "entries": [
+    {"date": "2026-10-01", "type": "PURCHASE", "reference": "PUR-20261001-0001", "purchase_order_id": "po-uuid", "debit": "55.00", "credit": "0.00", "balance": "155.00"},
+    {"date": "2026-10-05", "type": "PAYMENT", "reference": "SPY-20261005-0001", "purchase_order_id": "po-uuid", "debit": "0.00", "credit": "50.00", "balance": "105.00"},
+    {"date": "2026-10-10", "type": "PURCHASE", "reference": "PUR-20261010-0001", "purchase_order_id": "po-uuid-2", "debit": "15.00", "credit": "0.00", "balance": "120.00"}
+  ]
+}
+```
+
+`opening_balance` here is the balance at the start of `date_from` (the supplier's opening balance plus everything before it). Purchases use `purchase_date`, payments use `payment_date`; void payments and draft or cancelled orders are not listed.
 
 ### Goods Received
 
@@ -3246,6 +3351,7 @@ Response:
 | Branch access      | Business admins can access all own branches; staff can access only their assigned branch.                                                  |
 | Warehouse relation | `warehouse_id` must belong to the selected `branch_id`. Transfer warehouses must belong to their matching source/destination branches. |
 | Stock availability | Consumption, wastage, completed transfers, and orders that use recipe ingredients fail with `400` if source stock is insufficient.         |
+| Supplier balances  | Supplier `current_balance` and purchase order `paid_amount`/`payment_status` are recalculated from purchase orders and supplier payments. See [Supplier Balance and Payments](#supplier-balance-and-payments). |
 | History            | GRNs, consumption, wastage and stock adjustments are create-only, and completed transfers cannot be deleted, so stock always matches its movement history. Correct mistakes with a stock adjustment. |
 | Auto numbers       | Purchase order, GRN, and transfer numbers are generated automatically per business and date.                                               |
 
@@ -4533,7 +4639,7 @@ The API test files cover:
 | Order Management       | Customer CRUD, reservation CRUD, order CRUD, branch scope, staff scope, multiple tables, order number sequencing, item/addon/modifier pricing, modifier group min/max/required/default rules, payment status, occupied table blocking, table release endpoint, table status sync, branch VAT calculation, offer discounts (code/id, caps, item/category restriction, minimum amount, invalid offers), recalculation on update, reservation overlap blocking, past/opening-hours checks, hold-window table status, seating a reservation, occupied tables kept on cancel, no-show, and table availability. |
 | Payments               | CRUD, nested order payments, pending/completed/refunded totals, overpayment rollback, legacy balances, immutable order links, branch/staff scope, super admin write denial, authentication, filtering, and table occupancy.   |
 | Kitchen Management     | Auto kitchen ticket creation from orders, ticket queue, ticket/item status actions, staff assignment tracking, status logs, dashboard counts, and super admin write denial.                                                   |
-| Inventory & Purchasing | Unit, supplier, category, ingredient creation, purchase order totals, GRN stock receiving, consumption, wastage, completed branch transfer, insufficient stock rejection, super admin write denial, recipe CRUD/validation, order stock deduction/return (variants, combos, edits, kitchen cancel, delete), stock adjustments (add/remove/count, costing, permissions, immutable), stock movement history and date filters, low-stock list/filter, low-stock email alert once per drop, and blocked edits/deletes of GRN, consumption, wastage and completed transfers. |
+| Inventory & Purchasing | Unit, supplier, category, ingredient creation, purchase order totals, GRN stock receiving, consumption, wastage, completed branch transfer, insufficient stock rejection, super admin write denial, recipe CRUD/validation, order stock deduction/return (variants, combos, edits, kitchen cancel, delete), stock adjustments (add/remove/count, costing, permissions, immutable), stock movement history and date filters, low-stock list/filter, low-stock email alert once per drop, blocked edits/deletes of GRN, consumption, wastage and completed transfers, supplier payments against orders and on account (due/owed limits, permissions, branch scope, void), purchase order paid_amount and protection rules, supplier balance recalculation, and supplier statement with running balance. |
 | Menu Management        | Category, item, variant, addon, modifier, combo, offer creation and ownership validation.                                                                                                                                     |
 | Reports                | Dashboard (today vs yesterday, collected, open orders, tables, reservations, low stock, top items), sales totals and day/month series, payments by method/status, top items by quantity/revenue without cancelled lines, inventory value/low stock/movements/wastage, purchases without cancelled orders, role and branch scope, date validation. |
 | Permissions            | Business admin is denied super-admin plan writes; super admin is denied branch/table writes.                                                                                                                                  |

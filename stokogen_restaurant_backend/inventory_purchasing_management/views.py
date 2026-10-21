@@ -1,3 +1,4 @@
+from django.db import transaction
 from django.db.models import F, Q
 from rest_framework.decorators import action
 from rest_framework import filters, serializers, status
@@ -5,6 +6,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from branches.models import BranchModel
+from core.utils.api_response import api_response
 from core.utils.pagination import BasePagination
 from core.utils.periods import LocalPeriod
 from core.utils.viewsets import BaseModelViewSet
@@ -21,6 +23,7 @@ from inventory_purchasing_management.models import (
     StockAdjustmentModel,
     StockMovementModel,
     SupplierModel,
+    SupplierPaymentModel,
     UnitModel,
 )
 from inventory_purchasing_management.serializers import (
@@ -35,13 +38,18 @@ from inventory_purchasing_management.serializers import (
     RecipeIngredientSerializer,
     StockAdjustmentSerializer,
     StockMovementSerializer,
+    SupplierPaymentSerializer,
+    SupplierPaymentVoidSerializer,
     SupplierSerializer,
+    SupplierStatementQuerySerializer,
     UnitSerializer,
     get_user_business,
 )
+from inventory_purchasing_management.supplier_ledger import supplier_statement, sync_supplier_balance
 from users_auth.models import User
 
 ADJUSTMENT_ROLES = (User.Role.BUSINESS_ADMIN, User.Role.MANAGER, User.Role.INVENTORY_MANAGER, User.Role.WAREHOUSE_INCHARGE)
+PAYMENT_ROLES = (User.Role.BUSINESS_ADMIN, User.Role.MANAGER, User.Role.INVENTORY_MANAGER)
 
 
 def low_stock(queryset):
@@ -116,6 +124,15 @@ class SupplierViewSet(InventoryAccessMixin, BaseModelViewSet):
 
     def get_queryset(self):
         return self.scope_business(SupplierModel.objects.all())
+
+    @action(detail=True, methods=("get",), url_path="statement")
+    def statement(self, request, *args, **kwargs):
+        if request.user.role not in PAYMENT_ROLES + (User.Role.SUPER_ADMIN,):
+            return Response({"detail": "You do not have access to supplier statements."}, status=status.HTTP_403_FORBIDDEN)
+        query = SupplierStatementQuerySerializer(data=request.query_params)
+        query.is_valid(raise_exception=True)
+        data = supplier_statement(self.get_object(), query.validated_data.get("date_from"), query.validated_data.get("date_to"))
+        return api_response(success=True, message="Supplier statement retrieved successfully", data=data)
 
 
 class IngredientCategoryViewSet(InventoryAccessMixin, BaseModelViewSet):
@@ -260,6 +277,64 @@ class PurchaseOrderViewSet(InventoryAccessMixin, BaseModelViewSet):
             if value:
                 queryset = queryset.filter(**{param: value})
         return self.scope_branch(queryset)
+
+    @transaction.atomic
+    def perform_destroy(self, instance):
+        # Orders with payments or received goods are protected and cannot be deleted.
+        supplier = instance.supplier
+        instance.delete()
+        sync_supplier_balance(supplier)
+
+
+class SupplierPaymentViewSet(InventoryAccessMixin, BaseModelViewSet):
+    """Create and read only; a wrong payment is voided, never edited or deleted."""
+    serializer_class = SupplierPaymentSerializer
+    http_method_names = ("get", "post", "head", "options")
+    search_fields = ("payment_number", "supplier__name", "purchase_order__purchase_number", "transaction_reference", "note")
+    ordering_fields = ("payment_date", "amount", "created_at")
+    ordering = ("-payment_date", "-created_at", "id")
+
+    def get_queryset(self):
+        queryset = SupplierPaymentModel.objects.select_related("supplier", "purchase_order", "created_by", "voided_by")
+        params = self.request.query_params
+        for param in ("supplier_id", "purchase_order_id"):
+            if params.get(param):
+                queryset = queryset.filter(**{param: serializers.UUIDField().run_validation(params[param])})
+        for param in ("status", "payment_method"):
+            if params.get(param):
+                queryset = queryset.filter(**{param: params[param]})
+        if params.get("date_from"):
+            queryset = queryset.filter(payment_date__gte=serializers.DateField().run_validation(params["date_from"]))
+        if params.get("date_to"):
+            queryset = queryset.filter(payment_date__lte=serializers.DateField().run_validation(params["date_to"]))
+        if self.request.user.role in (User.Role.SUPER_ADMIN, User.Role.BUSINESS_ADMIN):
+            return self.scope_business(queryset)
+        # Branch staff only see payments for their branch's purchase orders.
+        return self.scope_branch(queryset, branch_path="purchase_order__branch__")
+
+    def _check_role(self):
+        if self.request.user.role not in PAYMENT_ROLES:
+            return Response(
+                {"detail": "Only business admins, managers and inventory managers can manage supplier payments."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        return None
+
+    def create(self, request, *args, **kwargs):
+        return self._check_role() or super().create(request, *args, **kwargs)
+
+    @action(detail=True, methods=("post",), url_path="void")
+    def void(self, request, *args, **kwargs):
+        denied = self._check_role()
+        if denied:
+            return denied
+        payment = self.get_object()
+        if not payment.purchase_order_id and request.user.role != User.Role.BUSINESS_ADMIN:
+            return Response({"detail": "Only business admins can void on-account payments."}, status=status.HTTP_403_FORBIDDEN)
+        serializer = SupplierPaymentVoidSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        payment = serializer.save(payment, request.user)
+        return api_response(success=True, message="Supplier payment voided", data=self.get_serializer(payment).data)
 
 
 class GoodsReceivedViewSet(InventoryAccessMixin, BaseModelViewSet):

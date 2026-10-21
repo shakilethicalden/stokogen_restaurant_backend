@@ -173,6 +173,55 @@ class PurchaseOrderModel(TimeStampedModel):
         return f"{prefix}{next_number:04d}"
 
 
+class SupplierPaymentModel(TimeStampedModel):
+    """Money paid to a supplier, against one purchase order or on account. Voided instead of edited or deleted."""
+
+    class Method(models.TextChoices):
+        CASH = "CASH", "Cash"
+        BANK_TRANSFER = "BANK_TRANSFER", "Bank Transfer"
+        CHEQUE = "CHEQUE", "Cheque"
+        MOBILE_BANKING = "MOBILE_BANKING", "Mobile Banking"
+        CARD = "CARD", "Card"
+        OTHER = "OTHER", "Other"
+
+    class Status(models.TextChoices):
+        COMPLETED = "COMPLETED", "Completed"
+        VOID = "VOID", "Void"
+
+    business = models.ForeignKey("users_auth.BusinessModel", on_delete=models.CASCADE, related_name="supplier_payments")
+    payment_number = models.CharField(max_length=30, editable=False)
+    supplier = models.ForeignKey(SupplierModel, on_delete=models.PROTECT, related_name="payments")
+    purchase_order = models.ForeignKey(
+        PurchaseOrderModel, on_delete=models.PROTECT, related_name="payments", null=True, blank=True
+    )
+    amount = models.DecimalField(max_digits=12, decimal_places=2)
+    payment_method = models.CharField(max_length=20, choices=Method.choices)
+    payment_date = models.DateField()
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.COMPLETED)
+    transaction_reference = models.CharField(max_length=255, blank=True, default="")
+    note = models.TextField(blank=True, default="")
+    created_by = models.ForeignKey("users_auth.User", on_delete=models.SET_NULL, related_name="supplier_payments", null=True, blank=True)
+    voided_at = models.DateTimeField(null=True, blank=True)
+    voided_by = models.ForeignKey("users_auth.User", on_delete=models.SET_NULL, related_name="voided_supplier_payments", null=True, blank=True)
+    void_reason = models.TextField(blank=True, default="")
+
+    class Meta:
+        ordering = ("-payment_date", "-created_at", "id")
+        unique_together = ("business", "payment_number")
+        constraints = [models.CheckConstraint(condition=models.Q(amount__gt=0), name="supplier_payment_amount_positive")]
+
+    def __str__(self):
+        return f"{self.payment_number} - {self.supplier.name} - {self.amount}"
+
+    @classmethod
+    def generate_payment_number(cls, business):
+        date_part = business_localdate(business).strftime("%Y%m%d")
+        prefix = f"SPY-{date_part}-"
+        last = cls.objects.select_for_update().filter(business=business, payment_number__startswith=prefix).order_by("-payment_number").first()
+        next_number = int(last.payment_number.rsplit("-", 1)[-1]) + 1 if last else 1
+        return f"{prefix}{next_number:04d}"
+
+
 class PurchaseOrderItemModel(TimeStampedModel):
     purchase_order = models.ForeignKey(PurchaseOrderModel, on_delete=models.CASCADE, related_name="items")
     ingredient = models.ForeignKey(IngredientModel, on_delete=models.PROTECT, related_name="purchase_items")

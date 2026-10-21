@@ -1,11 +1,12 @@
 from decimal import Decimal
 
 from django.db import transaction
+from django.utils import timezone
 from rest_framework import serializers
 
 from branches.models import BranchModel, WarehouseModel
 from branches.serializers import BranchLiteSerializer, WarehouseSerializer
-from core.utils.timezones import branch_localdate
+from core.utils.timezones import branch_localdate, business_localdate
 from inventory_purchasing_management.models import (
     BranchTransferItemModel,
     BranchTransferModel,
@@ -22,9 +23,17 @@ from inventory_purchasing_management.models import (
     StockAdjustmentModel,
     StockMovementModel,
     SupplierModel,
+    SupplierPaymentModel,
     UnitModel,
 )
 from inventory_purchasing_management.stock import decrease_stock, get_stock, increase_stock
+from inventory_purchasing_management.supplier_ledger import (
+    CONFIRMED_STATUSES,
+    completed_payments,
+    supplier_owed,
+    sync_purchase_order_payments,
+    sync_supplier_balance,
+)
 from menu_management.models import MenuItem, MenuItemVariant
 from users_auth.models import BusinessModel, User
 from users_auth.serializers import UserSerializer
@@ -118,6 +127,16 @@ class SupplierSerializer(InventoryValidationMixin, serializers.ModelSerializer):
     def create(self, validated_data):
         validated_data["current_balance"] = validated_data.get("opening_balance", Decimal("0.00"))
         return super().create(validated_data)
+
+    @transaction.atomic
+    def update(self, instance, validated_data):
+        supplier = super().update(instance, validated_data)
+        return sync_supplier_balance(supplier)
+
+
+class SupplierLiteSerializer(serializers.Serializer):
+    id = serializers.UUIDField()
+    name = serializers.CharField()
 
 
 class IngredientCategorySerializer(InventoryValidationMixin, serializers.ModelSerializer):
@@ -350,6 +369,8 @@ class PurchaseOrderSerializer(InventoryValidationMixin, serializers.ModelSeriali
     supplier_id = serializers.PrimaryKeyRelatedField(queryset=SupplierModel.objects.all(), source="supplier")
     items = PurchaseOrderItemSerializer(many=True)
     payable_amount = serializers.DecimalField(max_digits=12, decimal_places=2, read_only=True)
+    # Create only, recorded as a supplier payment. Later payments use /api/supplier-payments/.
+    paid_amount = serializers.DecimalField(max_digits=12, decimal_places=2, min_value=Decimal("0"), required=False)
     created_by = UserSerializer(read_only=True)
 
     class Meta:
@@ -371,8 +392,24 @@ class PurchaseOrderSerializer(InventoryValidationMixin, serializers.ModelSeriali
         self.validate_business_object(attrs.get("supplier"), "supplier_id")
         for item in attrs.get("items", []):
             self.validate_business_object(item["ingredient"], "ingredient_id")
+        self._validate_payments(attrs)
         attrs["business"] = business
         return attrs
+
+    def _validate_payments(self, attrs):
+        status_value = attrs.get("status", getattr(self.instance, "status", PurchaseOrderModel.Status.DRAFT))
+        if self.instance is None:
+            if attrs.get("paid_amount") and status_value not in CONFIRMED_STATUSES:
+                raise serializers.ValidationError({"paid_amount": "Only a confirmed (ORDERED) purchase order can be paid."})
+            return
+        if "paid_amount" in attrs:
+            raise serializers.ValidationError({"paid_amount": "Use /api/supplier-payments/ to record payments."})
+        if not completed_payments(purchase_order=self.instance).exists():
+            return
+        if "supplier" in attrs and attrs["supplier"].pk != self.instance.supplier_id:
+            raise serializers.ValidationError({"supplier_id": "A purchase order with payments cannot change supplier."})
+        if status_value not in CONFIRMED_STATUSES:
+            raise serializers.ValidationError({"status": "A purchase order with payments must stay confirmed. Void its payments first."})
 
     def _set_totals(self, po):
         subtotal = Decimal("0.00")
@@ -381,14 +418,12 @@ class PurchaseOrderSerializer(InventoryValidationMixin, serializers.ModelSeriali
             item.save(update_fields=("total_price", "updated_at"))
             subtotal += item.total_price
         po.subtotal = subtotal
-        payable = po.payable_amount
-        if po.paid_amount <= 0:
-            po.payment_status = PurchaseOrderModel.PaymentStatus.UNPAID
-        elif po.paid_amount < payable:
-            po.payment_status = PurchaseOrderModel.PaymentStatus.PARTIAL
-        else:
-            po.payment_status = PurchaseOrderModel.PaymentStatus.PAID
-        po.save(update_fields=("subtotal", "payment_status", "updated_at"))
+        po.save(update_fields=("subtotal", "updated_at"))
+        sync_purchase_order_payments(po)
+        if po.paid_amount > po.payable_amount:
+            raise serializers.ValidationError(
+                {"subtotal": f"The payable amount cannot be less than the {po.paid_amount} already paid."}
+            )
 
     @transaction.atomic
     def create(self, validated_data):
@@ -396,15 +431,27 @@ class PurchaseOrderSerializer(InventoryValidationMixin, serializers.ModelSeriali
         validated_data["created_by"] = self.context["request"].user
         validated_data["purchase_number"] = PurchaseOrderModel.generate_purchase_number(validated_data["business"])
         validated_data.setdefault("purchase_date", branch_localdate(validated_data["branch"]))
+        paid_amount = validated_data.pop("paid_amount", None)
         po = PurchaseOrderModel.objects.create(**validated_data)
         for item in items:
             PurchaseOrderItemModel.objects.create(purchase_order=po, **item)
         self._set_totals(po)
+        if paid_amount:
+            if paid_amount > po.payable_amount:
+                raise serializers.ValidationError({"paid_amount": "Paid amount cannot be more than the payable amount."})
+            SupplierPaymentModel.objects.create(
+                business=po.business, payment_number=SupplierPaymentModel.generate_payment_number(po.business),
+                supplier=po.supplier, purchase_order=po, amount=paid_amount, payment_method=SupplierPaymentModel.Method.OTHER,
+                payment_date=po.purchase_date, note="Recorded when the purchase order was created.", created_by=po.created_by,
+            )
+            sync_purchase_order_payments(po)
+        sync_supplier_balance(po.supplier)
         return po
 
     @transaction.atomic
     def update(self, instance, validated_data):
         items = validated_data.pop("items", None)
+        previous_supplier = instance.supplier
         for field, value in validated_data.items():
             setattr(instance, field, value)
         instance.save()
@@ -413,6 +460,9 @@ class PurchaseOrderSerializer(InventoryValidationMixin, serializers.ModelSeriali
             for item in items:
                 PurchaseOrderItemModel.objects.create(purchase_order=instance, **item)
         self._set_totals(instance)
+        sync_supplier_balance(instance.supplier)
+        if previous_supplier.pk != instance.supplier_id:
+            sync_supplier_balance(previous_supplier)
         return instance
 
 
@@ -486,6 +536,7 @@ class GoodsReceivedSerializer(InventoryValidationMixin, serializers.ModelSeriali
         elif any(item.received_quantity > 0 for item in all_items):
             po.status = PurchaseOrderModel.Status.PARTIAL_RECEIVED
         po.save(update_fields=("status", "updated_at"))
+        sync_supplier_balance(po.supplier)
         return grn
 
 
@@ -617,3 +668,105 @@ class BranchTransferSerializer(InventoryValidationMixin, serializers.ModelSerial
             increase_stock(branch=transfer.to_branch, warehouse=transfer.to_warehouse, ingredient=item.ingredient,
                            quantity=item.quantity, unit_cost=item.unit_cost, movement_type=StockMovementModel.MovementType.TRANSFER_IN,
                            reference=transfer, note=transfer.notes, user=transfer.created_by)
+
+
+class SupplierPaymentPurchaseOrderSerializer(serializers.Serializer):
+    id = serializers.UUIDField()
+    purchase_number = serializers.CharField()
+
+
+class SupplierPaymentSerializer(InventoryValidationMixin, serializers.ModelSerializer):
+    supplier_id = serializers.PrimaryKeyRelatedField(
+        queryset=SupplierModel.objects.all(), source="supplier", write_only=True, required=False,
+    )
+    purchase_order_id = serializers.PrimaryKeyRelatedField(
+        queryset=PurchaseOrderModel.objects.select_related("branch", "supplier"), source="purchase_order",
+        write_only=True, required=False, allow_null=True,
+    )
+    supplier = SupplierLiteSerializer(read_only=True)
+    purchase_order = SupplierPaymentPurchaseOrderSerializer(read_only=True)
+    payment_date = serializers.DateField(required=False)
+    created_by_email = serializers.EmailField(source="created_by.email", read_only=True, default=None)
+    voided_by_email = serializers.EmailField(source="voided_by.email", read_only=True, default=None)
+
+    class Meta:
+        model = SupplierPaymentModel
+        fields = ("id", "payment_number", "supplier_id", "purchase_order_id", "supplier", "purchase_order", "amount",
+                  "payment_method", "payment_date", "status", "transaction_reference", "note", "created_by_email",
+                  "voided_at", "voided_by_email", "void_reason", "created_at")
+        read_only_fields = ("id", "payment_number", "supplier", "purchase_order", "status", "created_by_email",
+                            "voided_at", "voided_by_email", "void_reason", "created_at")
+
+    def validate(self, attrs):
+        business = self.user_business()
+        po = attrs.get("purchase_order")
+        supplier = attrs.get("supplier")
+        if attrs["amount"] <= 0:
+            raise serializers.ValidationError({"amount": "Amount must be greater than zero."})
+        if po:
+            self.validate_business_object(po, "purchase_order_id")
+            self.validate_branch(po.branch, "purchase_order_id")
+            if supplier and supplier.pk != po.supplier_id:
+                raise serializers.ValidationError({"supplier_id": "The purchase order belongs to another supplier."})
+            if po.status not in CONFIRMED_STATUSES:
+                raise serializers.ValidationError({"purchase_order_id": f"A {po.status} purchase order cannot be paid."})
+            attrs["supplier"] = po.supplier
+        elif not supplier:
+            raise serializers.ValidationError({"supplier_id": "Send supplier_id, purchase_order_id, or both."})
+        elif self.context["request"].user.role != User.Role.BUSINESS_ADMIN:
+            raise serializers.ValidationError({"purchase_order_id": "Only business admins can pay a supplier on account."})
+        self.validate_business_object(attrs["supplier"], "supplier_id")
+        attrs["business"] = business
+        return attrs
+
+    @transaction.atomic
+    def create(self, validated_data):
+        po = validated_data.get("purchase_order")
+        supplier = SupplierModel.objects.select_for_update().get(pk=validated_data["supplier"].pk)
+        if po:
+            po = PurchaseOrderModel.objects.select_for_update().get(pk=po.pk)
+            due = po.payable_amount - po.paid_amount
+            if validated_data["amount"] > due:
+                raise serializers.ValidationError({"amount": f"Amount is more than the {due} due on this purchase order."})
+        else:
+            owed = supplier_owed(supplier)
+            if validated_data["amount"] > owed:
+                raise serializers.ValidationError({"amount": f"Amount is more than the {owed} owed to this supplier."})
+        validated_data.setdefault("payment_date", business_localdate(validated_data["business"]))
+        payment = SupplierPaymentModel.objects.create(
+            payment_number=SupplierPaymentModel.generate_payment_number(validated_data["business"]),
+            created_by=self.context["request"].user, **validated_data,
+        )
+        if po:
+            sync_purchase_order_payments(po)
+        sync_supplier_balance(supplier)
+        return payment
+
+
+class SupplierPaymentVoidSerializer(serializers.Serializer):
+    reason = serializers.CharField(max_length=500)
+
+    @transaction.atomic
+    def save(self, payment, user):
+        payment = SupplierPaymentModel.objects.select_for_update().get(pk=payment.pk)
+        if payment.status == SupplierPaymentModel.Status.VOID:
+            raise serializers.ValidationError({"status": "This payment is already void."})
+        payment.status = SupplierPaymentModel.Status.VOID
+        payment.voided_at = timezone.now()
+        payment.voided_by = user
+        payment.void_reason = self.validated_data["reason"]
+        payment.save(update_fields=("status", "voided_at", "voided_by", "void_reason", "updated_at"))
+        if payment.purchase_order_id:
+            sync_purchase_order_payments(PurchaseOrderModel.objects.select_for_update().get(pk=payment.purchase_order_id))
+        sync_supplier_balance(payment.supplier)
+        return payment
+
+
+class SupplierStatementQuerySerializer(serializers.Serializer):
+    date_from = serializers.DateField(required=False)
+    date_to = serializers.DateField(required=False)
+
+    def validate(self, attrs):
+        if attrs.get("date_from") and attrs.get("date_to") and attrs["date_from"] > attrs["date_to"]:
+            raise serializers.ValidationError({"date_from": "date_from cannot be after date_to."})
+        return attrs

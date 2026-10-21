@@ -16,6 +16,7 @@ from inventory_purchasing_management.models import (
     StockAdjustmentModel,
     StockMovementModel,
     SupplierModel,
+    SupplierPaymentModel,
     UnitModel,
 )
 
@@ -29,6 +30,7 @@ for model in (
     IngredientStockModel,
     PurchaseOrderModel,
     PurchaseOrderItemModel,
+    SupplierPaymentModel,
     GoodsReceivedModel,
     GoodsReceivedItemModel,
     StockMovementModel,
