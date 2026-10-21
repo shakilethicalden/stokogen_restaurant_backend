@@ -14,7 +14,10 @@ STATUSES = (ACTIVE, GRACE, EXPIRED, SUSPENDED, NONE)
 READ_ONLY_STATUSES = (EXPIRED, SUSPENDED)
 
 
-def grace_period():
+def grace_period(subscription=None):
+    """Free trials end without a grace period."""
+    if subscription is not None and subscription.is_trial:
+        return timedelta(0)
     return timedelta(days=settings.SUBSCRIPTION_GRACE_DAYS)
 
 
@@ -40,7 +43,7 @@ def subscription_state(business, now=None):
         status = EXPIRED
     elif end_date is None or now < end_date:
         status = ACTIVE
-    elif now < end_date + grace_period():
+    elif now < end_date + grace_period(subscription):
         status = GRACE
     else:
         status = EXPIRED
@@ -53,8 +56,9 @@ def subscription_state(business, now=None):
     return {
         "status": status,
         "plan_name": subscription.plan.name if subscription else None,
+        "is_trial": bool(subscription and subscription.is_trial),
         "end_date": end_date,
-        "grace_ends_at": end_date + grace_period() if end_date else None,
+        "grace_ends_at": end_date + grace_period(subscription) if end_date else None,
         "days_left": days_left,
         "read_only": status in READ_ONLY_STATUSES,
     }
@@ -65,11 +69,13 @@ def subscription_status_q(status, now=None):
     now = now or timezone.now()
     grace_start = now - grace_period()
     usable = Q(is_active=True, subscription__isnull=False, subscription__is_active=True)
+    paid_grace_over = Q(subscription__is_trial=False, subscription__end_date__lte=grace_start)
+    trial_over = Q(subscription__is_trial=True, subscription__end_date__lte=now)
     return {
         SUSPENDED: Q(is_active=False),
         NONE: Q(is_active=True, subscription__isnull=True),
         ACTIVE: usable & (Q(subscription__end_date__isnull=True) | Q(subscription__end_date__gt=now)),
-        GRACE: usable & Q(subscription__end_date__lte=now, subscription__end_date__gt=grace_start),
+        GRACE: usable & Q(subscription__is_trial=False, subscription__end_date__lte=now, subscription__end_date__gt=grace_start),
         EXPIRED: Q(is_active=True, subscription__isnull=False)
-        & (Q(subscription__is_active=False) | Q(subscription__end_date__lte=grace_start)),
+        & (Q(subscription__is_active=False) | paid_grace_over | trial_over),
     }[status]

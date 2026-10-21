@@ -120,6 +120,7 @@ class KitchenManagementAPITests(APITestCase):
         response = self.client.get(f"/api/kitchen-dashboard/?branch_id={self.branch.pk}")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data["data"]["new_tickets"], 1)
+        self.assertEqual(self.client.post("/api/kitchen-dashboard/", {}, format="json").status_code, status.HTTP_405_METHOD_NOT_ALLOWED)
 
         self.client.force_authenticate(self.super_admin)
         ticket = KitchenTicketModel.objects.get()

@@ -1,8 +1,12 @@
 asgiref==3.12.1
+channels==4.3.2
+channels-redis==4.3.0
+daphne==4.2.3
 Django==6.1.1
 django-cors-headers==4.9.0
 djangorestframework==3.18.1
 djangorestframework_simplejwt==5.5.1
+drf-spectacular==0.30.0
 gunicorn==26.2.0
 pillow==12.3.0
 psycopg2-binary==2.9.13

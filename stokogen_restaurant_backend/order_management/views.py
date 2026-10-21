@@ -1,5 +1,10 @@
+import logging
+
 from django.db import transaction
+from django.http import HttpResponse
 from django.utils import timezone
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import OpenApiResponse, extend_schema
 from rest_framework.decorators import action
 from rest_framework import filters, generics, serializers, status
 from rest_framework.exceptions import NotFound
@@ -22,6 +27,7 @@ from order_management.models import (
     ReservationModel,
 )
 from order_management.payments import sync_payment_totals
+from order_management.receipts import build_receipt, email_receipt, render_receipt_html
 from order_management.serializers import (
     CustomerSerializer,
     LoyaltyAdjustmentSerializer,
@@ -30,12 +36,15 @@ from order_management.serializers import (
     OrderSerializer,
     PaymentSerializer,
     ReservationAvailabilitySerializer,
+    ReceiptEmailSerializer,
     ReservationSerializer,
     get_user_business,
     get_user_staff,
 )
 from users_auth.models import BusinessModel, User
 from users_auth.subscription_status import business_for_user
+
+logger = logging.getLogger(__name__)
 
 
 class OrderManagementAccessMixin:
@@ -296,6 +305,37 @@ class OrderViewSet(OrderManagementAccessMixin, BaseModelViewSet):
                 "table_status": TableModel.TableStatus.AVAILABLE,
             },
         })
+
+
+    @extend_schema(responses={200: OpenApiTypes.OBJECT})
+    @action(detail=True, methods=("get",), url_path="receipt")
+    def receipt(self, request, *args, **kwargs):
+        return api_response(success=True, message="Receipt retrieved successfully", data=build_receipt(self.get_object(), request))
+
+    @extend_schema(responses={(200, "text/html"): OpenApiResponse(OpenApiTypes.STR, description="Printable receipt page")})
+    @action(detail=True, methods=("get",), url_path="receipt/print")
+    def receipt_print(self, request, *args, **kwargs):
+        return HttpResponse(render_receipt_html(build_receipt(self.get_object(), request)), content_type="text/html; charset=utf-8")
+
+    @extend_schema(request=ReceiptEmailSerializer, responses={200: OpenApiTypes.OBJECT})
+    @action(detail=True, methods=("post",), url_path="receipt/email")
+    def receipt_email(self, request, *args, **kwargs):
+        if not self._user_can_write():
+            return Response(
+                {"detail": "Only business admins and active branch staff can email receipts."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        order = self.get_object()
+        serializer = ReceiptEmailSerializer(data=request.data, context={"order": order})
+        serializer.is_valid(raise_exception=True)
+        recipient = serializer.validated_data["email"]
+        try:
+            email_receipt(build_receipt(order, request), recipient)
+        except Exception:
+            logger.exception("Could not email receipt for order %s", order.pk)
+            return api_response(success=False, message="The receipt email could not be sent. Try again later.",
+                                status_code=status.HTTP_503_SERVICE_UNAVAILABLE)
+        return api_response(success=True, message=f"Receipt sent to {recipient}", data={"email": recipient})
 
 
 class PaymentViewSet(OrderManagementAccessMixin, BaseModelViewSet):

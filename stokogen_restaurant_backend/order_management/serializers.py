@@ -991,3 +991,16 @@ class OrderSerializer(BranchOwnedValidationMixin, serializers.ModelSerializer):
         request = self.context.get("request")
         sync_order_stock(instance, user=request.user if request else None)
         return instance
+
+
+class ReceiptEmailSerializer(serializers.Serializer):
+    """Defaults to the order customer's email."""
+    email = serializers.EmailField(required=False)
+
+    def validate(self, attrs):
+        if not attrs.get("email"):
+            customer = self.context["order"].customer
+            if not customer or not customer.email:
+                raise serializers.ValidationError({"email": "This order's customer has no email. Enter an email address."})
+            attrs["email"] = customer.email
+        return attrs

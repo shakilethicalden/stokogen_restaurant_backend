@@ -1,7 +1,10 @@
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import extend_schema
 from rest_framework import generics
 from rest_framework.permissions import IsAuthenticated
 
 from core.utils.api_response import api_response
+from core.utils.currencies import currency_info
 from core.utils.periods import LocalPeriod
 from reports import services
 from reports.scope import INVENTORY_ROLES, SALES_ROLES, ReportQuerySerializer, report_branches
@@ -12,13 +15,17 @@ class ReportView(generics.GenericAPIView):
     allowed_roles = SALES_ROLES
     message = "Report retrieved successfully"
 
+    @extend_schema(parameters=[ReportQuerySerializer], responses={200: OpenApiTypes.OBJECT})
     def get(self, request, *args, **kwargs):
         query = ReportQuerySerializer(data=request.query_params)
         query.is_valid(raise_exception=True)
         params = query.validated_data
         branches = report_branches(request.user, params, self.allowed_roles)
         period = LocalPeriod(branches, params.get("date_from"), params.get("date_to"))
-        return api_response(success=True, message=self.message, data=self.build(branches, period, params))
+        data = self.build(branches, period, params)
+        # Branches in one report belong to one business (super admins pick one), so they share its currency.
+        data["currency"] = currency_info(branches[0].business.currency) if branches else None
+        return api_response(success=True, message=self.message, data=data)
 
     def build(self, branches, period, params):
         raise NotImplementedError

@@ -1,3 +1,5 @@
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import extend_schema
 from rest_framework import filters, serializers, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
@@ -232,9 +234,11 @@ class KitchenTicketItemViewSet(KitchenAccessMixin, BaseModelViewSet):
         return api_response(success=True, message="Kitchen staff unassigned successfully", data=self.get_serializer(item).data)
 
 
-class KitchenDashboardViewSet(KitchenAccessMixin, viewsets.ViewSet):
+class KitchenDashboardViewSet(viewsets.ViewSet):
+    """Read-only ticket counts; ticket scoping comes from KitchenTicketViewSet."""
     permission_classes = (IsAuthenticated,)
 
+    @extend_schema(parameters=[KitchenDashboardSerializer], responses={200: OpenApiTypes.OBJECT})
     def list(self, request):
         queryset = KitchenTicketViewSet()
         queryset.request = request

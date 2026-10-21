@@ -52,14 +52,18 @@ class AccountSecurityAPITests(APITestCase):
         }, format="json")
 
     def test_temporary_password_must_be_changed_first(self):
-        registered = self.client.post("/api/auth/register/business-admin/", {
-            "email": "new@example.com", "business_name": "New Place", "contact_person": "Owner",
-            "business_address": "Road 1", "business_phone_number": "01700000009", "business_email": "place@example.com",
-        }, format="json")
+        with self.captureOnCommitCallbacks(execute=True):
+            registered = self.client.post("/api/auth/register/business-admin/", {
+                "email": "new@example.com", "business_name": "New Place", "contact_person": "Owner",
+                "business_address": "Road 1", "business_phone_number": "01700000009", "business_email": "place@example.com",
+            }, format="json")
         self.assertEqual(registered.status_code, status.HTTP_201_CREATED, registered.data)
         self.assertTrue(registered.data["user"]["must_change_password"])
+        self.assertEqual(mail.outbox[-1].to, ["new@example.com"])
+        self.assertIn("New Place", mail.outbox[-1].body)
+        self.assertNotIn("12345678", mail.outbox[-1].body)
 
-        login = self.login("new@example.com", "12345678")
+        login = self.login("new@example.com", re.search(r"Temporary password: (\S+)", mail.outbox[-1].body).group(1))
         self.assertTrue(login["user"]["must_change_password"])
         self.authed(login["tokens"]["access"])
         blocked = self.client.get("/api/branches/")

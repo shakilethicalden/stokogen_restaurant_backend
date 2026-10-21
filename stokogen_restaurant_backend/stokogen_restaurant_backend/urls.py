@@ -14,6 +14,17 @@ urlpatterns = [
     path("api/", include("reports.urls")),
 ]
 
+if settings.API_DOCS_PUBLIC:
+    from drf_spectacular.views import SpectacularAPIView, SpectacularRedocView, SpectacularSwaggerView
+
+    import users_auth.schema  # noqa: F401  registers the JWT scheme
+
+    urlpatterns += [
+        path("api/schema/", SpectacularAPIView.as_view(), name="schema"),
+        path("api/docs/", SpectacularSwaggerView.as_view(url_name="schema"), name="swagger-ui"),
+        path("api/redoc/", SpectacularRedocView.as_view(url_name="schema"), name="redoc"),
+    ]
+
 if settings.DEBUG:
     from django.views.static import serve
     from django.conf.urls.static import static

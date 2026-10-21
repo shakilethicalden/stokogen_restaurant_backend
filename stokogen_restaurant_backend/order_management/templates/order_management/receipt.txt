@@ -1,0 +1,22 @@
+{% autoescape off %}{{ receipt.business.name }}{% if receipt.branch.name %} - {{ receipt.branch.name }}{% endif %}
+Receipt {{ receipt.receipt_number }}
+{{ ordered_at }}
+
+{% for item in receipt.items %}{{ item.quantity }} x {{ item.name }}    {{ item.total_price }}
+{% for addon in item.addons %}  + {{ addon.name }}
+{% endfor %}{% for modifier in item.modifiers %}  {{ modifier.group }}: {{ modifier.name }}
+{% endfor %}{% endfor %}
+Subtotal: {{ receipt.subtotal }}{% if receipt.discount_amount != "0.00" %}
+Discount: -{{ receipt.discount_amount }}{% endif %}{% if receipt.tax_amount != "0.00" %}
+VAT: {{ receipt.tax_amount }}{% endif %}{% if receipt.service_charge != "0.00" %}
+Service charge: {{ receipt.service_charge }}{% endif %}{% if receipt.delivery_charge != "0.00" %}
+Delivery charge: {{ receipt.delivery_charge }}{% endif %}
+Total: {{ receipt.total }} {{ receipt.currency.code }}
+Paid: {{ receipt.paid_amount }} {{ receipt.currency.code }}{% if receipt.due_amount != "0.00" %}
+Due: {{ receipt.due_amount }} {{ receipt.currency.code }}{% endif %}{% if receipt.loyalty %}
+
+Points earned: {{ receipt.loyalty.points_earned }}
+Points balance: {{ receipt.loyalty.points_balance }}{% endif %}
+
+Thank you for visiting!
+{% endautoescape %}

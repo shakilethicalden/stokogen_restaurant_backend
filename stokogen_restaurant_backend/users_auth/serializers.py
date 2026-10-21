@@ -1,25 +1,33 @@
+import logging
 from datetime import timedelta
 
+from django.conf import settings
 from django.contrib.auth import authenticate
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.core.mail import send_mail
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 from rest_framework import serializers
 from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
 from rest_framework_simplejwt.tokens import RefreshToken
 
-from core.utils.timezones import validate_time_zone
+from core.utils.currencies import DEFAULT_CURRENCY, currency_info, validate_currency
+from core.utils.timezones import business_tz, validate_time_zone
 from core.utils.plan_limits import (
     PLAN_LIMIT_LABELS,
     PLAN_LIMIT_TYPES
 )
 
+from .account_emails import LEGACY_DEFAULT_PASSWORD, send_login_details, set_temporary_password
 from .authentication import PASSWORD_STAMP_CLAIM, password_stamp
 from .models import BusinessModel, CouponModel, PasswordOTPModel, PlanLimitModel, PlanModel, SubscriptionModel, User
 from .otp import get_verified_otp, issue_otp, verify_otp
-from .subscription_status import business_for_user, subscription_state
+from .subscription_status import ACTIVE, business_for_user, subscription_state
+
+logger = logging.getLogger(__name__)
 
 
 class UserSerializer(serializers.ModelSerializer):
@@ -32,6 +40,7 @@ class UserSerializer(serializers.ModelSerializer):
 class SubscriptionStateSerializer(serializers.Serializer):
     status = serializers.CharField()
     plan_name = serializers.CharField(allow_null=True)
+    is_trial = serializers.BooleanField()
     end_date = serializers.DateTimeField(allow_null=True)
     grace_ends_at = serializers.DateTimeField(allow_null=True)
     days_left = serializers.IntegerField(allow_null=True)
@@ -134,8 +143,6 @@ class SuperAdminRegisterSerializer(serializers.ModelSerializer):
 
 
 class BusinessAdminRegisterSerializer(serializers.Serializer):
-    DEFAULT_PASSWORD = "12345678"
-
     email = serializers.EmailField()
     business_name = serializers.CharField(max_length=100)
     contact_person = serializers.CharField(max_length=100)
@@ -144,6 +151,7 @@ class BusinessAdminRegisterSerializer(serializers.Serializer):
     business_email = serializers.EmailField()
     business_website = serializers.URLField(required=False, allow_blank=True, allow_null=True)
     time_zone = serializers.CharField(required=False, default="UTC", validators=[validate_time_zone])
+    currency = serializers.CharField(required=False, default=DEFAULT_CURRENCY)
     plan_id = serializers.PrimaryKeyRelatedField(
         queryset=PlanModel.objects.all(),
         source="plan",
@@ -158,6 +166,9 @@ class BusinessAdminRegisterSerializer(serializers.Serializer):
         if User.objects.filter(username__iexact=value).exists():
             raise serializers.ValidationError("A user with this email already exists.")
         return value
+
+    def validate_currency(self, value):
+        return validate_currency(value)
 
     def validate_business_name(self, value):
         if BusinessModel.objects.filter(name__iexact=value).exists():
@@ -203,6 +214,7 @@ class BusinessAdminRegisterSerializer(serializers.Serializer):
             "email": validated_data.pop("business_email"),
             "website": validated_data.pop("business_website", None) or None,
             "time_zone": validated_data.pop("time_zone"),
+            "currency": validated_data.pop("currency"),
         }
 
         user = User(
@@ -210,9 +222,9 @@ class BusinessAdminRegisterSerializer(serializers.Serializer):
             role=User.Role.BUSINESS_ADMIN,
         )
         user.username = user.email
-        user.set_password(self.DEFAULT_PASSWORD)
-        user.must_change_password = True
+        password = set_temporary_password(user)
         user.save()
+        send_login_details(user, password, business_data["name"], "business admin")
 
         subscription = None
         if plan:
@@ -265,6 +277,10 @@ class LoginSerializer(serializers.Serializer):
             raise serializers.ValidationError("Invalid email or password.")
         if not user.is_active:
             raise serializers.ValidationError("This account is inactive.")
+        if attrs["password"] == LEGACY_DEFAULT_PASSWORD and not user.must_change_password:
+            # Accounts made before temporary passwords were emailed share this password.
+            user.must_change_password = True
+            user.save(update_fields=("must_change_password",))
         attrs["user"] = user
         return attrs
 
@@ -600,6 +616,7 @@ class SubscriptionSerializer(serializers.ModelSerializer):
     plan = PlanSerializer(read_only=True)
     user = UserSerializer(read_only=True)
     coupon = CouponSerializer(read_only=True)
+    granted_by = UserSerializer(read_only=True)
 
     class Meta:
         model = SubscriptionModel
@@ -614,6 +631,8 @@ class SubscriptionSerializer(serializers.ModelSerializer):
             "start_date",
             "end_date",
             "is_active",
+            "is_trial",
+            "granted_by",
         )
         read_only_fields = fields
 
@@ -622,6 +641,7 @@ class BusinessSerializer(serializers.ModelSerializer):
     created_by = UserSerializer(read_only=True)
     subscription = SubscriptionSerializer(read_only=True)
     subscription_status = serializers.SerializerMethodField()
+    currency_symbol = serializers.SerializerMethodField()
 
     class Meta:
         model = BusinessModel
@@ -635,6 +655,8 @@ class BusinessSerializer(serializers.ModelSerializer):
             "website",
             "logo",
             "time_zone",
+            "currency",
+            "currency_symbol",
             "subscription",
             "subscription_status",
             "joined_date",
@@ -645,8 +667,11 @@ class BusinessSerializer(serializers.ModelSerializer):
         )
         read_only_fields = fields
         
-    def get_subscription_status(self, obj):
+    def get_subscription_status(self, obj) -> str:
         return subscription_state(obj)["status"]
+
+    def get_currency_symbol(self, obj) -> str:
+        return currency_info(obj.currency)["symbol"]
 
 
 class BusinessUpdateSerializer(serializers.ModelSerializer):
@@ -659,17 +684,22 @@ class BusinessUpdateSerializer(serializers.ModelSerializer):
     phone_number = serializers.CharField(max_length=15)
     email = serializers.EmailField()
     time_zone = serializers.CharField(validators=[validate_time_zone])
+    # Optional so clients that predate currency can still PUT the profile.
+    currency = serializers.CharField(required=False)
     logo = serializers.ImageField(required=False, allow_null=True)
 
     class Meta:
         model = BusinessModel
-        fields = ("name", "contact_person", "address", "phone_number", "email", "website", "time_zone", "logo", "is_active")
+        fields = ("name", "contact_person", "address", "phone_number", "email", "website", "time_zone", "currency", "logo", "is_active")
         validators = []
 
     def validate_is_active(self, value):
         if self.context["request"].user.role != User.Role.SUPER_ADMIN and value != self.instance.is_active:
             raise serializers.ValidationError("Only super admins can suspend or reactivate a business.")
         return value
+
+    def validate_currency(self, value):
+        return validate_currency(value)
 
     def validate_logo(self, value):
         if value and value.size > self.MAX_LOGO_BYTES:
@@ -702,6 +732,7 @@ class BusinessLiteSerializer(serializers.ModelSerializer):
             "email",
             "phone_number",
             "time_zone",
+            "currency",
             "is_active",
         )
         read_only_fields = fields
@@ -770,6 +801,65 @@ class BusinessSubscriptionChangeSerializer(serializers.Serializer):
         self.over_limit_usages = []
         return business
 
+
+class BusinessTrialGrantSerializer(serializers.Serializer):
+    """A super admin gives a business a plan for free for a number of days."""
+    plan_id = serializers.PrimaryKeyRelatedField(queryset=PlanModel.objects.all(), source="plan")
+    days = serializers.IntegerField(min_value=1, required=False)
+
+    def validate_days(self, value):
+        if value > settings.TRIAL_MAX_DAYS:
+            raise serializers.ValidationError(f"A trial can be at most {settings.TRIAL_MAX_DAYS} days.")
+        return value
+
+    def validate(self, attrs):
+        business = self.context["business"]
+        if not business.owner:
+            raise serializers.ValidationError({"business": "Business has no owner."})
+        current = business.subscription
+        if current and not current.is_trial and subscription_state(business)["status"] == ACTIVE:
+            raise serializers.ValidationError(
+                {"business": "This business already has an active paid subscription. A trial can be given before it subscribes or after the subscription ends."}
+            )
+        attrs.setdefault("days", settings.TRIAL_DEFAULT_DAYS)
+        return attrs
+
+    @transaction.atomic
+    def save(self, **kwargs):
+        business = self.context["business"]
+        plan, days = self.validated_data["plan"], self.validated_data["days"]
+        now = timezone.now()
+        self.previous_subscription = business.subscription
+        # A new trial replaces whatever the business had; running subscriptions end now.
+        running = business.owner.subscriptions.filter(is_active=True)
+        running.filter(Q(end_date__isnull=True) | Q(end_date__gt=now)).update(end_date=now)
+        running.update(is_active=False)
+        self.subscription = SubscriptionModel.objects.create(
+            user=business.owner, plan=plan, original_price=0, discount_amount=0, final_price=0,
+            end_date=now + timedelta(days=days), is_trial=True, granted_by=self.context["request"].user,
+        )
+        business.plan = plan
+        business.subscription = self.subscription
+        business.save(update_fields=("plan", "subscription", "updated_at"))
+        transaction.on_commit(lambda: send_trial_email(business, self.subscription))
+        return business
+
+
+def send_trial_email(business, subscription):
+    if not business.owner.email:
+        return
+    end = timezone.localtime(subscription.end_date, business_tz(business))
+    try:
+        send_mail(
+            f"Your free {subscription.plan.name} trial has started",
+            f"{business.name} now has a free trial of the {subscription.plan.name} plan until {end:%Y-%m-%d %H:%M}.\n\n"
+            "Choose a plan before it ends to keep full access. When the trial ends your data stays safe but becomes "
+            "read-only until you subscribe.",
+            settings.DEFAULT_FROM_EMAIL,
+            [business.owner.email],
+        )
+    except Exception:
+        logger.exception("Could not send the trial email for business %s", business.pk)
 
 class BusinessSubscriptionBillingHistorySerializer(serializers.ModelSerializer):
     business_id = serializers.UUIDField(source="id")

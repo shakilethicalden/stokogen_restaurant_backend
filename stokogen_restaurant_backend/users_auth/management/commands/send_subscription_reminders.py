@@ -11,9 +11,24 @@ from core.utils.timezones import business_localdate, business_tz
 from users_auth.models import BusinessModel
 
 
+def trial_reminder_message(business, days_left, end, plan):
+    if days_left > 0:
+        return (
+            f"Your free trial ends in {days_left} day{'s' if days_left != 1 else ''}",
+            f"The free {plan} trial for {business.name} ends on {end:%Y-%m-%d %H:%M}. Choose a plan to keep full access.",
+        )
+    return (
+        "Your free trial ends today",
+        f"The free {plan} trial for {business.name} ends today at {end:%H:%M}. After that your data stays safe but "
+        "becomes read-only until you subscribe.",
+    )
+
+
 def reminder_message(business, days_left):
     end = timezone.localtime(business.subscription.end_date, business_tz(business))
     plan = business.subscription.plan.name
+    if business.subscription.is_trial:
+        return trial_reminder_message(business, days_left, end, plan)
     if days_left > 0:
         return (
             f"Your {plan} subscription ends in {days_left} day{'s' if days_left != 1 else ''}",
@@ -41,6 +56,8 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         send_on = set(settings.SUBSCRIPTION_REMINDER_DAYS) | {0, -settings.SUBSCRIPTION_GRACE_DAYS}
+        # Trials have no grace period, so there is no "grace ended" email.
+        trial_send_on = set(settings.SUBSCRIPTION_REMINDER_DAYS) | {0}
         businesses = BusinessModel.objects.select_related("owner", "subscription__plan").filter(
             is_active=True, subscription__is_active=True, subscription__end_date__isnull=False, owner__isnull=False,
         )
@@ -48,7 +65,8 @@ class Command(BaseCommand):
         for business in businesses:
             end_date = timezone.localtime(business.subscription.end_date, business_tz(business)).date()
             days_left = (end_date - business_localdate(business)).days
-            if days_left not in send_on or not business.owner.email:
+            days = trial_send_on if business.subscription.is_trial else send_on
+            if days_left not in days or not business.owner.email:
                 continue
             subject, message = reminder_message(business, days_left)
             if options["dry_run"]:

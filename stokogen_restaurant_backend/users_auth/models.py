@@ -157,6 +157,9 @@ class SubscriptionModel(models.Model):
     start_date = models.DateTimeField(auto_now_add=True)
     end_date = models.DateTimeField(null=True, blank=True)
     is_active = models.BooleanField(default=True)
+    # Free trial granted by a super admin: no charge, and no grace period after it ends.
+    is_trial = models.BooleanField(default=False, db_default=False)
+    granted_by = models.ForeignKey("User", on_delete=models.SET_NULL, related_name="granted_subscriptions", null=True, blank=True)
 
     def __str__(self):
         return f"{self.user.email} - {self.plan.name} - Active: {self.is_active}"
@@ -175,6 +178,8 @@ class BusinessModel(models.Model):
     logo = models.ImageField(upload_to="business/logos/", null=True, blank=True)
     # IANA name, e.g. "Asia/Dhaka"; branches use it unless they set their own.
     time_zone = models.CharField(max_length=64, default="UTC", db_default="UTC")
+    # ISO 4217 code for every amount in this business (menu prices, orders, reports, receipts).
+    currency = models.CharField(max_length=3, default="USD", db_default="USD")
     plan = models.ForeignKey('PlanModel', on_delete=models.SET_NULL, null=True, related_name='businesses')
     subscription = models.ForeignKey('SubscriptionModel', on_delete=models.SET_NULL, null=True, related_name='businesses')
     joined_date = models.DateTimeField(auto_now_add=True)

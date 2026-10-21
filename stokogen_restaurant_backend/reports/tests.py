@@ -177,6 +177,7 @@ class ReportAPITests(APITestCase):
         response = self.get("dashboard")
         self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
         data = response.data["data"]
+        self.assertEqual(data["currency"], {"code": "USD", "name": "US Dollar", "symbol": "$"})
         self.assertEqual((data["sales_today"]["orders"], data["sales_today"]["net_sales"]), (3, "339.00"))
         self.assertEqual(data["sales_today"]["collected"], "239.00")
         self.assertEqual(data["sales_yesterday"], {"orders": 1, "net_sales": "80.00"})

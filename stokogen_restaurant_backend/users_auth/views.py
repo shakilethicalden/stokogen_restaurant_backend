@@ -1,3 +1,5 @@
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import extend_schema
 from rest_framework import filters, generics, serializers, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.permissions import AllowAny, IsAuthenticated
@@ -7,6 +9,7 @@ from rest_framework.throttling import ScopedRateThrottle
 from core.utils.api_response import api_response
 from core.utils.pagination import BasePagination
 from core.utils.plan_limits import PLAN_LIMIT_TYPES, plan_usage_summary
+from core.utils.currencies import currency_list
 from core.utils.timezones import time_zone_names
 from users_auth.subscription_status import STATUSES as SUBSCRIPTION_STATUSES, business_for_user, subscription_status_q
 from core.utils.viewsets import BaseModelViewSet, BaseReadOnlyViewSet
@@ -166,8 +169,19 @@ class TimeZoneListView(generics.GenericAPIView):
     permission_classes = (AllowAny,)
     authentication_classes = ()
 
+    @extend_schema(responses={200: OpenApiTypes.OBJECT})
     def get(self, request, *args, **kwargs):
         return api_response(success=True, message="Time zones retrieved successfully", data=time_zone_names())
+
+
+class CurrencyListView(generics.GenericAPIView):
+    """ISO 4217 currencies for business forms."""
+    permission_classes = (AllowAny,)
+    authentication_classes = ()
+
+    @extend_schema(responses={200: OpenApiTypes.OBJECT})
+    def get(self, request, *args, **kwargs):
+        return api_response(success=True, message="Currencies retrieved successfully", data=currency_list())
 
 
 class MeView(generics.RetrieveAPIView):
@@ -264,7 +278,7 @@ class BusinessViewSet(BaseReadOnlyViewSet):
     pagination_class = BasePagination
 
     def get_permissions(self):
-        if self.action == "change_subscription":
+        if self.action in ("change_subscription", "grant_trial"):
             return [IsAuthenticated(), IsSuperAdmin()]
         return super().get_permissions()
 
@@ -342,6 +356,24 @@ class BusinessViewSet(BaseReadOnlyViewSet):
             status_code=status.HTTP_200_OK,
         )
 
+
+    @extend_schema(request=BusinessTrialGrantSerializer, responses={200: OpenApiTypes.OBJECT})
+    @action(detail=True, methods=["post"], url_path="grant-trial")
+    def grant_trial(self, request, pk=None):
+        business = self.get_object()
+        serializer = BusinessTrialGrantSerializer(data=request.data, context={"request": request, "business": business})
+        serializer.is_valid(raise_exception=True)
+        business = serializer.save()
+        return api_response(
+            success=True,
+            message=f"Free trial granted until {serializer.subscription.end_date:%Y-%m-%d}",
+            data={
+                "business": BusinessSerializer(business, context={"request": request}).data,
+                "previous_subscription": SubscriptionSerializer(serializer.previous_subscription, context={"request": request}).data
+                if serializer.previous_subscription else None,
+                "trial": SubscriptionSerializer(serializer.subscription, context={"request": request}).data,
+            },
+        )
 
 class SubscriptionViewSet(BaseReadOnlyViewSet):
     serializer_class = SubscriptionSerializer

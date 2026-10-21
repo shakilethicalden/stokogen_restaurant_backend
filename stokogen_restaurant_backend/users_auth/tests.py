@@ -1,8 +1,15 @@
+import re
+
+from django.core import mail
 from django.urls import reverse
 from rest_framework import status
 from rest_framework.test import APITestCase
 
 from users_auth.models import BusinessModel, CouponModel, PlanLimitModel, PlanModel, SubscriptionModel, User
+
+
+def emailed_password(message):
+    return re.search(r"Temporary password: (\S+)", message.body).group(1)
 
 
 class UsersAuthAPITests(APITestCase):
@@ -79,21 +86,22 @@ class UsersAuthAPITests(APITestCase):
         self.assertEqual(super_register.data["user"]["username"], "secondadmin@example.com")
         self.assertNotIn("tokens", super_register.data)
 
-        business_register = self.client.post(
-            "/api/auth/register/business-admin/",
-            {
-                "email": "newbusinessadmin@example.com",
-                "business_name": "New Restaurant",
-                "contact_person": "New Owner",
-                "business_address": "42 Food Street",
-                "business_phone_number": "01700000001",
-                "business_email": "newrestaurant@example.com",
-                "business_website": "https://newrestaurant.example.com",
-                "plan_id": str(self.plan.id),
-                "coupon_code": self.coupon.code,
-            },
-            format="json",
-        )
+        with self.captureOnCommitCallbacks(execute=True):
+            business_register = self.client.post(
+                "/api/auth/register/business-admin/",
+                {
+                    "email": "newbusinessadmin@example.com",
+                    "business_name": "New Restaurant",
+                    "contact_person": "New Owner",
+                    "business_address": "42 Food Street",
+                    "business_phone_number": "01700000001",
+                    "business_email": "newrestaurant@example.com",
+                    "business_website": "https://newrestaurant.example.com",
+                    "plan_id": str(self.plan.id),
+                    "coupon_code": self.coupon.code,
+                },
+                format="json",
+            )
         self.assertEqual(business_register.status_code, status.HTTP_201_CREATED)
         self.assertEqual(business_register.data["user"]["role"], User.Role.BUSINESS_ADMIN)
         self.assertEqual(business_register.data["user"]["username"], "newbusinessadmin@example.com")
@@ -110,7 +118,7 @@ class UsersAuthAPITests(APITestCase):
 
         business_login = self.client.post(
             "/api/auth/login/",
-            {"email": "newbusinessadmin@example.com", "password": "12345678"},
+            {"email": "newbusinessadmin@example.com", "password": emailed_password(mail.outbox[-1])},
             format="json",
         )
         self.assertEqual(business_login.status_code, status.HTTP_200_OK)

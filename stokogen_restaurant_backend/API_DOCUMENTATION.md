@@ -8,6 +8,8 @@ https://stokogenrestuapi.mrshakil.com
 
 Authentication uses JWT bearer tokens from `djangorestframework-simplejwt`.
 
+An OpenAPI 3 spec generated from the code is served at `/api/schema/`, with Swagger UI at `/api/docs/` and ReDoc at `/api/redoc/` (see [OpenAPI Spec](#openapi-spec)). Live updates for POS and kitchen screens use the WebSocket at `/ws/updates/` (see [Real-Time Updates](#real-time-updates)).
+
 ```http
 Authorization: Bearer <access_token>
 Content-Type: application/json
@@ -270,13 +272,25 @@ Errors (`400`): `{"verification_token": ["Invalid or expired verification token.
 
 ### Temporary Passwords
 
-Business admins created through `POST /api/auth/register/business-admin/` and staff created through `POST /api/staff/` get the temporary password `12345678` and `must_change_password: true`. Until they change it, every endpoint except `GET /api/auth/me/`, `POST /api/auth/logout/` and the three change-password endpoints returns `403`:
+Business admins created through `POST /api/auth/register/business-admin/` and staff created through `POST /api/staff/` get a random 12-character temporary password, sent to their email, and `must_change_password: true`. The password is never returned by the API. Until they change it, every endpoint except `GET /api/auth/me/`, `POST /api/auth/logout/` and the three change-password endpoints returns `403`:
 
 ```json
 {"detail": "You must change your temporary password before using the API."}
 ```
 
 Clients should check `user.must_change_password` after login and start the change-password flow.
+
+The login email contains the account email, the temporary password and, when the server sets `FRONTEND_LOGIN_URL`, a sign-in link. It is sent after the account is saved; if sending fails the account still exists and the error is logged. If the email does not arrive:
+
+- Staff: an admin or manager calls [`POST /api/staff/{id}/resend-login-details/`](#resend-staff-login-details), which sends a new temporary password and makes the old one stop working.
+- Anyone (including business admins): use [Forgot Password](#forgot-password). Resetting the password also clears `must_change_password`.
+
+Accounts created before this change all had the password `12345678`. Logging in with that password now sets `must_change_password: true`, so those users must change it (with the email OTP) before using the API. To flag them all ahead of time, run once on the server:
+
+```
+python manage.py flag_default_passwords --dry-run   # list them
+python manage.py flag_default_passwords
+```
 
 ### Forgot Password
 
@@ -352,6 +366,32 @@ Permission: Public (for registration and branch forms).
 ```
 
 Sending a name that is not in this list returns `400` with `{"time_zone": ["Enter a valid IANA time zone, for example Asia/Dhaka."]}`.
+
+## Currencies
+
+Each business has one `currency`, an ISO 4217 code such as `BDT`, `USD` or `EUR`. All amounts in that business (menu prices, orders, payments, purchases, reports, receipts) are in this currency. Amounts are not converted, and they are still stored with 2 decimal places.
+
+- Set it at registration (`currency`, default `USD`) or change it with [Update Business](#update-business). Codes are not case-sensitive (`bdt` is saved as `BDT`).
+- Businesses created before this field existed have `USD`; set the right currency for each.
+- The business response includes `currency` and `currency_symbol`. Receipts and every report include `"currency": {"code", "name", "symbol"}`.
+- Changing the currency only changes the label; existing amounts are not converted.
+- Plan prices are the platform's own prices and are not affected.
+
+### List Currencies
+
+`GET /api/currencies/`
+
+Permission: Public (for registration and business forms).
+
+```json
+{
+  "success": true,
+  "message": "Currencies retrieved successfully",
+  "data": [{"code": "AED", "name": "UAE Dirham", "symbol": "د.إ"}, "...", {"code": "BDT", "name": "Bangladeshi Taka", "symbol": "৳"}, "..."]
+}
+```
+
+An unknown code returns `400` with `{"currency": ["Enter a valid ISO 4217 currency code, for example BDT or USD."]}`.
 
 ## Plans
 
@@ -768,7 +808,7 @@ Permission: Public
 
 Creates a `BUSINESS_ADMIN` user, business profile, and optional initial subscription when `plan_id` is supplied.
 The user `username` is generated from the submitted `email`.
-The new business admin password is set automatically to `12345678`.
+A random temporary password is emailed to `email` (see [Temporary Passwords](#temporary-passwords)); the response does not include it.
 For public self-registration, `business.created_by` is set to the newly created business admin. If an authenticated user calls this endpoint, `business.created_by` is set to that authenticated user.
 
 Request:
@@ -783,6 +823,7 @@ Request:
   "business_email": "restaurant@example.com",
   "business_website": "https://restaurant.example.com",
   "time_zone": "Asia/Dhaka",
+  "currency": "BDT",
   "plan_id": "plan-uuid",
   "coupon_code": "SAVE10"
 }
@@ -986,7 +1027,8 @@ Permission: the business admin of that business, or a super admin. Staff get `40
   "phone_number": "01700000001",
   "email": "restaurant@example.com",
   "website": "https://restaurant.example.com",
-  "time_zone": "Asia/Dhaka"
+  "time_zone": "Asia/Dhaka",
+  "currency": "BDT"
 }
 ```
 
@@ -999,6 +1041,7 @@ Permission: the business admin of that business, or a super admin. Staff get `40
 | `email` | Yes | Business contact email, unique (case-insensitive). Not the login email. |
 | `website` | No | URL, or `null`. |
 | `time_zone` | Yes | IANA time zone; see [Time Zones](#time-zones). Branches without their own `time_zone` follow it. Existing reservations keep their saved local date and time. |
+| `currency` | No | ISO 4217 code; see [Currencies](#currencies). Changing it does not convert existing amounts. |
 | `logo` | No | Image file, at most 2 MB. Send it as `multipart/form-data`. Send `null` (JSON) to remove it. The old file is deleted when it is replaced. |
 | `is_active` | No | Super admins only: `false` suspends the business (read-only, see [Subscription Expiry](#subscription-expiry)), `true` reactivates it. |
 
@@ -1029,6 +1072,8 @@ Success: `200 OK`
     "website": "https://restaurant.example.com",
     "logo": "https://stokogenrestuapi.mrshakil.com/media/business/logos/logo.png",
     "time_zone": "Asia/Dhaka",
+    "currency": "BDT",
+    "currency_symbol": "৳",
     "subscription": {},
     "subscription_status": "active",
     "joined_date": "2026-10-10T10:00:00Z",
@@ -1078,6 +1123,57 @@ Success: `200 OK`
 }
 ```
 
+### Grant Free Trial
+
+`POST /api/businesses/{id}/grant-trial/`
+
+Permission: Super Admin only (others get `403`). Businesses cannot start a trial themselves.
+
+```json
+{
+  "plan_id": "plan-uuid",
+  "days": 14
+}
+```
+
+| Field | Required | Notes |
+| ----- | -------- | ----- |
+| `plan_id` | Yes | The plan the business gets during the trial, with that plan's limits. Any plan can be used, for example the `Trail` plan or a higher plan to try. |
+| `days` | No | 1 to `TRIAL_MAX_DAYS` (default 90). Defaults to `TRIAL_DEFAULT_DAYS` (default 14). The trial ends this many days from now. |
+
+The business gets a new subscription with `is_trial: true`, all prices `0.00`, and `granted_by` set to the super admin. The owner is emailed with the end date.
+
+```json
+{
+  "success": true,
+  "message": "Free trial granted until 2026-11-05",
+  "data": {
+    "business": {"id": "business-uuid", "subscription_status": "active", "subscription": {"is_trial": true}},
+    "previous_subscription": null,
+    "trial": {
+      "id": "subscription-uuid",
+      "plan": {"id": "plan-uuid", "name": "Trail"},
+      "original_price": "0.00",
+      "discount_amount": "0.00",
+      "final_price": "0.00",
+      "start_date": "2026-10-22T09:00:00Z",
+      "end_date": "2026-11-05T09:00:00Z",
+      "is_active": true,
+      "is_trial": true,
+      "granted_by": {"id": "user-uuid", "username": "super@example.com", "email": "super@example.com", "role": "SUPER_ADMIN"}
+    }
+  }
+}
+```
+
+Rules:
+
+- A business with an active paid subscription cannot get a trial (`400`, `"This business already has an active paid subscription..."`). It can before its first subscription, or after a paid subscription has ended (in grace or expired).
+- Granting again replaces the running trial: the old one ends now and the new one runs for `days` from now. Use this to extend or shorten a trial.
+- The trial has no grace period. When it ends the business is `expired` and read-only right away (see [Subscription Expiry](#subscription-expiry)). Its data is kept.
+- To convert to a paid plan, use [Change Business Subscription](#change-business-subscription). Choosing the same plan as the trial adds the paid period after the remaining trial days; choosing another plan ends the trial now.
+- Trials appear in `GET /api/subscriptions/` and billing history with `final_price: "0.00"`.
+
 ## Subscription Expiry
 
 Every business admin and staff user works under their business's subscription. Its state is returned as `user.subscription` from login, registration, change password and `GET /api/auth/me/` (it is `null` for super admins):
@@ -1086,6 +1182,7 @@ Every business admin and staff user works under their business's subscription. I
 "subscription": {
   "status": "grace",
   "plan_name": "Starter",
+  "is_trial": false,
   "end_date": "2026-10-20T09:00:00Z",
   "grace_ends_at": "2026-10-23T09:00:00Z",
   "days_left": 0,
@@ -1096,8 +1193,8 @@ Every business admin and staff user works under their business's subscription. I
 | `status` | Meaning | Access |
 | -------- | ------- | ------ |
 | `active` | Before `end_date` (or no end date). `days_left` counts whole days left. | Full |
-| `grace` | Up to `SUBSCRIPTION_GRACE_DAYS` (default 3) days after `end_date`. Show a renew warning. | Full |
-| `expired` | Grace period over, or the subscription was deactivated. | Read-only |
+| `grace` | Up to `SUBSCRIPTION_GRACE_DAYS` (default 3) days after `end_date`. Show a renew warning. Free trials have no grace period. | Full |
+| `expired` | Grace period over, a free trial has ended, or the subscription was deactivated. | Read-only |
 | `suspended` | The business is set to `is_active: false`. | Read-only |
 | `none` | The business has no subscription yet. | Full |
 
@@ -1118,6 +1215,8 @@ Account endpoints under `/api/auth/` (login, logout, `/me`, change and reset pas
 ```
 
 Use `--dry-run` to list the emails without sending them. Days are counted in each business's time zone.
+
+For a free trial the emails say "Your free trial ends in N days" and "Your free trial ends today"; there is no grace-ended email because trials have no grace period.
 
 ## Subscriptions
 
@@ -1889,7 +1988,7 @@ Permission behavior:
 | Manager        | Can create, list, retrieve, update, and delete staff only for branches where they are the active branch manager. |
 | Other roles    | No access.                                                                                                       |
 
-Staff creation automatically creates a linked user account. The staff username is the staff email, the user role matches the staff role, and the default password is `12345678`.
+Staff creation automatically creates a linked user account. The staff username is the staff email, the user role matches the staff role, and a random temporary password is emailed to the staff member (see [Temporary Passwords](#temporary-passwords)).
 
 Staff creation is blocked when the current business plan has reached its `staffs` limit. A `null` limit means unlimited staff.
 
@@ -2068,6 +2167,196 @@ Response body:
   "data": []
 }
 ```
+
+### Resend Staff Login Details
+
+`POST /api/staff/{id}/resend-login-details/`
+
+Permission: Business Admin for own business, or assigned active Manager for managed branch
+
+No request body. Emails a new temporary password and signs out any session that used the old one.
+
+```json
+{"success": true, "message": "Login details sent to staff@example.com", "data": {"email": "staff@example.com"}}
+```
+
+Errors (`400`): the staff member has no active login, or has already set their own password (`"This staff member has already set a password. They can use Forgot password instead."`).
+
+## Staff Shifts and Attendance
+
+Shifts are the schedule; attendance records are when staff actually clocked in and out.
+
+| User role | Access |
+| --------- | ------ |
+| Super Admin | Read all shifts and attendance. Summary needs `branch_id`. |
+| Business Admin | Manage shifts and attendance for every branch and staff member of their business. |
+| Manager | Manage shifts and attendance for branches where they are the active branch manager. |
+| All staff (including managers) | Read their own shifts and attendance; clock themselves in and out. |
+
+Writes by other roles return `403`.
+
+### Endpoint Summary
+
+| Method | Endpoint | Purpose |
+| ------ | -------- | ------- |
+| GET, POST | `/api/shifts/` | List or create shifts. Filters: `branch_id`, `staff_id`, `date_from`, `date_to`, `mine=true`, `ordering`. |
+| GET, PUT, PATCH, DELETE | `/api/shifts/{id}/` | One shift. |
+| POST | `/api/shifts/bulk/` | The same shift for several staff on several dates. |
+| GET, POST | `/api/attendance/` | List records, or enter one by hand. Filters: `branch_id`, `staff_id`, `date_from` + `date_to` (local clock-in date), `open=true`, `mine=true`. |
+| GET, PUT, PATCH, DELETE | `/api/attendance/{id}/` | One record; edit to correct times. |
+| POST | `/api/attendance/clock-in/` | The signed-in staff member clocks in. |
+| POST | `/api/attendance/clock-out/` | The signed-in staff member clocks out. |
+| GET | `/api/attendance/current/` | The signed-in staff member's open record and current or next shift. |
+| GET | `/api/attendance/summary/` | Per-staff totals for a date range. |
+
+### Shifts
+
+```json
+{
+  "staff_id": "staff-uuid",
+  "branch_id": "branch-uuid",
+  "date": "2026-11-01",
+  "start_time": "22:00",
+  "end_time": "06:00",
+  "break_minutes": 30,
+  "note": "Night shift"
+}
+```
+
+Response `data`:
+
+```json
+{
+  "id": "shift-uuid",
+  "staff": {"id": "staff-uuid", "full_name": "Waiter", "role": "WAITER"},
+  "branch_id": "branch-uuid",
+  "date": "2026-11-01",
+  "start_time": "22:00:00",
+  "end_time": "06:00:00",
+  "break_minutes": 30,
+  "note": "Night shift",
+  "starts_at": "2026-11-01T22:00:00+06:00",
+  "ends_at": "2026-11-02T06:00:00+06:00",
+  "scheduled_minutes": 450,
+  "created_at": "...",
+  "updated_at": "..."
+}
+```
+
+- `date`, `start_time` and `end_time` are the branch's local time. An `end_time` earlier than `start_time` means the shift ends the next day. `starts_at` / `ends_at` show the exact times with the branch's UTC offset.
+- `branch_id` is optional and defaults to the staff member's branch. It must be a branch you manage, in the staff member's business.
+- The staff member must be active and managed by you. `break_minutes` must be shorter than the shift.
+- A staff member's shifts cannot overlap: `{"start_time": ["Waiter already has a shift on 2026-11-01 from 22:00 to 06:00."]}`.
+- Deleting a shift keeps its attendance records; they just lose the link.
+
+#### Bulk Shifts
+
+`POST /api/shifts/bulk/`
+
+```json
+{
+  "staff_ids": ["staff-uuid-1", "staff-uuid-2"],
+  "dates": ["2026-11-10", "2026-11-11", "2026-11-12"],
+  "start_time": "09:00",
+  "end_time": "17:00",
+  "break_minutes": 60,
+  "branch_id": "branch-uuid"
+}
+```
+
+Creates one shift per staff member per date (up to 100 staff and 31 dates) and returns them with `201`. Every shift is checked like a single create. If any one fails, nothing is created and the response lists each failure:
+
+```json
+{"shifts": [{"staff_id": "staff-uuid-1", "date": "2026-11-12", "errors": {"start_time": ["Waiter already has a shift on 2026-11-12 from 09:00 to 17:00."]}}]}
+```
+
+### Clock In and Clock Out
+
+`POST /api/attendance/clock-in/` and `POST /api/attendance/clock-out/`, optional body `{"note": "Bus was late"}`.
+
+Only users with an active staff profile and a branch can use them (`403` otherwise; business admins have no staff profile).
+
+- Clock-in records the server time. It links to the staff member's shift that is running now, or starts within `CLOCK_IN_EARLY_MINUTES` (default 120), and has no attendance yet. The record's branch is the shift's branch, or the staff member's branch when there is no shift.
+- Clocking in twice returns `400` `"You are already clocked in. Clock out first."`. Clocking out without an open record returns `400` `"You are not clocked in."`. A clock-out note is added to the clock-in note.
+
+Attendance record:
+
+```json
+{
+  "id": "attendance-uuid",
+  "staff": {"id": "staff-uuid", "full_name": "Waiter", "role": "WAITER"},
+  "branch_id": "branch-uuid",
+  "shift_id": "shift-uuid",
+  "clock_in": "2026-10-22T03:10:00Z",
+  "clock_out": "2026-10-22T11:05:00Z",
+  "source": "SELF",
+  "note": "Bus was late",
+  "worked_minutes": 475,
+  "late_minutes": 10,
+  "left_early_minutes": 0,
+  "is_open": false,
+  "created_by": "waiter@example.com",
+  "updated_by": "waiter@example.com",
+  "created_at": "...",
+  "updated_at": "..."
+}
+```
+
+- `clock_in` / `clock_out` are UTC. `worked_minutes` counts up to now while the record is open.
+- `late_minutes` is how long after the shift start the staff member clocked in; `left_early_minutes` is how long before the shift end they clocked out. Both are `0` without a shift.
+- `source` is `SELF` for clock-in/out and `MANUAL` for records entered by an admin or manager.
+
+`GET /api/attendance/current/` returns `{"on_duty": true, "attendance": {...} | null, "shift": {...} | null}`, where `shift` is the open record's shift, otherwise the current or next shift.
+
+### Manual Entry and Corrections
+
+Admins and managers can `POST /api/attendance/` for someone who forgot to clock in, and `PATCH /api/attendance/{id}/` to correct times:
+
+```json
+{
+  "staff_id": "staff-uuid",
+  "clock_in": "2026-10-21T03:00:00Z",
+  "clock_out": "2026-10-21T11:00:00Z",
+  "shift_id": "shift-uuid",
+  "note": "Forgot to clock in"
+}
+```
+
+- `note` is required, so every manual change has a reason. `updated_by` records who changed it last.
+- Times cannot be in the future, `clock_out` cannot be before `clock_in`, and records of one staff member cannot overlap.
+- `shift_id` must be the same staff member's shift. A record cannot be moved to another staff member.
+
+### Attendance Summary
+
+`GET /api/attendance/summary/?date_from=2026-10-01&date_to=2026-10-31&branch_id=branch-uuid&staff_id=staff-uuid`
+
+Permission: Business Admin and Managers (their branches), Super Admin with `branch_id`. Both dates are required; the range can be up to 93 days.
+
+```json
+{
+  "date_from": "2026-10-01",
+  "date_to": "2026-10-31",
+  "staff": [
+    {
+      "staff": {"id": "staff-uuid", "full_name": "Waiter", "role": "WAITER"},
+      "scheduled_shifts": 20,
+      "scheduled_minutes": 9600,
+      "attended_shifts": 18,
+      "absent_shifts": 1,
+      "late_count": 3,
+      "late_minutes": 42,
+      "left_early_count": 1,
+      "attendance_records": 18,
+      "worked_minutes": 8710,
+      "on_duty": false
+    }
+  ]
+}
+```
+
+- Shifts are counted by their local `date`; attendance by the local date of `clock_in`.
+- `absent_shifts` are shifts that have ended with no attendance. Shifts still to come are neither attended nor absent.
+- Staff appear only when they have a shift or attendance in the range.
 
 ## Menu Management
 
@@ -4293,6 +4582,74 @@ Response body:
 
 If the order has no table, the API returns `400 Bad Request`. If another open dine-in order is already using the same table, the table is not released.
 
+### Receipts
+
+Any user who can see the order can get its receipt, paid or not (so it also works as a pre-bill).
+
+| Method | Endpoint | Returns |
+| ------ | -------- | ------- |
+| GET | `/api/orders/{id}/receipt/` | Receipt data as JSON, for the frontend to lay out. |
+| GET | `/api/orders/{id}/receipt/print/` | A printable HTML page (80 mm thermal width, also fine on A4). Load it with the `Authorization` header, for example into an iframe, and call `print()`. |
+| POST | `/api/orders/{id}/receipt/email/` | Emails the receipt (HTML with a plain-text copy). Business admins and active branch staff. |
+
+`GET /api/orders/{id}/receipt/` `data`:
+
+```json
+{
+  "receipt_number": "ORD-20261022-0001",
+  "business": {"name": "Restaurant", "address": "...", "phone_number": "...", "email": "...", "website": null, "logo": "https://.../media/business/logos/logo.png"},
+  "branch": {"name": "Main", "address": "1 Food Street", "phone_number": "..."},
+  "time_zone": "Asia/Dhaka",
+  "ordered_at": "2026-10-22T13:05:00+06:00",
+  "printed_at": "2026-10-22T13:40:00+06:00",
+  "currency": {"code": "BDT", "name": "Bangladeshi Taka", "symbol": "৳"},
+  "order_type": "DINE_IN",
+  "order_type_display": "Dine In",
+  "tables": ["T1"],
+  "guest_count": 2,
+  "waiter": "Order Waiter",
+  "customer": {"name": "Rina", "phone": "017...", "email": "rina@example.com"},
+  "items": [
+    {
+      "name": "Burger - Regular",
+      "quantity": 2,
+      "unit_price": "110.00",
+      "total_price": "220.00",
+      "addons": [{"name": "Cheese", "price": "10.00"}],
+      "modifiers": [{"group": "Spice", "name": "Hot", "extra_price": "0.00"}],
+      "note": "Well done"
+    }
+  ],
+  "subtotal": "220.00",
+  "offer_code": null,
+  "discount_amount": "5.00",
+  "vat_tax_percentage": "5.00",
+  "tax_amount": "2.00",
+  "service_charge": "3.00",
+  "delivery_charge": "0.00",
+  "total": "220.00",
+  "paid_amount": "200.00",
+  "due_amount": "20.00",
+  "payment_status": "PARTIAL",
+  "payments": [{"method": "CASH", "method_display": "Cash", "amount": "200.00", "loyalty_points": null, "transaction_reference": null, "paid_at": "2026-10-22T13:39:00+06:00"}],
+  "loyalty": {"points_earned": 0, "points_redeemed": 0, "points_balance": 40},
+  "notes": "No onion"
+}
+```
+
+- Times are in the branch's local time. Only `COMPLETED` payments are listed.
+- `currency` is the business currency. The printed receipt shows the symbol on the total and due amounts.
+- `loyalty` is `null` when the order has no customer, or the customer has no points and none moved on this order.
+- `customer` and `vat_tax_percentage` can be `null`.
+
+Email request (optional body):
+
+```json
+{"email": "someone@example.com"}
+```
+
+Without `email`, the receipt goes to the order customer's email; if there is none: `400` `{"email": ["This order's customer has no email. Enter an email address."]}`. If the mail server fails: `503` `{"success": false, "message": "The receipt email could not be sent. Try again later."}`.
+
 ## Loyalty Points
 
 Customers earn points when their orders are fully paid and can spend them as a payment. Points belong to a customer (customers are per branch). Loyalty is off until a business admin enables it.
@@ -4757,6 +5114,8 @@ Response:
 
 Read-only reports for owners and managers. All endpoints use `GET`, need `Authorization: Bearer <access_token>`, and return the usual `{"success", "message", "data"}` wrapper. The examples below show the `data` object.
 
+Every report's `data` also has `"currency": {"code": "BDT", "name": "Bangladeshi Taka", "symbol": "৳"}`, the business currency of the amounts (`null` when the user has no branches).
+
 ### Endpoint Summary
 
 | Endpoint | Who can use it | Shows |
@@ -4907,6 +5266,70 @@ Items are grouped by the name saved on the order line, so each variant (for exam
 
 `total` is the purchase payable amount (`subtotal - discount + tax + shipping`).
 
+## Real-Time Updates
+
+POS, kitchen display and floor-plan screens can listen for changes instead of polling.
+
+Connect:
+
+```
+wss://stokogenrestuapi.mrshakil.com/ws/updates/?token=<access_token>
+wss://stokogenrestuapi.mrshakil.com/ws/updates/?token=<access_token>&branch_id=<branch-uuid>
+```
+
+Browsers cannot send headers on a WebSocket, so the access token goes in the query string. The same rules as the REST API apply: an expired token, a token issued before a password change, an inactive user or a user who must still change their temporary password is refused. A business with an expired subscription can still listen.
+
+| User | Receives |
+| ---- | -------- |
+| Business Admin | Every branch of their business, or only `branch_id`. |
+| Active staff with a branch | Their own branch. |
+| Super Admin | Must pass `branch_id`. |
+
+Close codes: `4401` not signed in or bad token, `4403` no access to the branch (or a bad `branch_id`). Before the connection is accepted, the server answers the upgrade request with HTTP `403`.
+
+After connecting the server sends:
+
+```json
+{"type": "connected", "branch_ids": ["branch-uuid"]}
+```
+
+Events say what changed; fetch the details over REST:
+
+```json
+{"type": "order.updated", "branch_id": "branch-uuid", "id": "order-uuid", "sent_at": "2026-10-22T07:40:00.123456+00:00",
+ "order_number": "ORD-20261022-0001", "order_type": "DINE_IN", "payment_status": "PAID"}
+```
+
+| `type` | When | Extra fields |
+| ------ | ---- | ------------ |
+| `order.created`, `order.updated` | An order is created or changed, including a payment added, refunded or deleted. | `order_number`, `order_type`, `payment_status` |
+| `order.deleted` | An order is deleted. | `order_number` |
+| `kitchen_ticket.created`, `kitchen_ticket.updated` | A kitchen ticket is created, or it or one of its items changes status. | `ticket_number`, `order_id`, `status`, `priority` |
+| `kitchen_ticket.deleted` | A ticket is deleted. | `ticket_number` |
+| `reservation.created`, `reservation.updated`, `reservation.deleted` | A reservation changes (tables shown as `RESERVED` may change too). | `status`, `reservation_date`, `reservation_time` (not on delete) |
+
+- Events are sent only after the change is saved. One request sends at most one event per record (for example, creating an order sends one `order.created`, not one per internal save).
+- Send `{"type": "ping"}` to get `{"type": "pong"}` (keep-alive).
+- Delivery is best effort: after reconnecting, refetch the screen's data, because events sent while disconnected are not replayed.
+
+### Server Setup
+
+- Run the app with an ASGI server, for example `daphne -b 0.0.0.0 -p 8000 stokogen_restaurant_backend.asgi:application`. Plain `gunicorn` with the WSGI app keeps serving HTTP but has no WebSocket. In development `python manage.py runserver` serves both.
+- Set `REDIS_URL` (for example `redis://localhost:6379/0`) in production. Without it the in-memory channel layer is used, which only works when everything runs in one process.
+- The reverse proxy must pass WebSocket upgrades for `/ws/` (nginx: `proxy_http_version 1.1; proxy_set_header Upgrade $http_upgrade; proxy_set_header Connection "upgrade";`).
+
+## OpenAPI Spec
+
+| Endpoint | What |
+| -------- | ---- |
+| `GET /api/schema/` | OpenAPI 3 spec (YAML; add `?format=json` for JSON). |
+| `GET /api/docs/` | Swagger UI. Click **Authorize** and paste an access token to try endpoints. |
+| `GET /api/redoc/` | ReDoc reference. |
+
+The spec is generated from the code, so new endpoints and fields appear automatically. It describes paths, parameters, request bodies and serializers. Business rules, the `{"success", "message", "data"}` wrapper and error examples are in this document.
+
+They are public when `DEBUG=True`. In production set `API_DOCS_PUBLIC=True` to serve them; otherwise these URLs return `404`. To save the spec as a file: `python manage.py spectacular --file openapi.yaml`.
+
 ## Tested Coverage
 
 The API test files cover:
@@ -4923,14 +5346,21 @@ The API test files cover:
 | Time Zones             | Time zone list, business time zone at registration (valid, invalid, default UTC), branch override and `effective_time_zone`, reservations and the past-time check in each branch's local time, order number date in the branch's local date. |
 | Tables                 | List, create, retrieve, own-branch validation, super admin write denial.                                                                                                                                                      |
 | Warehouses             | List, create, retrieve, update, delete, filters, permissions, incharge validation, default warehouse constraint.                                                                                                              |
-| Staff                  | List, create, retrieve, update, delete, permissions, branch scope, duplicate email, plan limits.                                                                                                                              |
+| Staff                  | List, create, retrieve, update, delete, permissions, branch scope, duplicate email, plan limits, emailed temporary password (not `12345678`), resend login details. |
+| Shifts and attendance  | Shift create/update/list/delete permissions and scope, overnight shifts in branch time, overlap and break checks, bulk create all-or-nothing, clock-in linked to the current shift with lateness, double clock-in/out errors, current status, manual entry with required note, overlap/future checks, corrections, staff read-only own records, summary (absent, late, left early, worked minutes). |
+| Receipts               | Receipt data in branch local time with items, addons, totals, payments and due amount; printable HTML; email to the customer or another address; missing email error; branch and business scope. |
+| Real-time updates      | WebSocket token authentication (missing, invalid, must-change-password), branch access per role, order and kitchen events reaching only the branch, one event per record per request, payment updates, ping, events only after commit and none after rollback. |
+| OpenAPI spec           | Schema generates with no errors and passes OpenAPI validation; JWT security scheme; UUID path ids. |
 | Order Management       | Customer CRUD, reservation CRUD, order CRUD, branch scope, staff scope, multiple tables, order number sequencing, item/addon/modifier pricing, modifier group min/max/required/default rules, payment status, occupied table blocking, table release endpoint, table status sync, branch VAT calculation, offer discounts (code/id, caps, item/category restriction, minimum amount, invalid offers), recalculation on update, reservation overlap blocking, past/opening-hours checks, hold-window table status, seating a reservation, occupied tables kept on cancel, no-show, and table availability. |
 | Payments               | CRUD, nested order payments, pending/completed/refunded totals, overpayment rollback, legacy balances, immutable order links, branch/staff scope, super admin write denial, authentication, filtering, and table occupancy.   |
-| Kitchen Management     | Auto kitchen ticket creation from orders, ticket queue, ticket/item status actions, staff assignment tracking, status logs, dashboard counts, and super admin write denial.                                                   |
+| Kitchen Management     | Auto kitchen ticket creation from orders, ticket queue, ticket/item status actions, staff assignment tracking, status logs, dashboard counts (read-only), and super admin write denial.                                                   |
 | Inventory & Purchasing | Unit, supplier, category, ingredient creation, purchase order totals, GRN stock receiving, consumption, wastage, completed branch transfer, insufficient stock rejection, super admin write denial, recipe CRUD/validation, order stock deduction/return (variants, combos, edits, kitchen cancel, delete), stock adjustments (add/remove/count, costing, permissions, immutable), stock movement history and date filters, low-stock list/filter, low-stock email alert once per drop, blocked edits/deletes of GRN, consumption, wastage and completed transfers, supplier payments against orders and on account (due/owed limits, permissions, branch scope, void), purchase order paid_amount and protection rules, supplier balance recalculation, and supplier statement with running balance. |
 | Menu Management        | Category, item, variant, addon, modifier, combo, offer creation and ownership validation.                                                                                                                                     |
 | Plan limits            | Product, supplier, monthly sales and monthly purchase order limits (blocked at the limit, monthly reset, deleted products freed, no plan = unlimited), plan usage endpoint and its permissions. |
 | Subscription expiry    | Active and grace access, read-only `402` when expired, suspended or deactivated, account endpoints and super admins unaffected, status on login and `/me`, early renewal keeps remaining days, plan change ends the old subscription, business status filter, reminder emails command. |
+| Free trial             | Super admin grants a trial (plan, days, default and maximum, zero price, granted_by, owner email), others denied, no grace after it ends (read-only and `expired` filter), blocked during an active paid subscription, conversion to paid, re-granting replaces the trial, trial reminder emails. |
+| Currency               | Currency list, `USD` default, update and registration (case-insensitive, invalid code), `currency_symbol`, currency on receipts (data and printed total) and reports. |
+| Old default password   | Login with `12345678` forces a password change; `flag_default_passwords` lists and flags only those accounts. |
 | Business profile       | Business admin edits own business (`/me` and by id, PATCH and PUT), uniqueness and time zone validation, staff read-only, other business hidden, super admin suspend and reactivate, logo upload, replace, size limit, invalid image and removal. |
 | Loyalty points         | Settings access and validation, earning when fully paid, reversal on refund, nothing while disabled, redeeming as a payment (amount from points, minimum, maximum percent, balance), refund/re-complete/delete of points payments, no earning on points, locked customer, order delete returns points, manual adjustments and history. |
 | Menu availability      | Ordering blocked for unavailable, inactive or deleted items, variants, addons, modifiers and categories, time windows, combo dates and components; edits keep existing lines; nested lists hide deleted records; names and SKUs reusable after delete and SKUs unique per business; offer codes per business; trash and restore with conflict checks; staff menu read access. |

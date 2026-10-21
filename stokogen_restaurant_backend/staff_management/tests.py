@@ -1,8 +1,10 @@
+from django.core import mail
 from rest_framework.test import APITestCase
 
 from branches.models import BranchModel
 from staff_management.models import StaffModel
 from users_auth.models import BusinessModel, PlanLimitModel, PlanModel, User
+from users_auth.tests import emailed_password
 
 
 class StaffAPITests(APITestCase):
@@ -36,8 +38,9 @@ class StaffAPITests(APITestCase):
         for index, user in enumerate((self.owner, self.manager)):
             with self.subTest(role=user.role):
                 self.client.force_authenticate(user)
-                response = self.client.post("/api/staff/", self.payload(email=f"staff{index}@example.com",
-                    business_id=str(self.other_business.pk)), format="json")
+                with self.captureOnCommitCallbacks(execute=True):
+                    response = self.client.post("/api/staff/", self.payload(email=f"staff{index}@example.com",
+                        business_id=str(self.other_business.pk)), format="json")
                 self.assertEqual(response.status_code, 201, response.data)
                 self.assertEqual(response.data["data"]["business_id"], str(self.business.pk))
                 self.assertIsNotNone(response.data["data"]["user_id"])
@@ -45,7 +48,11 @@ class StaffAPITests(APITestCase):
                 self.assertEqual(staff_user.email, f"staff{index}@example.com")
                 self.assertEqual(staff_user.username, f"staff{index}@example.com")
                 self.assertEqual(staff_user.role, "WAITER")
-                self.assertTrue(staff_user.check_password("12345678"))
+                self.assertTrue(staff_user.must_change_password)
+                self.assertEqual(mail.outbox[-1].to, [f"staff{index}@example.com"])
+                self.assertIn("waiter account has been created for you at Restaurant", mail.outbox[-1].body)
+                self.assertTrue(staff_user.check_password(emailed_password(mail.outbox[-1])))
+                self.assertFalse(staff_user.check_password("12345678"))
 
     def test_other_roles_and_unassigned_manager_cannot_write(self):
         staff = self.create_staff()
@@ -124,3 +131,25 @@ class StaffAPITests(APITestCase):
             self.client.force_authenticate(user)
             self.assertEqual(self.client.post("/api/staff/", self.payload()).status_code, 400)
         self.assertEqual(StaffModel.objects.count(), 1)
+
+    def test_resend_login_details(self):
+        self.client.force_authenticate(self.owner)
+        with self.captureOnCommitCallbacks(execute=True):
+            staff_id = self.client.post("/api/staff/", self.payload(), format="json").data["data"]["id"]
+        first = emailed_password(mail.outbox[-1])
+        url = f"/api/staff/{staff_id}/resend-login-details/"
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.client.post(url)
+        self.assertEqual(response.status_code, 200, response.data)
+        second = emailed_password(mail.outbox[-1])
+        user = StaffModel.objects.get(pk=staff_id).user
+        user.refresh_from_db()
+        self.assertNotEqual(first, second)
+        self.assertTrue(user.check_password(second))
+        self.assertFalse(user.check_password(first))
+
+        user.must_change_password = False
+        user.save()
+        self.assertIn("Forgot password", str(self.client.post(url).data))
+        self.client.force_authenticate(self.manager)
+        self.assertEqual(self.client.post(f"/api/staff/{self.create_staff(branch=self.unmanaged_branch).pk}/resend-login-details/").status_code, 404)

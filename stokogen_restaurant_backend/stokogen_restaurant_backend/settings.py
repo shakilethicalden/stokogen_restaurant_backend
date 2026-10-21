@@ -17,6 +17,8 @@ ALLOWED_HOSTS = os.getenv("ALLOWED_HOSTS").split(",")
 # Application definition
 
 INSTALLED_APPS = [
+    # Must come first: makes runserver serve WebSockets too.
+    "daphne",
     "django.contrib.admin",
     "django.contrib.auth",
     "django.contrib.contenttypes",
@@ -29,6 +31,7 @@ INSTALLED_APPS = [
     'rest_framework_simplejwt',
     'rest_framework_simplejwt.token_blacklist',
     'corsheaders',
+    'drf_spectacular',
     
     #--Custom apps
     "users_auth",
@@ -39,6 +42,7 @@ INSTALLED_APPS = [
     "inventory_purchasing_management",
     "kitchen_management",
     "reports",
+    "realtime",
 ]
 
 MIDDLEWARE = [
@@ -71,6 +75,17 @@ TEMPLATES = [
 ]
 
 WSGI_APPLICATION = "stokogen_restaurant_backend.wsgi.application"
+ASGI_APPLICATION = "stokogen_restaurant_backend.asgi.application"
+
+# Real-time updates (ws/updates/). Use Redis in production so every server process shares events;
+# the in-memory layer only works within a single process.
+REDIS_URL = os.getenv("REDIS_URL", "")
+CHANNEL_LAYERS = {
+    "default": (
+        {"BACKEND": "channels_redis.core.RedisChannelLayer", "CONFIG": {"hosts": [REDIS_URL]}}
+        if REDIS_URL else {"BACKEND": "channels.layers.InMemoryChannelLayer"}
+    ),
+}
 
 
 # Database
@@ -151,8 +166,15 @@ EMAIL_USE_SSL = os.getenv("EMAIL_USE_SSL", "False") == "True"
 DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", EMAIL_HOST_USER or "no-reply@stokogen.com")
 ANNOUNCEMENT_EMAIL_BATCH_SIZE = int(os.getenv("ANNOUNCEMENT_EMAIL_BATCH_SIZE", "50"))
 
+# Optional sign-in page link added to the login-details email sent to new accounts.
+FRONTEND_LOGIN_URL = os.getenv("FRONTEND_LOGIN_URL", "")
+
 # Email the business owner, branch manager and warehouse incharge when stock drops to the reorder level.
 LOW_STOCK_EMAIL_ALERTS = os.getenv("LOW_STOCK_EMAIL_ALERTS", "True") == "True"
+
+# Free trials a super admin grants with POST /api/businesses/{id}/grant-trial/.
+TRIAL_DEFAULT_DAYS = int(os.getenv("TRIAL_DEFAULT_DAYS", "14"))
+TRIAL_MAX_DAYS = int(os.getenv("TRIAL_MAX_DAYS", "90"))
 
 # After a subscription ends, the business keeps full access for this many days, then becomes read-only.
 SUBSCRIPTION_GRACE_DAYS = int(os.getenv("SUBSCRIPTION_GRACE_DAYS", "3"))
@@ -161,6 +183,9 @@ SUBSCRIPTION_REMINDER_DAYS = [int(day) for day in os.getenv("SUBSCRIPTION_REMIND
 
 # Reservations hold their tables from this many minutes before the start time until the end.
 RESERVATION_HOLD_MINUTES = int(os.getenv("RESERVATION_HOLD_MINUTES", "30"))
+
+# A clock-in is linked to a shift that starts within this many minutes, or is already running.
+CLOCK_IN_EARLY_MINUTES = int(os.getenv("CLOCK_IN_EARLY_MINUTES", "120"))
 
 # Email OTP for password reset/change: lifetime in seconds of the OTP and of the verification token.
 PASSWORD_OTP_TIMEOUT = int(os.getenv("PASSWORD_OTP_TIMEOUT", "600"))
@@ -172,6 +197,7 @@ REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': (
         'users_auth.authentication.AccountJWTAuthentication',
     ),
+    'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
     'DEFAULT_THROTTLE_RATES': {
         'password_otp': os.getenv("PASSWORD_OTP_THROTTLE_RATE", "5/hour"),
         'password_otp_verify': os.getenv("PASSWORD_OTP_VERIFY_THROTTLE_RATE", "20/hour"),
@@ -179,6 +205,21 @@ REST_FRAMEWORK = {
     # 'DEFAULT_PERMISSION_CLASSES': (
     #     'rest_framework.permissions.IsAuthenticated',
     # ),
+}
+
+# OpenAPI schema generated from the code: /api/schema/, Swagger UI at /api/docs/, ReDoc at /api/redoc/.
+# Public by default only in DEBUG; set API_DOCS_PUBLIC=True to serve it in production.
+API_DOCS_PUBLIC = os.getenv("API_DOCS_PUBLIC", str(DEBUG)) == "True"
+SPECTACULAR_SETTINGS = {
+    'TITLE': 'Stokogen Restaurant API',
+    'DESCRIPTION': 'Restaurant management backend. Most responses are wrapped as {"success", "message", "data"}; '
+                   'see API_DOCUMENTATION.md for business rules.',
+    'VERSION': '1.0.0',
+    'SERVE_INCLUDE_SCHEMA': False,
+    'COMPONENT_SPLIT_REQUEST': True,
+    'SCHEMA_PATH_PREFIX': r'/api/',
+    'SWAGGER_UI_SETTINGS': {'persistAuthorization': True},
+    'POSTPROCESSING_HOOKS': ['drf_spectacular.hooks.postprocess_schema_enums', 'core.schema.uuid_path_ids'],
 }
 
 # JWT Settings
