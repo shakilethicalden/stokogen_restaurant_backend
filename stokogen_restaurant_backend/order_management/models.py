@@ -1,7 +1,8 @@
 import uuid
+from datetime import datetime, timedelta
 from decimal import Decimal
 
-from django.core.validators import MinValueValidator
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.utils import timezone
 
@@ -40,6 +41,9 @@ class ReservationModel(models.Model):
         CONFIRMED = "CONFIRMED", "Confirmed"
         CANCELLED = "CANCELLED", "Cancelled"
         COMPLETED = "COMPLETED", "Completed"
+        NO_SHOW = "NO_SHOW", "No Show"
+
+    ACTIVE_STATUSES = (Status.PENDING, Status.CONFIRMED)
 
     class Source(models.TextChoices):
         PHONE = "phone", "Phone"
@@ -61,6 +65,9 @@ class ReservationModel(models.Model):
     guest_phone = models.CharField(max_length=20, null=True, blank=True)
     reservation_date = models.DateField()
     reservation_time = models.TimeField()
+    duration_minutes = models.PositiveIntegerField(
+        default=90, validators=[MinValueValidator(15), MaxValueValidator(720)]
+    )
     number_of_guests = models.PositiveIntegerField()
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDING)
     source = models.CharField(max_length=20, choices=Source.choices, default=Source.PHONE)
@@ -74,6 +81,14 @@ class ReservationModel(models.Model):
     def __str__(self):
         guest = self.customer.full_name if self.customer else self.guest_name or "Guest"
         return f"{guest} - {self.reservation_date} {self.reservation_time}"
+
+    @property
+    def starts_at(self):
+        return timezone.make_aware(datetime.combine(self.reservation_date, self.reservation_time))
+
+    @property
+    def ends_at(self):
+        return self.starts_at + timedelta(minutes=self.duration_minutes)
 
 
 class OrderModel(models.Model):
@@ -104,6 +119,9 @@ class OrderModel(models.Model):
     )
     offer = models.ForeignKey(
         "menu_management.Offer", on_delete=models.SET_NULL, related_name="orders", null=True, blank=True
+    )
+    reservation = models.OneToOneField(
+        "ReservationModel", on_delete=models.SET_NULL, related_name="order", null=True, blank=True
     )
     guest_count = models.PositiveIntegerField(null=True, blank=True)
     order_type = models.CharField(max_length=20, choices=OrderType.choices, default=OrderType.DINE_IN)

@@ -1,3 +1,6 @@
+from datetime import timedelta
+
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APITestCase
 
@@ -6,6 +9,8 @@ from menu_management.models import MenuCategory, MenuItem, MenuItemAddon, MenuIt
 from order_management.models import CustomerModel, OrderModel, ReservationModel
 from staff_management.models import StaffModel
 from users_auth.models import BusinessModel, User
+
+FUTURE_DATE = str(timezone.localdate() + timedelta(days=3))
 
 
 class CustomerAndReservationAPITests(APITestCase):
@@ -58,7 +63,7 @@ class CustomerAndReservationAPITests(APITestCase):
             "table_ids": [str(self.table_one.pk), str(self.table_two.pk)],
             "guest_name": "Walk In Guest",
             "guest_phone": "01700000009",
-            "reservation_date": "2026-10-12",
+            "reservation_date": FUTURE_DATE,
             "reservation_time": "19:30:00",
             "number_of_guests": 5,
             "status": ReservationModel.Status.CONFIRMED,
@@ -111,14 +116,18 @@ class CustomerAndReservationAPITests(APITestCase):
     def test_reservation_multiple_tables_and_table_status_sync(self):
         customer = CustomerModel.objects.create(branch=self.branch, full_name="Customer")
         self.client.force_authenticate(self.owner)
-        response = self.client.post("/api/reservations/", self.reservation_payload(customer), format="json")
+        soon = timezone.localtime() + timedelta(minutes=10)
+        response = self.client.post(
+            "/api/reservations/",
+            self.reservation_payload(customer, reservation_date=str(soon.date()), reservation_time=soon.strftime("%H:%M:00")),
+            format="json",
+        )
         self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
         self.assertEqual(len(response.data["data"]["tables"]), 2)
         self.assertEqual(response.data["data"]["total_table_capacity"], 6)
+        self.assertEqual({t["status"] for t in response.data["data"]["tables"]}, {TableModel.TableStatus.RESERVED})
         self.table_one.refresh_from_db()
-        self.table_two.refresh_from_db()
-        self.assertEqual(self.table_one.status, TableModel.TableStatus.RESERVED)
-        self.assertEqual(self.table_two.status, TableModel.TableStatus.RESERVED)
+        self.assertEqual(self.table_one.status, TableModel.TableStatus.AVAILABLE)
 
         response = self.client.patch(
             f'/api/reservations/{response.data["data"]["id"]}/',
@@ -126,10 +135,7 @@ class CustomerAndReservationAPITests(APITestCase):
             format="json",
         )
         self.assertEqual(response.status_code, 200, response.data)
-        self.table_one.refresh_from_db()
-        self.table_two.refresh_from_db()
-        self.assertEqual(self.table_one.status, TableModel.TableStatus.AVAILABLE)
-        self.assertEqual(self.table_two.status, TableModel.TableStatus.AVAILABLE)
+        self.assertEqual({t["status"] for t in response.data["data"]["tables"]}, {TableModel.TableStatus.AVAILABLE})
 
     def test_reservation_validation(self):
         customer = CustomerModel.objects.create(branch=self.branch, full_name="Customer")
@@ -164,7 +170,7 @@ class CustomerAndReservationAPITests(APITestCase):
                 "branch_id": str(self.branch.pk),
                 "guest_name": "Guest Booker",
                 "guest_phone": "01700000010",
-                "reservation_date": "2026-10-12",
+                "reservation_date": FUTURE_DATE,
                 "reservation_time": "20:00:00",
                 "number_of_guests": 3,
                 "source": ReservationModel.Source.WEB,
@@ -184,8 +190,8 @@ class CustomerAndReservationAPITests(APITestCase):
         )
         self.assertEqual(response.status_code, 200, response.data)
         self.assertEqual(len(response.data["data"]["tables"]), 1)
-        self.table_two.refresh_from_db()
-        self.assertEqual(self.table_two.status, TableModel.TableStatus.RESERVED)
+        # Three days ahead is outside the hold window, so the table stays available for walk-ins.
+        self.assertEqual(response.data["data"]["tables"][0]["status"], TableModel.TableStatus.AVAILABLE)
 
     def test_reservation_requires_customer_or_guest_details(self):
         self.client.force_authenticate(self.owner)
@@ -193,7 +199,7 @@ class CustomerAndReservationAPITests(APITestCase):
             "/api/reservations/",
             {
                 "branch_id": str(self.branch.pk),
-                "reservation_date": "2026-10-12",
+                "reservation_date": FUTURE_DATE,
                 "reservation_time": "20:00:00",
                 "number_of_guests": 3,
             },
@@ -299,7 +305,7 @@ class CustomerAndReservationAPITests(APITestCase):
             {
                 "branch_id": str(self.branch.pk),
                 "guest_name": "Guest Booker",
-                "reservation_date": "2026-10-12",
+                "reservation_date": FUTURE_DATE,
                 "reservation_time": "20:00:00",
                 "number_of_guests": 3,
             },

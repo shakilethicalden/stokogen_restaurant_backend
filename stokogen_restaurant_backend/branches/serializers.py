@@ -64,7 +64,25 @@ class BranchLiteSerializer(serializers.ModelSerializer):
         fields = ("id", "name", "address", "phone_number", "status", "business_id", "business_name")
         read_only_fields = ("id", "name", "address", "phone_number", "status", "business_id", "business_name")
 
-class TableSerializer(serializers.ModelSerializer):
+class TableStatusMixin:
+    """Shows RESERVED while a reservation holds the table; the stored status is only AVAILABLE or OCCUPIED."""
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        if instance.status == TableModel.TableStatus.OCCUPIED:
+            return data
+        from order_management.reservations import held_table_ids
+
+        # Cached per branch for the whole response.
+        held = self.context.setdefault("_held_table_ids", {})
+        if instance.branch_id not in held:
+            held[instance.branch_id] = held_table_ids(instance.branch_id)
+        reserved = instance.pk in held[instance.branch_id]
+        data["status"] = TableModel.TableStatus.RESERVED if reserved else TableModel.TableStatus.AVAILABLE
+        return data
+
+
+class TableSerializer(TableStatusMixin, serializers.ModelSerializer):
     branch = BranchSerializer(read_only=True)
     branch_id = serializers.PrimaryKeyRelatedField(
         queryset=BranchModel.objects.all(),
@@ -100,6 +118,11 @@ class TableSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError("Branch does not belong to your business.")
         return value
 
+    def validate_status(self, value):
+        if value == TableModel.TableStatus.RESERVED:
+            raise serializers.ValidationError("RESERVED is set automatically by reservations; use AVAILABLE or OCCUPIED.")
+        return value
+
     def validate(self, attrs):
         branch = attrs.get("branch", getattr(self.instance, "branch", None))
         table_number = attrs.get("table_number", getattr(self.instance, "table_number", None))
@@ -113,7 +136,7 @@ class TableSerializer(serializers.ModelSerializer):
                 )
         return attrs
 
-class TableLiteSerializer(serializers.ModelSerializer):
+class TableLiteSerializer(TableStatusMixin, serializers.ModelSerializer):
     branch_id = serializers.UUIDField(source="branch.id", read_only=True)
     branch_name = serializers.CharField(source="branch.name", read_only=True)
 

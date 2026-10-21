@@ -1,10 +1,12 @@
 from django.db import transaction
+from django.utils import timezone
 from rest_framework.decorators import action
 from rest_framework import filters, serializers, status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from branches.models import TableModel
+from core.utils.api_response import api_response
 from core.utils.pagination import BasePagination
 from core.utils.plan_limits import get_plan_limit
 from core.utils.viewsets import BaseModelViewSet
@@ -15,6 +17,7 @@ from order_management.serializers import (
     CustomerSerializer,
     OrderSerializer,
     PaymentSerializer,
+    ReservationAvailabilitySerializer,
     ReservationSerializer,
     get_user_business,
     get_user_staff,
@@ -105,7 +108,7 @@ class ReservationViewSet(OrderManagementAccessMixin, BaseModelViewSet):
     def get_queryset(self):
         queryset = (
             ReservationModel.objects.select_related(
-                "branch", "branch__business", "branch__branch_manager", "customer", "customer__branch",
+                "branch", "branch__business", "branch__branch_manager", "customer", "customer__branch", "order",
             )
             .prefetch_related("tables", "tables__branch", "tables__branch__business")
             .distinct()
@@ -120,49 +123,32 @@ class ReservationViewSet(OrderManagementAccessMixin, BaseModelViewSet):
                 queryset = queryset.filter(**{param: value})
         return self.scope_queryset_to_user(queryset)
 
-    def _sync_table_statuses(self, reservation, previous_table_ids=None):
-        active_statuses = (ReservationModel.Status.PENDING, ReservationModel.Status.CONFIRMED)
-        current_table_ids = set(reservation.tables.values_list("id", flat=True))
-        touched_table_ids = set(previous_table_ids or set()) | current_table_ids
-        if reservation.status in active_statuses:
-            TableModel.objects.filter(id__in=current_table_ids).update(status=TableModel.TableStatus.RESERVED)
+    # Table RESERVED status is derived from reservation times when tables are shown,
+    # so creating, editing or cancelling a reservation never writes table status.
 
-        release_ids = []
-        for table_id in touched_table_ids - current_table_ids:
-            if not ReservationModel.objects.filter(tables__id=table_id, status__in=active_statuses).exclude(pk=reservation.pk).exists():
-                release_ids.append(table_id)
+    @action(detail=True, methods=("post",), url_path="no-show")
+    def no_show(self, request, *args, **kwargs):
+        if not self._user_can_write():
+            return Response(
+                {"detail": "Only business admins and active branch staff can update reservations."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        reservation = self.get_object()
+        if reservation.status not in ReservationModel.ACTIVE_STATUSES:
+            raise serializers.ValidationError({"status": f"A {reservation.status} reservation cannot be marked NO_SHOW."})
+        if reservation.starts_at > timezone.now():
+            raise serializers.ValidationError({"status": "A reservation can be marked NO_SHOW only after its start time."})
+        reservation.status = ReservationModel.Status.NO_SHOW
+        reservation.save(update_fields=("status", "updated_at"))
+        return api_response(
+            success=True, message="Reservation marked as no-show", data=self.get_serializer(reservation).data
+        )
 
-        if reservation.status not in active_statuses:
-            for table_id in current_table_ids:
-                if not ReservationModel.objects.filter(tables__id=table_id, status__in=active_statuses).exclude(pk=reservation.pk).exists():
-                    release_ids.append(table_id)
-
-        if release_ids:
-            TableModel.objects.filter(id__in=release_ids).update(status=TableModel.TableStatus.AVAILABLE)
-
-    @transaction.atomic
-    def perform_create(self, serializer):
-        reservation = serializer.save()
-        self._sync_table_statuses(reservation)
-
-    @transaction.atomic
-    def perform_update(self, serializer):
-        previous_table_ids = set(serializer.instance.tables.values_list("id", flat=True))
-        reservation = serializer.save()
-        self._sync_table_statuses(reservation, previous_table_ids)
-
-    @transaction.atomic
-    def perform_destroy(self, instance):
-        previous_table_ids = set(instance.tables.values_list("id", flat=True))
-        pk = instance.pk
-        instance.delete()
-        release_ids = []
-        active_statuses = (ReservationModel.Status.PENDING, ReservationModel.Status.CONFIRMED)
-        for table_id in previous_table_ids:
-            if not ReservationModel.objects.filter(tables__id=table_id, status__in=active_statuses).exclude(pk=pk).exists():
-                release_ids.append(table_id)
-        if release_ids:
-            TableModel.objects.filter(id__in=release_ids).update(status=TableModel.TableStatus.AVAILABLE)
+    @action(detail=False, methods=("get",), url_path="availability")
+    def availability(self, request, *args, **kwargs):
+        query = ReservationAvailabilitySerializer(data=request.query_params, context=self.get_serializer_context())
+        query.is_valid(raise_exception=True)
+        return api_response(success=True, message="Availability retrieved successfully", data=query.availability())
 
 
 class OrderViewSet(OrderManagementAccessMixin, BaseModelViewSet):

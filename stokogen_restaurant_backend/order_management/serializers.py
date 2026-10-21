@@ -1,5 +1,6 @@
 from django.db import transaction
 from django.db.models import Sum
+from django.utils import timezone
 from decimal import Decimal
 from rest_framework import serializers
 
@@ -22,6 +23,15 @@ from users_auth.models import BusinessModel, User
 from users_auth.serializers import UserSerializer
 from order_management.payments import preserve_legacy_payment, sync_payment_totals
 from order_management.pricing import apply_order_pricing, validate_offer_is_usable
+from order_management.reservations import (
+    PAST_GRACE,
+    conflict_details,
+    describe,
+    held_reservations,
+    hold_delta,
+    make_window,
+    overlapping_reservations,
+)
 
 
 def get_user_business(user):
@@ -134,6 +144,9 @@ class ReservationSerializer(BranchOwnedValidationMixin, serializers.ModelSeriali
         required=False,
     )
     total_table_capacity = serializers.SerializerMethodField()
+    starts_at = serializers.DateTimeField(read_only=True)
+    ends_at = serializers.DateTimeField(read_only=True)
+    order_id = serializers.SerializerMethodField()
 
     class Meta:
         model = ReservationModel
@@ -150,14 +163,25 @@ class ReservationSerializer(BranchOwnedValidationMixin, serializers.ModelSeriali
             "guest_phone",
             "reservation_date",
             "reservation_time",
+            "duration_minutes",
+            "starts_at",
+            "ends_at",
             "number_of_guests",
             "status",
             "source",
             "note",
+            "order_id",
             "created_at",
             "updated_at",
         )
-        read_only_fields = ("id", "branch", "customer", "tables", "total_table_capacity", "created_at", "updated_at")
+        read_only_fields = (
+            "id", "branch", "customer", "tables", "total_table_capacity", "starts_at", "ends_at", "order_id",
+            "created_at", "updated_at",
+        )
+
+    def get_order_id(self, obj):
+        order = getattr(obj, "order", None)
+        return str(order.pk) if order else None
         validators = []
 
     def to_internal_value(self, data):
@@ -207,20 +231,124 @@ class ReservationSerializer(BranchOwnedValidationMixin, serializers.ModelSeriali
                     "table_ids": "Selected tables do not have enough capacity for the number of guests."
                 })
 
+        self._validate_time(attrs, branch)
         return attrs
 
+    def _value(self, attrs, field):
+        return attrs.get(field, getattr(self.instance, field, None))
+
+    def _validate_time(self, attrs, branch):
+        status_value = self._value(attrs, "status") or ReservationModel.Status.PENDING
+        duration = self._value(attrs, "duration_minutes") or ReservationModel._meta.get_field("duration_minutes").default
+        start, end = make_window(self._value(attrs, "reservation_date"), self._value(attrs, "reservation_time"), duration)
+        now = timezone.now()
+        time_changed = not self.instance or any(
+            field in attrs for field in ("reservation_date", "reservation_time", "duration_minutes")
+        )
+        reactivated = self.instance and self.instance.status not in ReservationModel.ACTIVE_STATUSES
+        if status_value in ReservationModel.ACTIVE_STATUSES and (time_changed or reactivated):
+            if start < now - PAST_GRACE:
+                raise serializers.ValidationError({"reservation_time": "Reservation time cannot be in the past."})
+            self._validate_opening_hours(branch, start, end)
+        if status_value == ReservationModel.Status.NO_SHOW and start > now:
+            raise serializers.ValidationError({"status": "A reservation can be marked NO_SHOW only after its start time."})
+
+    def _validate_opening_hours(self, branch, start, end):
+        opening, closing = branch.opening_time, branch.closing_time
+        if not opening or not closing:
+            return
+        start_time, end_time = timezone.localtime(start).time(), timezone.localtime(end).time()
+        if opening < closing:
+            within = opening <= start_time and end_time <= closing and timezone.localtime(end).date() == timezone.localtime(start).date()
+        else:  # Open past midnight, e.g. 18:00 to 02:00.
+            within = start_time >= opening or start_time < closing
+        if not within:
+            raise serializers.ValidationError(
+                {"reservation_time": f"Reservation must be within branch hours {opening:%H:%M}-{closing:%H:%M}."}
+            )
+
+    def _check_table_conflicts(self, reservation):
+        """Run with the tables locked so two requests cannot book the same slot."""
+        if reservation.status not in ReservationModel.ACTIVE_STATUSES:
+            return
+        tables = list(TableModel.objects.select_for_update().filter(reservations=reservation).order_by("pk"))
+        if not tables:
+            return
+        table_by_id = {table.pk: table for table in tables}
+        for other in overlapping_reservations(list(table_by_id), reservation.starts_at, reservation.ends_at, reservation.pk):
+            table = next(table_by_id[t.pk] for t in other.tables.all() if t.pk in table_by_id)
+            raise serializers.ValidationError({"table_ids": describe(other, table)})
+        if reservation.starts_at - hold_delta() <= timezone.now():
+            occupied = [table for table in tables if table.status == TableModel.TableStatus.OCCUPIED]
+            if occupied:
+                raise serializers.ValidationError({"table_ids": f"Table {occupied[0].table_number} is occupied right now."})
+
+    @transaction.atomic
     def create(self, validated_data):
         tables = validated_data.pop("tables", [])
         reservation = ReservationModel.objects.create(**validated_data)
         reservation.tables.set(tables)
+        self._check_table_conflicts(reservation)
         return reservation
 
+    @transaction.atomic
     def update(self, instance, validated_data):
         tables = validated_data.pop("tables", None)
+        booking_changed = tables is not None or any(
+            field in validated_data for field in ("reservation_date", "reservation_time", "duration_minutes", "status")
+        )
         reservation = super().update(instance, validated_data)
         if tables is not None:
             reservation.tables.set(tables)
+        if booking_changed:
+            self._check_table_conflicts(reservation)
         return reservation
+
+
+class ReservationAvailabilitySerializer(BranchOwnedValidationMixin, serializers.Serializer):
+    branch_id = serializers.PrimaryKeyRelatedField(queryset=BranchModel.objects.all(), source="branch")
+    date = serializers.DateField()
+    time = serializers.TimeField()
+    duration_minutes = serializers.IntegerField(min_value=15, max_value=720, default=90)
+    guests = serializers.IntegerField(min_value=1, required=False)
+
+    def validate_branch_id(self, value):
+        return self.validate_owned_branch(value)
+
+    def availability(self):
+        data = self.validated_data
+        start, end = make_window(data["date"], data["time"], data["duration_minutes"])
+        tables = list(TableModel.objects.filter(branch=data["branch"]).order_by("table_number"))
+        conflicts = {table.pk: [] for table in tables}
+        for reservation in overlapping_reservations(list(conflicts), start, end):
+            for table in reservation.tables.all():
+                if table.pk in conflicts:
+                    conflicts[table.pk].append(conflict_details(reservation))
+        # A table in use now only matters for bookings that start soon.
+        starts_soon = start - hold_delta() <= timezone.now()
+        rows = []
+        for table in tables:
+            occupied = starts_soon and table.status == TableModel.TableStatus.OCCUPIED
+            rows.append({
+                "id": str(table.pk),
+                "table_number": table.table_number,
+                "capacity": table.capacity,
+                "table_location": table.table_location,
+                "available": not conflicts[table.pk] and not occupied,
+                "occupied": occupied,
+                "conflicts": conflicts[table.pk],
+            })
+        available_capacity = sum(row["capacity"] for row in rows if row["available"])
+        guests = data.get("guests")
+        return {
+            "branch_id": str(data["branch"].pk),
+            "starts_at": start,
+            "ends_at": end,
+            "guests": guests,
+            "available_capacity": available_capacity,
+            "enough_capacity": None if guests is None else available_capacity >= guests,
+            "tables": rows,
+        }
 
 
 class PaymentSerializer(serializers.ModelSerializer):
@@ -346,6 +474,15 @@ class OrderItemSerializer(serializers.ModelSerializer):
         )
 
 
+class OrderReservationSerializer(serializers.ModelSerializer):
+    starts_at = serializers.DateTimeField(read_only=True)
+
+    class Meta:
+        model = ReservationModel
+        fields = ("id", "status", "guest_name", "guest_phone", "starts_at", "number_of_guests")
+        read_only_fields = fields
+
+
 class OrderOfferSerializer(serializers.ModelSerializer):
     class Meta:
         model = Offer
@@ -386,6 +523,14 @@ class OrderSerializer(BranchOwnedValidationMixin, serializers.ModelSerializer):
         allow_null=True,
     )
     offer_code = serializers.CharField(write_only=True, required=False, allow_blank=True, allow_null=True)
+    reservation = OrderReservationSerializer(read_only=True)
+    reservation_id = serializers.PrimaryKeyRelatedField(
+        queryset=ReservationModel.objects.select_related("branch", "customer").prefetch_related("tables"),
+        source="reservation",
+        write_only=True,
+        required=False,
+        allow_null=True,
+    )
     order_by = UserSerializer(read_only=True)
     items = OrderItemSerializer(many=True)
     payments = PaymentSerializer(many=True, read_only=True)
@@ -408,6 +553,8 @@ class OrderSerializer(BranchOwnedValidationMixin, serializers.ModelSerializer):
             "offer",
             "offer_id",
             "offer_code",
+            "reservation",
+            "reservation_id",
             "guest_count",
             "order_type",
             "subtotal",
@@ -458,9 +605,44 @@ class OrderSerializer(BranchOwnedValidationMixin, serializers.ModelSerializer):
         if "offer" in attrs and attrs["offer"] is None and getattr(self.instance, "offer", None) and "discount_amount" not in attrs:
             attrs["discount_amount"] = Decimal("0.00")
 
+    def _validate_reservation(self, attrs, branch):
+        """Seating a reservation: link it and default tables, customer and guest count from it."""
+        if "reservation" not in attrs:
+            return
+        reservation = attrs["reservation"]
+        if self.instance:
+            if reservation != self.instance.reservation:
+                raise serializers.ValidationError({"reservation_id": "A reservation can only be linked when the order is created."})
+            return
+        if not reservation:
+            return
+        if reservation.branch_id != branch.id:
+            raise serializers.ValidationError({"reservation_id": "Reservation must belong to the selected branch."})
+        if reservation.status not in ReservationModel.ACTIVE_STATUSES:
+            raise serializers.ValidationError({"reservation_id": f"This reservation is {reservation.status} and cannot be seated."})
+        if OrderModel.objects.filter(reservation=reservation).exists():
+            raise serializers.ValidationError({"reservation_id": "This reservation already has an order."})
+        attrs.setdefault("tables", list(reservation.tables.all()))
+        attrs.setdefault("customer", reservation.customer)
+        attrs.setdefault("guest_count", reservation.number_of_guests)
+
+    def _validate_reservation_holds(self, attrs, tables, previous_ids):
+        new_ids = {table.pk for table in tables} - set(previous_ids)
+        if not new_ids:
+            return
+        own = attrs.get("reservation") or getattr(self.instance, "reservation", None)
+        for reservation in held_reservations(tables__id__in=new_ids):
+            if own and reservation.pk == own.pk:
+                continue
+            table = next(table for table in tables if table.pk in {t.pk for t in reservation.tables.all()})
+            raise serializers.ValidationError({
+                "table_ids": f"{describe(reservation, table)} Seat that guest with reservation_id or choose another table."
+            })
+
     def validate(self, attrs):
         branch = attrs.get("branch", getattr(self.instance, "branch", None))
         self.validate_owned_branch(branch)
+        self._validate_reservation(attrs, branch)
         self._validate_offer(attrs, branch)
         if self.instance and "paid_amount" in attrs:
             raise serializers.ValidationError({"paid_amount": "Use the payments API to change payments."})
@@ -488,6 +670,7 @@ class OrderSerializer(BranchOwnedValidationMixin, serializers.ModelSerializer):
         previous_ids = set(self.instance.tables.values_list("pk", flat=True)) if self.instance else set()
         if any(table.pk not in previous_ids and table.status != TableModel.TableStatus.AVAILABLE for table in tables):
             raise serializers.ValidationError({"table_ids": "One or more selected tables are not available."})
+        self._validate_reservation_holds(attrs, tables, previous_ids)
         self._validate_staff(waiter, branch, StaffModel.Role.WAITER, "waiter_id")
         if items is not None:
             self._validate_items(items, branch)
@@ -630,6 +813,9 @@ class OrderSerializer(BranchOwnedValidationMixin, serializers.ModelSerializer):
         self._lock_tables(tables)
         order = OrderModel.objects.create(**validated_data)
         order.tables.set(tables)
+        if order.reservation_id:
+            order.reservation.status = ReservationModel.Status.COMPLETED
+            order.reservation.save(update_fields=("status", "updated_at"))
         self._sync_items(order, items)
         apply_order_pricing(order)
         preserve_legacy_payment(order)

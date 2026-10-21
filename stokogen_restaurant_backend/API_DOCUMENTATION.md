@@ -1418,7 +1418,7 @@ Return Response:
 Notes:
 
 | Field | Required | Notes |
-| `status` | No | `AVAILABLE`, `OCCUPIED`, or `RESERVED`; defaults to `AVAILABLE`. |
+| `status` | No | `AVAILABLE` or `OCCUPIED`; defaults to `AVAILABLE`. Sending `RESERVED` returns `400`. Responses show `RESERVED` while a reservation holds the table (see [Table Status and the Hold Window](#table-status-and-the-hold-window)). |
 | `table_location` | No | `Indoor`, `outdoor`, or `VIP`; defaults to `Indoor`. |
 
 Super admin create response: `403 Forbidden`
@@ -3299,7 +3299,7 @@ Query parameters:
 | `branch_id`           | Optional branch UUID filter.                                                                                                                                      |
 | `customer_id`         | Optional customer UUID filter.                                                                                                                                    |
 | `reservation_date`    | Optional date filter, format`YYYY-MM-DD`.                                                                                                                       |
-| `status`              | Optional`PENDING`, `CONFIRMED`, `CANCELLED`, or `COMPLETED`.                                                                                              |
+| `status`              | Optional`PENDING`, `CONFIRMED`, `CANCELLED`, `COMPLETED`, or `NO_SHOW`.                                                                                   |
 | `source`              | Optional`phone`, `web`, `app`, or `walk_in`.                                                                                                              |
 | `search`              | Searches customer name/email/phone, note, branch name, and table number.                                                                                          |
 | `ordering`            | One of`reservation_date`, `reservation_time`, `number_of_guests`, `status`, `source`, `created_at`, `updated_at`; prefix with `-` for descending. |
@@ -3330,6 +3330,7 @@ Request body:
   "guest_phone": "01700000009",
   "reservation_date": "2026-10-12",
   "reservation_time": "19:30:00",
+  "duration_minutes": 90,
   "number_of_guests": 5,
   "status": "CONFIRMED",
   "source": "phone",
@@ -3378,10 +3379,14 @@ Response body:
         "guest_phone": "01700000009",
         "reservation_date": "2026-10-12",
         "reservation_time": "19:30:00",
+        "duration_minutes": 90,
+        "starts_at": "2026-10-12T19:30:00+06:00",
+        "ends_at": "2026-10-12T21:00:00+06:00",
         "number_of_guests": 4,
         "status": "CONFIRMED",
         "source": "phone",
         "note": "Window side",
+        "order_id": null,
         "created_at": "2026-10-11T20:13:38.671513Z",
         "updated_at": "2026-10-11T20:13:38.671524Z"
     }
@@ -3399,12 +3404,92 @@ Notes:
 | `table_ids`        | No            | Select one or more tables, or leave empty/null and assign tables later.`table` is also accepted as a single table UUID or list. |
 | `reservation_date` | Yes           | Format:`YYYY-MM-DD`.                                                                                                            |
 | `reservation_time` | Yes           | Format:`HH:MM:SS`.                                                                                                              |
+| `duration_minutes` | No            | Length of the booking in minutes, 15–720. Defaults to `90`. |
 | `number_of_guests` | Yes           | When tables are selected, total table capacity must be equal to or greater than this number.                                      |
-| `status`           | No            | `PENDING`, `CONFIRMED`, `CANCELLED`, or `COMPLETED`. Defaults to `PENDING`.                                             |
+| `status`           | No            | `PENDING`, `CONFIRMED`, `CANCELLED`, `COMPLETED`, or `NO_SHOW` (only after the start time). Defaults to `PENDING`. |
 | `source`           | No            | `phone`, `web`, `app`, or `walk_in`. The typo value `walik_in` is accepted and saved as `walk_in`.                    |
 | `note`             | No            | Reservation note.                                                                                                                 |
 
-When a reservation is `PENDING` or `CONFIRMED`, selected tables are marked `RESERVED`. When it becomes `CANCELLED`, `COMPLETED`, or is deleted, tables are released back to `AVAILABLE` if no other active reservation uses them. Reservations can be created without tables and assigned later.
+Reservations can be created without tables and assigned later.
+
+#### Booking Rules
+
+| Rule | Behavior |
+| ---- | -------- |
+| Time window | A reservation covers `reservation_date` + `reservation_time` for `duration_minutes` (default 90, allowed 15–720). Responses include `starts_at` and `ends_at`. Times are in the server's `APP_TIME_ZONE` (set it to e.g. `Asia/Dhaka`). |
+| No double booking | A table cannot be in two `PENDING`/`CONFIRMED` reservations whose windows overlap. Back-to-back bookings are allowed (one ending at 20:30, the next starting at 20:30). The check also runs when a cancelled reservation is confirmed again. |
+| No past bookings | An active reservation cannot start more than 15 minutes in the past. |
+| Opening hours | When the branch has `opening_time` and `closing_time`, the reservation must start and end within them. For branches open past midnight (e.g. 18:00–02:00), only the start time is checked. |
+| Occupied tables | A reservation starting within the hold window cannot use a table that is `OCCUPIED` right now. |
+
+Example conflict error:
+
+```json
+{"table_ids": ["Table T1 is reserved on 2026-10-25 from 19:00 to 20:30."]}
+```
+
+#### Table Status and the Hold Window
+
+Reservations do not change a table's stored status. The API shows a table as `RESERVED` only during the hold window: from `RESERVATION_HOLD_MINUTES` (default 30) before `starts_at` until `ends_at`. Outside that window the table is shown as `AVAILABLE` and can take walk-in orders, so a booking for next week does not block the table today. `OCCUPIED` always takes priority. Cancelling, completing, deleting or marking a reservation as no-show never frees a table that has an open order.
+
+While a table is held, new orders on it return `400` unless they seat that reservation (see [Seat a Reservation](#seat-a-reservation)).
+
+#### Table Availability
+
+`GET /api/reservations/availability/?branch_id=branch-uuid&date=2026-10-25&time=19:30&duration_minutes=90&guests=5`
+
+`duration_minutes` (default 90) and `guests` are optional. Available to business admins and active staff of the branch.
+
+```json
+{
+  "success": true,
+  "message": "Availability retrieved successfully",
+  "data": {
+    "branch_id": "branch-uuid",
+    "starts_at": "2026-10-25T19:30:00+06:00",
+    "ends_at": "2026-10-25T21:00:00+06:00",
+    "guests": 5,
+    "available_capacity": 4,
+    "enough_capacity": false,
+    "tables": [
+      {
+        "id": "table-uuid-1", "table_number": "T1", "capacity": 2, "table_location": "Indoor",
+        "available": false, "occupied": false,
+        "conflicts": [{"reservation_id": "reservation-uuid", "guest": "Guest", "starts_at": "2026-10-25T19:00:00+06:00", "ends_at": "2026-10-25T20:30:00+06:00"}]
+      },
+      {
+        "id": "table-uuid-2", "table_number": "T2", "capacity": 4, "table_location": "Indoor",
+        "available": true, "occupied": false, "conflicts": []
+      }
+    ]
+  }
+}
+```
+
+`occupied` is `true` only when the requested time starts within the hold window and the table currently has an open order.
+
+#### Mark No-Show
+
+`POST /api/reservations/{id}/no-show/`
+
+Sets a `PENDING`/`CONFIRMED` reservation to `NO_SHOW` after its start time, which frees its tables. Returns the updated reservation. Errors (`400`): the reservation is not active, or its start time has not passed yet.
+
+#### Seat a Reservation
+
+When the guest arrives, create the order with `reservation_id`:
+
+```json
+{
+  "branch_id": "branch-uuid",
+  "reservation_id": "reservation-uuid",
+  "order_type": "DINE_IN",
+  "items": [{"menu_item_id": "menu-item-uuid", "quantity": 2}]
+}
+```
+
+- `table_ids`, `customer_id` and `guest_count` default to the reservation's tables, customer and number of guests when they are not sent.
+- The reservation becomes `COMPLETED`, the order response includes `reservation`, and the reservation response includes `order_id`.
+- The reservation must be in the same branch, `PENDING` or `CONFIRMED`, and not already linked to an order. It can only be linked when the order is created.
 
 ### Update Reservation
 
@@ -3451,7 +3536,7 @@ Typical order flow:
 5. The API generates `order_number`, calculates `subtotal`, item totals, `payable_amount`, and `payment_status`.
 6. Kitchen tracks each order item using `kitchen_status`. Recipe ingredients are deducted from the branch's default sale warehouse; see [Recipe Ingredients](#recipe-ingredients).
 7. The logged-in user is stored automatically as `order_by`. Record payments through `/api/payments/`; completed payments determine `paid_amount` and `payment_status`.
-8. For dine-in orders, the selected table must be `AVAILABLE`. After order creation, the table becomes `OCCUPIED` so another dine-in order cannot be created on that table until it is released.
+8. For dine-in orders, the selected table must be `AVAILABLE` and not held by a reservation. After order creation, the table becomes `OCCUPIED` so another dine-in order cannot be created on that table until it is released. To seat a guest with a booking, send `reservation_id` (see [Seat a Reservation](#seat-a-reservation)).
 9. On creation, any selected table becomes `OCCUPIED`, including when the order is paid upfront; the order response includes this updated status. Payment completion or refunds do not release the table, and ordinary order edits preserve its status. Staff release the table manually after service by calling `/api/orders/{id}/release-table/`.
 
 ### List Orders
@@ -3632,6 +3717,8 @@ Notes:
 | `subtotal`                    | Read-only               | Sum of all item totals.                                                                                                                                                                                                     |
 | `offer_id` / `offer_code`     | No                      | Apply a menu offer by UUID or by its code (case-insensitive). The offer must belong to the order branch, be active, and be inside its `start_at`–`end_at` window. Send `offer_id: null` on PATCH to remove it. |
 | `offer`                       | Read-only               | Applied offer: `id`, `title`, `code`, `discount_type`, `discount_value`, `max_discount`, or `null`. |
+| `reservation_id`              | No (create only)        | Seats a `PENDING`/`CONFIRMED` reservation; tables, customer and guest count default from it and the reservation becomes `COMPLETED`. See [Seat a Reservation](#seat-a-reservation). |
+| `reservation`                 | Read-only               | Linked reservation: `id`, `status`, `guest_name`, `guest_phone`, `starts_at`, `number_of_guests`, or `null`. |
 | `discount_amount`             | No                      | With an offer, calculated by the server and must not be sent (a non-zero value returns 400). Without an offer, a manual discount that cannot exceed `subtotal`. |
 | `tax_amount`                  | No                      | When the branch has `vat_tax_percentage`, calculated by the server as `(subtotal - discount_amount) × VAT%` and any sent value is ignored. When the branch has no VAT set, the sent value is used. |
 | `paid_amount`                 | Create only             | Optional initial payment for compatibility, recorded as a completed`OTHER` payment. Must be non-negative and cannot exceed the payable amount. On update, use `/api/payments/` instead; sending this field returns 400. |
@@ -4163,7 +4250,7 @@ The API test files cover:
 | Tables                 | List, create, retrieve, own-branch validation, super admin write denial.                                                                                                                                                      |
 | Warehouses             | List, create, retrieve, update, delete, filters, permissions, incharge validation, default warehouse constraint.                                                                                                              |
 | Staff                  | List, create, retrieve, update, delete, permissions, branch scope, duplicate email, plan limits.                                                                                                                              |
-| Order Management       | Customer CRUD, reservation CRUD, order CRUD, branch scope, staff scope, multiple tables, order number sequencing, item/addon/modifier pricing, modifier group min/max/required/default rules, payment status, occupied table blocking, table release endpoint, table status sync, branch VAT calculation, offer discounts (code/id, caps, item/category restriction, minimum amount, invalid offers), and recalculation on update. |
+| Order Management       | Customer CRUD, reservation CRUD, order CRUD, branch scope, staff scope, multiple tables, order number sequencing, item/addon/modifier pricing, modifier group min/max/required/default rules, payment status, occupied table blocking, table release endpoint, table status sync, branch VAT calculation, offer discounts (code/id, caps, item/category restriction, minimum amount, invalid offers), recalculation on update, reservation overlap blocking, past/opening-hours checks, hold-window table status, seating a reservation, occupied tables kept on cancel, no-show, and table availability. |
 | Payments               | CRUD, nested order payments, pending/completed/refunded totals, overpayment rollback, legacy balances, immutable order links, branch/staff scope, super admin write denial, authentication, filtering, and table occupancy.   |
 | Kitchen Management     | Auto kitchen ticket creation from orders, ticket queue, ticket/item status actions, staff assignment tracking, status logs, dashboard counts, and super admin write denial.                                                   |
 | Inventory & Purchasing | Unit, supplier, category, ingredient creation, purchase order totals, GRN stock receiving, consumption, wastage, completed branch transfer, insufficient stock rejection, super admin write denial, recipe CRUD/validation, and order stock deduction/return (variants, combos, edits, kitchen cancel, delete). |

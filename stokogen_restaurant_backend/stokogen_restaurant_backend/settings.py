@@ -118,7 +118,8 @@ AUTH_PASSWORD_VALIDATORS = [
 
 LANGUAGE_CODE = "en-us"
 
-TIME_ZONE = "UTC"
+# Restaurant local time; reservation date/time are entered in this zone (e.g. "Asia/Dhaka").
+TIME_ZONE = os.getenv("APP_TIME_ZONE", "UTC")
 
 USE_I18N = True
 
@@ -148,6 +149,9 @@ EMAIL_USE_TLS = os.getenv("EMAIL_USE_TLS", "True") == "True"
 EMAIL_USE_SSL = os.getenv("EMAIL_USE_SSL", "False") == "True"
 DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", EMAIL_HOST_USER or "no-reply@stokogen.com")
 ANNOUNCEMENT_EMAIL_BATCH_SIZE = int(os.getenv("ANNOUNCEMENT_EMAIL_BATCH_SIZE", "50"))
+
+# Reservations hold their tables from this many minutes before the start time until the end.
+RESERVATION_HOLD_MINUTES = int(os.getenv("RESERVATION_HOLD_MINUTES", "30"))
 
 # Email OTP for password reset/change: lifetime in seconds of the OTP and of the verification token.
 PASSWORD_OTP_TIMEOUT = int(os.getenv("PASSWORD_OTP_TIMEOUT", "600"))
