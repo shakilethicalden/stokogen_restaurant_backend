@@ -3,10 +3,13 @@ from rest_framework import serializers
 from rest_framework.exceptions import PermissionDenied
 
 from branches.models import BranchModel
+from core.access import INVENTORY, MANAGE, WAREHOUSE, has_role_access, staff_branch_ids
 from users_auth.models import BusinessModel, User
 
-SALES_ROLES = (User.Role.BUSINESS_ADMIN, User.Role.MANAGER)
-INVENTORY_ROLES = SALES_ROLES + (User.Role.INVENTORY_MANAGER, User.Role.WAREHOUSE_INCHARGE)
+# Staff roles per report; business admins see every report (see core.access).
+SALES_ROLES = MANAGE
+INVENTORY_ROLES = WAREHOUSE
+PURCHASE_ROLES = INVENTORY
 MAX_RANGE_DAYS = 366
 
 
@@ -32,7 +35,7 @@ class ReportQuerySerializer(serializers.Serializer):
 
 def report_branches(user, params, allowed_roles):
     """Branches the user may report on, narrowed by branch_id / business_id."""
-    if user.role not in allowed_roles + (User.Role.SUPER_ADMIN,):
+    if user.role != User.Role.SUPER_ADMIN and not has_role_access(user, allowed_roles):
         raise PermissionDenied("You do not have access to this report.")
     branches = BranchModel.objects.select_related("business").order_by("name")
     if user.role == User.Role.SUPER_ADMIN:
@@ -42,10 +45,7 @@ def report_branches(user, params, allowed_roles):
         business = BusinessModel.objects.filter(owner=user).first()
         branches = branches.filter(business=business) if business else branches.none()
     else:
-        staff = getattr(user, "staff_profile", None)
-        if not staff or staff.status != "active" or not staff.branch_id:
-            raise PermissionDenied("You do not have access to this report.")
-        branches = branches.filter(pk=staff.branch_id)
+        branches = branches.filter(pk__in=staff_branch_ids(user))
     if params.get("business_id"):
         branches = branches.filter(business_id=params["business_id"])
     if params.get("branch_id"):

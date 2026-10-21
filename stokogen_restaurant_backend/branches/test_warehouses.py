@@ -64,7 +64,11 @@ class WarehouseAPITests(APITestCase):
                 self.assertEqual(self.client.post("/api/warehouses/", self.payload()).status_code, 403)
                 self.assertEqual(self.client.patch(f"/api/warehouses/{warehouse.pk}/", {"name": "Changed"}).status_code, 403)
                 self.assertEqual(self.client.delete(f"/api/warehouses/{warehouse.pk}/").status_code, 403)
-                self.assertEqual(self.client.get("/api/warehouses/").data["count"], 1 if role == "SUPER_ADMIN" else 0)
+                listing = self.client.get("/api/warehouses/")
+                if role == "SUPER_ADMIN":
+                    self.assertEqual(listing.data["count"], 1)
+                else:
+                    self.assertEqual(listing.status_code, 403, "Users without a staff profile in a branch have no access.")
         self.client.force_authenticate(None)
         self.assertEqual(self.client.get("/api/warehouses/").status_code, 401)
 

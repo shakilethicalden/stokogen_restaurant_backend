@@ -8,6 +8,7 @@ from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import IsAuthenticated
 
 from branches.models import BranchModel
+from core.access import staff_branch_ids
 from core.utils.api_response import api_response
 from core.utils.pagination import BasePagination
 from core.utils.periods import LocalPeriod
@@ -50,10 +51,7 @@ class StaffViewSet(BaseModelViewSet):
         if user.role == User.Role.BUSINESS_ADMIN:
             queryset = queryset.filter(business__owner=user)
         elif user.role == User.Role.MANAGER:
-            queryset = queryset.filter(
-                branch__branch_manager__user=user, branch__branch_manager__role="MANAGER",
-                branch__branch_manager__status="active",
-            )
+            queryset = queryset.filter(branch_id__in=staff_branch_ids(user))
         elif user.role != User.Role.SUPER_ADMIN:
             return queryset.none()
         for field in ("branch_id", "business_id"):

@@ -61,8 +61,17 @@ Most endpoints wrap the result:
 List endpoints are paginated:
 
 ```json
-{"success": true, "message": "Data retrieved successfully", "count": 25, "total_pages": 3, "current_page": 1,
- "next": "https://…/api/orders/?page=2", "previous": null, "data": []}
+{
+  "success": true,
+  "message": "Data retrieved successfully",
+  "count": 25,
+  "total_pages": 3,
+  "current_page": 1,
+  "next": "https://…/api/orders/?page=2",
+  "previous": null,
+  "data": []
+}
+
 ```
 
 Pagination query parameters: `page` (default 1) and `page_size` (default 10, max 100). Most lists also accept `search` and `ordering` (a field name, `-` prefix for descending).
@@ -87,17 +96,42 @@ The authentication endpoints (`/api/auth/…`) return plain objects without the 
 | `405` | Method not allowed for this endpoint | `{"detail": "…"}` |
 | `429` | Too many OTP requests | `{"detail": "Request was throttled. Expected available in 3599 seconds."}` |
 
-### Roles
+### Roles and permissions
 
-| Role | Value | Access in short |
+| Role | Value | Can use |
 | --- | --- | --- |
-| Super admin | `SUPER_ADMIN` | Platform owner: plans, plan limits, coupons, businesses, subscriptions, trials. Read-only for restaurant data. |
-| Business admin | `BUSINESS_ADMIN` | Owns one business and manages everything in all its branches. |
-| Manager | `MANAGER` | Branch staff; also manages staff, shifts and attendance of the branches they manage. |
-| Cashier, Waiter, Kitchen | `CASHIER`, `WAITER`, `KITCHEN` | Branch staff: orders, payments, customers, reservations, kitchen of their own branch. |
-| Inventory manager, Warehouse incharge | `INVENTORY_MANAGER`, `WAREHOUSE_INCHARGE` | Branch staff with inventory roles. |
+| Super admin | `SUPER_ADMIN` | The platform: plans, plan limits, coupons, businesses, subscriptions, trials. Can read restaurant data but not change it. |
+| Business admin | `BUSINESS_ADMIN` | Everything in their business, in every branch. |
+| Manager | `MANAGER` | Everything in their branches (branch settings, tables, warehouses, menu, staff, shifts, attendance, orders, kitchen, inventory, reports). Not: creating or deleting branches, business profile, subscription, loyalty settings, or business admin accounts. |
+| Cashier | `CASHIER` | Orders, payments, customers, reservations, receipts of their branch. Reads tables, menu and loyalty settings. |
+| Waiter | `WAITER` | No restaurant data. Only their own account, shifts and clock-in/out. |
+| Kitchen | `KITCHEN` | Kitchen tickets and dashboard of their branch. Reads the menu. |
+| Inventory manager | `INVENTORY_MANAGER` | All inventory and purchasing of their branch: suppliers, ingredients, recipes, purchase orders, supplier payments, stock, goods received, adjustments, consumption, wastage, transfers, inventory and purchase reports. Reads menu and warehouses. |
+| Warehouse incharge | `WAREHOUSE_INCHARGE` | Warehouse work in their branch: stock, low stock, movements, goods received, stock adjustments, consumption, wastage, transfers, inventory report. Reads warehouses, ingredients and purchase orders. |
 
-"Branch staff" below means an active staff member assigned to a branch; they only see their own branch. Staff accounts are created with [Create Staff](#create-staff).
+A manager's branches are the branch they are assigned to plus any branch where they are the `branch_manager`; other staff work in their assigned branch. Staff only ever see their own branches. Inactive staff have no access. A role without access to an endpoint gets `403` `{"detail": "Your role does not have access to this."}`.
+
+Quick matrix (R = read, W = read and write, own branches for staff):
+
+| Area | Business admin | Manager | Cashier | Kitchen | Inventory mgr | Warehouse incharge | Waiter |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Business profile, subscription, loyalty settings | W | – | R (loyalty) | – | – | – | – |
+| Branches | W | W (edit own) | R | R | R | R | – |
+| Tables | W | W | R | – | – | – | – |
+| Warehouses | W | W | – | – | R | R | – |
+| Menu | W | W | R | R | R | – | – |
+| Staff, shifts, attendance | W | W | own | own | own | own | own |
+| Customers, reservations, orders, payments, receipts | W | W | W | – | – | – | – |
+| Kitchen | W | W | – | W | – | – | – |
+| Suppliers, supplier payments, recipes | W | W | – | – | W | – | – |
+| Ingredients, units, purchase orders | W | W | – | – | W | R | – |
+| Stock, goods received, adjustments, consumption, wastage, transfers | W | W | – | – | W | W | – |
+| Sales reports | R | R | – | – | – | – | – |
+| Inventory report | R | R | – | – | R | R | – |
+| Purchases report | R | R | – | – | R | – | – |
+| Live updates (WebSocket) | yes | yes | yes | yes | – | – | – |
+
+"own" = only their own shifts, attendance and clock-in/out.
 
 ### Dates, times, money
 
@@ -115,9 +149,9 @@ Embedded in branches as `business`. The full business is in [Get Business](#get-
 
 ```json
 {
-  "id": "9ddc5b92-34bc-4a5d-8a1e-fe6c94bfb443",
+  "id": "0ef8c2f8-0222-4845-ad73-772e92045d8f",
   "user_details": {
-    "id": "fdc8db59-fe24-46b6-bfef-859481106696",
+    "id": "2e0cffca-c05a-47b7-8274-dab4e8f3236e",
     "username": "owner@example.com",
     "email": "owner@example.com",
     "role": "BUSINESS_ADMIN"
@@ -138,10 +172,10 @@ Embedded in branches as `business`. The full business is in [Get Business](#get-
 
 ```json
 {
-  "id": "06cc46af-bd32-44d0-8abb-f1a3d0a0353c",
+  "id": "165e207a-a417-4943-8137-1660d4a8c85c",
   "name": "Gulshan Branch",
-  "business": {"id": "9ddc5b92-34bc-4a5d-8a1e-fe6c94bfb443", "name": "Demo Restaurant", "…": "Business object"},
-  "business_id": "9ddc5b92-34bc-4a5d-8a1e-fe6c94bfb443",
+  "business": {"id": "0ef8c2f8-0222-4845-ad73-772e92045d8f", "name": "Demo Restaurant", "…": "Business object"},
+  "business_id": "0ef8c2f8-0222-4845-ad73-772e92045d8f",
   "address": "42 Food Street, Dhaka",
   "phone_number": "01700000010",
   "branch_manager": null,
@@ -152,8 +186,8 @@ Embedded in branches as `business`. The full business is in [Get Business](#get-
   "effective_time_zone": "Asia/Dhaka",
   "map_url": "https://maps.example.com/gulshan",
   "status": "active",
-  "created_at": "2026-10-21T22:19:45.802815Z",
-  "updated_at": "2026-10-21T22:19:45.802825Z"
+  "created_at": "2026-10-21T22:46:22.801126Z",
+  "updated_at": "2026-10-21T22:46:22.801136Z"
 }
 ```
 
@@ -163,18 +197,18 @@ Embedded as `branch_manager`, `warehouse_incharge` and `waiter`.
 
 ```json
 {
-  "id": "92b1b3a2-b869-490b-8c2b-50c93555a203",
-  "user_id": "8f4f4243-99f3-4e14-b723-a92c6935f7a1",
+  "id": "e97a96ea-7726-4784-aa4a-dd478f7b59c7",
+  "user_id": "4acaa250-e8da-46fa-aea5-0aab9201b8c8",
   "full_name": "Wasim Waiter",
-  "business_id": "9ddc5b92-34bc-4a5d-8a1e-fe6c94bfb443",
-  "branch_id": "06cc46af-bd32-44d0-8abb-f1a3d0a0353c",
+  "business_id": "0ef8c2f8-0222-4845-ad73-772e92045d8f",
+  "branch_id": "165e207a-a417-4943-8137-1660d4a8c85c",
   "email": "waiter@example.com",
   "phone": "01711111111",
   "join_date": "2026-10-22",
   "role": "WAITER",
   "status": "active",
-  "created_at": "2026-10-21T22:19:47.087599Z",
-  "updated_at": "2026-10-21T22:19:47.087609Z"
+  "created_at": "2026-10-21T22:46:24.043542Z",
+  "updated_at": "2026-10-21T22:46:24.043552Z"
 }
 ```
 
@@ -184,7 +218,7 @@ Embedded as `branch_manager`, `warehouse_incharge` and `waiter`.
 
 ```json
 {
-  "id": "3c9a9acb-4657-4468-b95d-af84849b3804",
+  "id": "e0340e59-eb62-4584-b4b9-46f15d83c8a3",
   "name": "Business",
   "billing_cycle": "monthly",
   "description": "Business monthly plan",
@@ -192,7 +226,7 @@ Embedded as `branch_manager`, `warehouse_incharge` and `waiter`.
   "plan_order_id": 2,
   "limits": [
     {
-      "id": "89575110-5e17-471d-8ca1-c371ba30f034",
+      "id": "ac53903b-30e0-43fc-a3c0-8faf4286a260",
       "plan_name": "Business",
       "code": "branches",
       "label": "Branches",
@@ -200,8 +234,8 @@ Embedded as `branch_manager`, `warehouse_incharge` and `waiter`.
       "is_unlimited": false
     }
   ],
-  "created_at": "2026-10-21T22:19:40.624732Z",
-  "updated_at": "2026-10-21T22:19:40.624743Z"
+  "created_at": "2026-10-21T22:46:17.586766Z",
+  "updated_at": "2026-10-21T22:46:17.586779Z"
 }
 ```
 
@@ -211,21 +245,21 @@ Embedded as `branch_manager`, `warehouse_incharge` and `waiter`.
 
 ```json
 {
-  "id": "75ecfc38-b2ab-43d8-bf5e-ee820dfd21ff",
+  "id": "7174fd06-987e-4746-990a-39fbbf872e65",
   "code": "SAVE10",
   "description": "Ten percent off",
   "discount_type": "percentage",
   "discount_value": "10.00",
-  "plans": [{"id": "3c9a9acb-4657-4468-b95d-af84849b3804", "name": "Business", "…": "Plan object"}],
+  "plans": [{"id": "e0340e59-eb62-4584-b4b9-46f15d83c8a3", "name": "Business", "…": "Plan object"}],
   "applies_to_all_plans": false,
-  "valid_from": "2026-10-20T22:19:38.001178Z",
-  "valid_until": "2026-12-20T22:19:38.001178Z",
+  "valid_from": "2026-10-20T22:46:14.952970Z",
+  "valid_until": "2026-12-20T22:46:14.952970Z",
   "usage_limit": 100,
   "used_count": 0,
   "is_active": true,
-  "created_by": "f490b172-9645-4f9b-84e4-c674f951f07b",
-  "created_at": "2026-10-21T22:19:40.671879Z",
-  "updated_at": "2026-10-21T22:19:40.671886Z"
+  "created_by": "fa819f64-4292-4521-990d-c4417df2d352",
+  "created_at": "2026-10-21T22:46:17.635353Z",
+  "updated_at": "2026-10-21T22:46:17.635360Z"
 }
 ```
 
@@ -233,8 +267,8 @@ Embedded as `branch_manager`, `warehouse_incharge` and `waiter`.
 
 ```json
 {
-  "id": "8637e0ff-0019-4d2b-89b9-ebc586de3be0",
-  "branch": {"id": "06cc46af-bd32-44d0-8abb-f1a3d0a0353c", "name": "Gulshan Branch", "…": "Branch object"},
+  "id": "5923da60-172e-4608-b99e-915b847aa84f",
+  "branch": {"id": "165e207a-a417-4943-8137-1660d4a8c85c", "name": "Gulshan Branch", "…": "Branch object"},
   "name": "Burgers",
   "slug": "burgers",
   "image": null,
@@ -243,8 +277,8 @@ Embedded as `branch_manager`, `warehouse_incharge` and `waiter`.
   "is_active": true,
   "available_from": null,
   "available_to": null,
-  "created_at": "2026-10-21T22:20:00.887775Z",
-  "updated_at": "2026-10-21T22:20:00.887788Z"
+  "created_at": "2026-10-21T22:46:37.804178Z",
+  "updated_at": "2026-10-21T22:46:37.804188Z"
 }
 ```
 
@@ -254,8 +288,8 @@ Embedded as `branch_manager`, `warehouse_incharge` and `waiter`.
 
 ```json
 {
-  "id": "8ea57832-f55c-49bd-8037-0f04478fa085",
-  "category": {"id": "8637e0ff-0019-4d2b-89b9-ebc586de3be0", "name": "Burgers", "…": "Menu Category object"},
+  "id": "24ffede7-44d0-47a4-b91b-bb8e6e5446a5",
+  "category": {"id": "5923da60-172e-4608-b99e-915b847aa84f", "name": "Burgers", "…": "Menu Category object"},
   "name": "Classic Beef Burger",
   "slug": "classic-beef-burger",
   "description": "Beef patty, cheese, lettuce",
@@ -270,7 +304,7 @@ Embedded as `branch_manager`, `warehouse_incharge` and `waiter`.
   "available_to": null,
   "variants": [
     {
-      "id": "f935d909-6701-4fe9-9f17-3fd7b1472a5b",
+      "id": "a517fdc2-1be4-479d-9679-2b46841eca5a",
       "name": "Regular",
       "sku": "BRG-CLASSIC-R",
       "base_price": "350.00",
@@ -279,25 +313,25 @@ Embedded as `branch_manager`, `warehouse_incharge` and `waiter`.
       "is_available": true,
       "is_default": true,
       "sort_order": 1,
-      "created_at": "2026-10-21T22:20:00.935451Z",
-      "updated_at": "2026-10-21T22:20:00.935481Z"
+      "created_at": "2026-10-21T22:46:37.850485Z",
+      "updated_at": "2026-10-21T22:46:37.850497Z"
     }
   ],
   "addons": [
     {
-      "id": "0c71bf99-efdc-4fca-95e1-9ed2e1b14ba4",
+      "id": "89a27cb4-e0f1-4143-a3d3-e973db136e9b",
       "name": "Extra Cheese",
       "price": "40.00",
       "max_quantity": 2,
       "is_available": true,
       "sort_order": 1,
-      "created_at": "2026-10-21T22:20:00.945813Z",
-      "updated_at": "2026-10-21T22:20:00.945826Z"
+      "created_at": "2026-10-21T22:46:37.860066Z",
+      "updated_at": "2026-10-21T22:46:37.860078Z"
     }
   ],
   "modifier_groups": [
     {
-      "id": "45bedc85-d8b9-4760-90ff-d9bfafc52d5e",
+      "id": "a5891493-1dac-4f55-9bfa-c54cd04c96e4",
       "name": "Spice level",
       "is_required": true,
       "min_select": 1,
@@ -305,22 +339,22 @@ Embedded as `branch_manager`, `warehouse_incharge` and `waiter`.
       "sort_order": 1,
       "options": [
         {
-          "id": "10c1031d-0cd2-44cd-87f1-fac90e0f225d",
+          "id": "696398aa-f8c3-40ec-81a7-4f3a8cf48228",
           "name": "Medium",
           "extra_price": "0.00",
           "is_default": true,
           "is_available": true,
           "sort_order": 1,
-          "created_at": "2026-10-21T22:20:00.957543Z",
-          "updated_at": "2026-10-21T22:20:00.957573Z"
+          "created_at": "2026-10-21T22:46:37.870357Z",
+          "updated_at": "2026-10-21T22:46:37.870369Z"
         }
       ],
-      "created_at": "2026-10-21T22:20:00.950687Z",
-      "updated_at": "2026-10-21T22:20:00.950700Z"
+      "created_at": "2026-10-21T22:46:37.864610Z",
+      "updated_at": "2026-10-21T22:46:37.864621Z"
     }
   ],
-  "created_at": "2026-10-21T22:20:00.924836Z",
-  "updated_at": "2026-10-21T22:20:00.924849Z"
+  "created_at": "2026-10-21T22:46:37.840547Z",
+  "updated_at": "2026-10-21T22:46:37.840558Z"
 }
 ```
 
@@ -328,27 +362,27 @@ Embedded as `branch_manager`, `warehouse_incharge` and `waiter`.
 
 ```json
 {
-  "id": "ac394742-8bfa-4041-bfed-39cf0ef692f6",
-  "business_id": "9ddc5b92-34bc-4a5d-8a1e-fe6c94bfb443",
-  "category_id": "559b048d-903f-4b22-b370-c09d2a9e3cf7",
+  "id": "39198fba-b11e-45c0-862b-b3edfe80285f",
+  "business_id": "0ef8c2f8-0222-4845-ad73-772e92045d8f",
+  "category_id": "fa758d99-aca8-480f-9004-04b8f83863ef",
   "unit": {
-    "id": "0b2b182e-5510-460f-882a-2c0964940f19",
-    "business_id": "9ddc5b92-34bc-4a5d-8a1e-fe6c94bfb443",
+    "id": "0488deb3-463e-4cab-8b68-6d3e0cd67168",
+    "business_id": "0ef8c2f8-0222-4845-ad73-772e92045d8f",
     "name": "Kilogram",
     "short_name": "kg",
     "status": "active",
-    "created_at": "2026-10-21T22:20:01.558295Z",
-    "updated_at": "2026-10-21T22:20:01.558307Z"
+    "created_at": "2026-10-21T22:46:38.431074Z",
+    "updated_at": "2026-10-21T22:46:38.431085Z"
   },
-  "unit_id": "0b2b182e-5510-460f-882a-2c0964940f19",
+  "unit_id": "0488deb3-463e-4cab-8b68-6d3e0cd67168",
   "name": "Beef mince",
   "sku": "ING-BEEF",
   "cost_per_unit": "800.00",
   "reorder_level": "2.000",
   "is_perishable": true,
   "status": "active",
-  "created_at": "2026-10-21T22:20:01.645994Z",
-  "updated_at": "2026-10-21T22:20:01.646007Z"
+  "created_at": "2026-10-21T22:46:38.515101Z",
+  "updated_at": "2026-10-21T22:46:38.515112Z"
 }
 ```
 
@@ -356,18 +390,18 @@ Embedded as `branch_manager`, `warehouse_incharge` and `waiter`.
 
 ```json
 {
-  "id": "b40c47c1-efe0-40cd-a252-7b0c004f72bc",
+  "id": "298d716c-c469-4b43-a898-ee57bb55664a",
   "name": "Gulshan Main Store",
-  "branch": {"id": "06cc46af-bd32-44d0-8abb-f1a3d0a0353c", "name": "Gulshan Branch", "…": "Branch object"},
-  "business_id": "9ddc5b92-34bc-4a5d-8a1e-fe6c94bfb443",
+  "branch": {"id": "165e207a-a417-4943-8137-1660d4a8c85c", "name": "Gulshan Branch", "…": "Branch object"},
+  "business_id": "0ef8c2f8-0222-4845-ad73-772e92045d8f",
   "address": "42 Food Street, Dhaka",
   "phone_number": "01700000012",
-  "warehouse_incharge": {"id": "8359f7df-2815-460a-a554-463925ab35b8", "full_name": "Shila Store", "…": "Staff object"},
+  "warehouse_incharge": {"id": "7d41c250-26c6-456a-9843-d14e62623a37", "full_name": "Shila Store", "…": "Staff object"},
   "map_url": "https://maps.example.com/store",
   "is_default_sale_warehouse": true,
   "status": "active",
-  "created_at": "2026-10-21T22:20:00.677621Z",
-  "updated_at": "2026-10-21T22:20:00.677635Z"
+  "created_at": "2026-10-21T22:46:37.598218Z",
+  "updated_at": "2026-10-21T22:46:37.598229Z"
 }
 ```
 
@@ -402,7 +436,7 @@ Error `400`: `{"non_field_errors": ["Invalid email or password."]}` or `["This a
 {
   "message": "Login successful.",
   "user": {
-    "id": "f490b172-9645-4f9b-84e4-c674f951f07b",
+    "id": "fa819f64-4292-4521-990d-c4417df2d352",
     "username": "admin@stokogen.com",
     "email": "admin@stokogen.com",
     "role": "SUPER_ADMIN",
@@ -456,7 +490,7 @@ Returns a new access token and a new refresh token. The old refresh token stops 
 ```json
 {
   "user": {
-    "id": "f490b172-9645-4f9b-84e4-c674f951f07b",
+    "id": "fa819f64-4292-4521-990d-c4417df2d352",
     "username": "admin@stokogen.com",
     "email": "admin@stokogen.com",
     "role": "SUPER_ADMIN",
@@ -508,7 +542,7 @@ Password rules: at least 8 characters, not too common, not only digits, not simi
 {
   "message": "Super admin registered successfully.",
   "user": {
-    "id": "c0a3906a-d1e8-4df5-b39d-f74bbc6ed531",
+    "id": "83a5002f-316d-4076-88c6-0aedb54d3e5a",
     "username": "support@stokogen.com",
     "email": "support@stokogen.com",
     "role": "SUPER_ADMIN",
@@ -543,7 +577,7 @@ Errors `400`: duplicate email, business name, business email or phone; unknown p
   "business_website": "https://restaurant.example.com",
   "time_zone": "Asia/Dhaka",
   "currency": "BDT",
-  "plan_id": "3c9a9acb-4657-4468-b95d-af84849b3804",
+  "plan_id": "e0340e59-eb62-4584-b4b9-46f15d83c8a3",
   "coupon_code": "SAVE10"
 }
 ```
@@ -568,11 +602,11 @@ Errors `400`: duplicate email, business name, business email or phone; unknown p
 {
   "message": "Business admin registered successfully.",
   "user": {
-    "id": "fdc8db59-fe24-46b6-bfef-859481106696",
+    "id": "2e0cffca-c05a-47b7-8274-dab4e8f3236e",
     "username": "owner@example.com",
     "email": "owner@example.com",
     "role": "BUSINESS_ADMIN",
-    "business_id": "9ddc5b92-34bc-4a5d-8a1e-fe6c94bfb443",
+    "business_id": "0ef8c2f8-0222-4845-ad73-772e92045d8f",
     "staff_id": null,
     "branch_id": null,
     "staff_role": null,
@@ -581,14 +615,14 @@ Errors `400`: duplicate email, business name, business email or phone; unknown p
       "status": "active",
       "plan_name": "Business",
       "is_trial": false,
-      "end_date": "2026-11-20T22:19:41.333444Z",
-      "grace_ends_at": "2026-11-23T22:19:41.333444Z",
+      "end_date": "2026-11-20T22:46:18.301378Z",
+      "grace_ends_at": "2026-11-23T22:46:18.301378Z",
       "days_left": 29,
       "read_only": false
     }
   },
   "business": {
-    "id": "9ddc5b92-34bc-4a5d-8a1e-fe6c94bfb443",
+    "id": "0ef8c2f8-0222-4845-ad73-772e92045d8f",
     "name": "Demo Restaurant",
     "contact_person": "Rahim Uddin",
     "address": "42 Food Street, Dhaka",
@@ -600,35 +634,35 @@ Errors `400`: duplicate email, business name, business email or phone; unknown p
     "currency": "BDT",
     "currency_symbol": "৳",
     "subscription": {
-      "id": "29e3a2dc-9c7f-4dc4-9fdb-c14bfc4f11ab",
+      "id": "03e86077-f44c-420d-a32b-45f759380723",
       "user": {
-        "id": "fdc8db59-fe24-46b6-bfef-859481106696",
+        "id": "2e0cffca-c05a-47b7-8274-dab4e8f3236e",
         "username": "owner@example.com",
         "email": "owner@example.com",
         "role": "BUSINESS_ADMIN"
       },
-      "plan": {"id": "3c9a9acb-4657-4468-b95d-af84849b3804", "name": "Business", "…": "Plan object"},
-      "coupon": {"id": "75ecfc38-b2ab-43d8-bf5e-ee820dfd21ff", "code": "SAVE10", "…": "Coupon object"},
+      "plan": {"id": "e0340e59-eb62-4584-b4b9-46f15d83c8a3", "name": "Business", "…": "Plan object"},
+      "coupon": {"id": "7174fd06-987e-4746-990a-39fbbf872e65", "code": "SAVE10", "…": "Coupon object"},
       "original_price": "79.99",
       "discount_amount": "8.00",
       "final_price": "71.99",
-      "start_date": "2026-10-21T22:19:41.333756Z",
-      "end_date": "2026-11-20T22:19:41.333444Z",
+      "start_date": "2026-10-21T22:46:18.301641Z",
+      "end_date": "2026-11-20T22:46:18.301378Z",
       "is_active": true,
       "is_trial": false,
       "granted_by": null
     },
     "subscription_status": "active",
-    "joined_date": "2026-10-21T22:19:41.334664Z",
+    "joined_date": "2026-10-21T22:46:18.302473Z",
     "is_active": true,
     "created_by": {
-      "id": "fdc8db59-fe24-46b6-bfef-859481106696",
+      "id": "2e0cffca-c05a-47b7-8274-dab4e8f3236e",
       "username": "owner@example.com",
       "email": "owner@example.com",
       "role": "BUSINESS_ADMIN"
     },
-    "created_at": "2026-10-21T22:19:41.334676Z",
-    "updated_at": "2026-10-21T22:19:41.334683Z"
+    "created_at": "2026-10-21T22:46:18.302485Z",
+    "updated_at": "2026-10-21T22:46:18.302491Z"
   }
 }
 ```
@@ -678,7 +712,7 @@ Error `400`: `{"otp": ["Invalid or expired OTP."]}`.
 **Request:**
 
 ```json
-{"otp": "555771"}
+{"otp": "395981"}
 ```
 
 **Response** `200`:
@@ -686,7 +720,7 @@ Error `400`: `{"otp": ["Invalid or expired OTP."]}`.
 ```json
 {
   "message": "OTP verified. Use the verification token to set a new password.",
-  "verification_token": "gQHd26NmTyzv4lT8iqhSBO5r1-Gb_ZLo006JQ4phM5Y"
+  "verification_token": "62Fs8N8INLowu-5NLIsp7rEpMxk2wk9QW6VsEXk-Tok"
 }
 ```
 
@@ -700,7 +734,7 @@ Returns new tokens; store them, the old ones no longer work. Errors `400`: inval
 
 ```json
 {
-  "verification_token": "gQHd26NmTyzv4lT8iqhSBO5r1-Gb_ZLo006JQ4phM5Y",
+  "verification_token": "62Fs8N8INLowu-5NLIsp7rEpMxk2wk9QW6VsEXk-Tok",
   "new_password": "Str0ng-Pass!2026",
   "new_password_confirm": "Str0ng-Pass!2026"
 }
@@ -712,11 +746,11 @@ Returns new tokens; store them, the old ones no longer work. Errors `400`: inval
 {
   "message": "Password changed successfully. Other sessions have been signed out.",
   "user": {
-    "id": "fdc8db59-fe24-46b6-bfef-859481106696",
+    "id": "2e0cffca-c05a-47b7-8274-dab4e8f3236e",
     "username": "owner@example.com",
     "email": "owner@example.com",
     "role": "BUSINESS_ADMIN",
-    "business_id": "9ddc5b92-34bc-4a5d-8a1e-fe6c94bfb443",
+    "business_id": "0ef8c2f8-0222-4845-ad73-772e92045d8f",
     "staff_id": null,
     "branch_id": null,
     "staff_role": null,
@@ -725,8 +759,8 @@ Returns new tokens; store them, the old ones no longer work. Errors `400`: inval
       "status": "active",
       "plan_name": "Business",
       "is_trial": false,
-      "end_date": "2026-11-20T22:19:41.333444Z",
-      "grace_ends_at": "2026-11-23T22:19:41.333444Z",
+      "end_date": "2026-11-20T22:46:18.301378Z",
+      "grace_ends_at": "2026-11-23T22:46:18.301378Z",
       "days_left": 29,
       "read_only": false
     }
@@ -762,7 +796,7 @@ A wrong code and an unknown email both return `400` `{"otp": ["Invalid or expire
 **Request:**
 
 ```json
-{"email": "owner@example.com", "otp": "411736"}
+{"email": "owner@example.com", "otp": "304956"}
 ```
 
 **Response** `200`:
@@ -770,7 +804,7 @@ A wrong code and an unknown email both return `400` `{"otp": ["Invalid or expire
 ```json
 {
   "message": "OTP verified. Use the verification token to set a new password.",
-  "verification_token": "xDjGlCH7bcrZilz6p0H5rXYArDHC7Jgmy27yS5mS5CA"
+  "verification_token": "fI80VuOFfM0KIH2gDuaeu4g5U4W8Z9BXJg-_3fbUsdU"
 }
 ```
 
@@ -785,7 +819,7 @@ Then log in with the new password. Errors `400`: invalid token, or password erro
 ```json
 {
   "email": "owner@example.com",
-  "verification_token": "xDjGlCH7bcrZilz6p0H5rXYArDHC7Jgmy27yS5mS5CA",
+  "verification_token": "fI80VuOFfM0KIH2gDuaeu4g5U4W8Z9BXJg-_3fbUsdU",
   "new_password": "Br4nd-New!2026",
   "new_password_confirm": "Br4nd-New!2026"
 }
@@ -897,7 +931,7 @@ Allowed plan `name` values. Returned without the wrapper.
   "success": true,
   "message": "Created successfully",
   "data": {
-    "id": "3c9a9acb-4657-4468-b95d-af84849b3804",
+    "id": "e0340e59-eb62-4584-b4b9-46f15d83c8a3",
     "name": "Business",
     "billing_cycle": "monthly",
     "description": "Business monthly plan",
@@ -905,7 +939,7 @@ Allowed plan `name` values. Returned without the wrapper.
     "plan_order_id": 2,
     "limits": [
       {
-        "id": "89575110-5e17-471d-8ca1-c371ba30f034",
+        "id": "ac53903b-30e0-43fc-a3c0-8faf4286a260",
         "plan_name": "Business",
         "code": "branches",
         "label": "Branches",
@@ -913,8 +947,8 @@ Allowed plan `name` values. Returned without the wrapper.
         "is_unlimited": false
       }
     ],
-    "created_at": "2026-10-21T22:19:40.624732Z",
-    "updated_at": "2026-10-21T22:19:40.624743Z"
+    "created_at": "2026-10-21T22:46:17.586766Z",
+    "updated_at": "2026-10-21T22:46:17.586779Z"
   }
 }
 ```
@@ -934,7 +968,7 @@ Allowed plan `name` values. Returned without the wrapper.
   "current_page": 1,
   "next": null,
   "previous": null,
-  "data": [{"id": "3edd3a7c-b48d-461b-9d27-3638e80746a4", "…": "same fields as the Create Plan response"}]
+  "data": [{"id": "b4d1a689-6abe-43ba-aad3-9a9bc1b1a9d2", "…": "same fields as the Create Plan response"}]
 }
 ```
 
@@ -948,7 +982,7 @@ Allowed plan `name` values. Returned without the wrapper.
 {
   "success": true,
   "message": "Data retrieved successfully",
-  "data": {"id": "3c9a9acb-4657-4468-b95d-af84849b3804", "…": "same fields as the Create Plan response"}
+  "data": {"id": "e0340e59-eb62-4584-b4b9-46f15d83c8a3", "…": "same fields as the Create Plan response"}
 }
 ```
 
@@ -968,7 +1002,7 @@ Allowed plan `name` values. Returned without the wrapper.
 {
   "success": true,
   "message": "Updated successfully",
-  "data": {"id": "3c9a9acb-4657-4468-b95d-af84849b3804", "price": "89.99", "…": "same fields as the Create Plan response"}
+  "data": {"id": "e0340e59-eb62-4584-b4b9-46f15d83c8a3", "price": "89.99", "…": "same fields as the Create Plan response"}
 }
 ```
 
@@ -996,7 +1030,7 @@ Allowed plan `name` values. Returned without the wrapper.
   "success": true,
   "message": "Updated successfully",
   "data": {
-    "id": "3c9a9acb-4657-4468-b95d-af84849b3804",
+    "id": "e0340e59-eb62-4584-b4b9-46f15d83c8a3",
     "name": "Business",
     "billing_cycle": "monthly",
     "description": "Business monthly plan",
@@ -1004,7 +1038,7 @@ Allowed plan `name` values. Returned without the wrapper.
     "plan_order_id": 2,
     "limits": [
       {
-        "id": "89575110-5e17-471d-8ca1-c371ba30f034",
+        "id": "ac53903b-30e0-43fc-a3c0-8faf4286a260",
         "plan_name": "Business",
         "code": "branches",
         "label": "Branches",
@@ -1050,7 +1084,7 @@ Allowed limit `code` values. Returned without the wrapper.
 **Request:**
 
 ```json
-{"plan_id": "3c9a9acb-4657-4468-b95d-af84849b3804", "code": "products", "limit_value": 200}
+{"plan_id": "e0340e59-eb62-4584-b4b9-46f15d83c8a3", "code": "products", "limit_value": 200}
 ```
 
 **Response** `201`:
@@ -1060,7 +1094,7 @@ Allowed limit `code` values. Returned without the wrapper.
   "success": true,
   "message": "Created successfully",
   "data": {
-    "id": "ac2daedb-29ac-4659-9d69-0d960ffa10d8",
+    "id": "018e8074-eff0-429e-8f4a-50f1a7559621",
     "plan_name": "Business",
     "code": "products",
     "label": "",
@@ -1072,7 +1106,7 @@ Allowed limit `code` values. Returned without the wrapper.
 
 ### List Plan Limits
 
-`GET /api/plan-limits/?plan_id=3c9a9acb-4657-4468-b95d-af84849b3804` · **Who:** Super admin
+`GET /api/plan-limits/?plan_id=e0340e59-eb62-4584-b4b9-46f15d83c8a3` · **Who:** Super admin
 
 Query parameters:
 
@@ -1093,7 +1127,7 @@ Query parameters:
   "current_page": 1,
   "next": null,
   "previous": null,
-  "data": [{"id": "89575110-5e17-471d-8ca1-c371ba30f034", "…": "same fields as the Create Plan Limit response"}]
+  "data": [{"id": "ac53903b-30e0-43fc-a3c0-8faf4286a260", "…": "same fields as the Create Plan Limit response"}]
 }
 ```
 
@@ -1107,7 +1141,7 @@ Query parameters:
 {
   "success": true,
   "message": "Data retrieved successfully",
-  "data": {"id": "ac2daedb-29ac-4659-9d69-0d960ffa10d8", "…": "same fields as the Create Plan Limit response"}
+  "data": {"id": "018e8074-eff0-429e-8f4a-50f1a7559621", "…": "same fields as the Create Plan Limit response"}
 }
 ```
 
@@ -1128,7 +1162,7 @@ Query parameters:
   "success": true,
   "message": "Updated successfully",
   "data": {
-    "id": "ac2daedb-29ac-4659-9d69-0d960ffa10d8",
+    "id": "018e8074-eff0-429e-8f4a-50f1a7559621",
     "limit_value": 300,
     "…": "same fields as the Create Plan Limit response"
   }
@@ -1142,7 +1176,7 @@ Query parameters:
 **Request:**
 
 ```json
-{"plan_id": "3c9a9acb-4657-4468-b95d-af84849b3804", "code": "products", "limit_value": 250}
+{"plan_id": "e0340e59-eb62-4584-b4b9-46f15d83c8a3", "code": "products", "limit_value": 250}
 ```
 
 **Response** `200`:
@@ -1152,7 +1186,7 @@ Query parameters:
   "success": true,
   "message": "Updated successfully",
   "data": {
-    "id": "ac2daedb-29ac-4659-9d69-0d960ffa10d8",
+    "id": "018e8074-eff0-429e-8f4a-50f1a7559621",
     "code": "products",
     "limit_value": 250,
     "…": "same fields as the Create Plan Limit response"
@@ -1188,9 +1222,9 @@ Discount coupons for subscriptions. Super admins only.
   "description": "Ten percent off",
   "discount_type": "percentage",
   "discount_value": "10.00",
-  "plan_ids": ["3c9a9acb-4657-4468-b95d-af84849b3804"],
-  "valid_from": "2026-10-20T22:19:38.001178+00:00",
-  "valid_until": "2026-12-20T22:19:38.001178+00:00",
+  "plan_ids": ["e0340e59-eb62-4584-b4b9-46f15d83c8a3"],
+  "valid_from": "2026-10-20T22:46:14.952970+00:00",
+  "valid_until": "2026-12-20T22:46:14.952970+00:00",
   "usage_limit": 100,
   "is_active": true
 }
@@ -1214,21 +1248,21 @@ Discount coupons for subscriptions. Super admins only.
   "success": true,
   "message": "Created successfully",
   "data": {
-    "id": "75ecfc38-b2ab-43d8-bf5e-ee820dfd21ff",
+    "id": "7174fd06-987e-4746-990a-39fbbf872e65",
     "code": "SAVE10",
     "description": "Ten percent off",
     "discount_type": "percentage",
     "discount_value": "10.00",
-    "plans": [{"id": "3c9a9acb-4657-4468-b95d-af84849b3804", "name": "Business", "…": "Plan object"}],
+    "plans": [{"id": "e0340e59-eb62-4584-b4b9-46f15d83c8a3", "name": "Business", "…": "Plan object"}],
     "applies_to_all_plans": false,
-    "valid_from": "2026-10-20T22:19:38.001178Z",
-    "valid_until": "2026-12-20T22:19:38.001178Z",
+    "valid_from": "2026-10-20T22:46:14.952970Z",
+    "valid_until": "2026-12-20T22:46:14.952970Z",
     "usage_limit": 100,
     "used_count": 0,
     "is_active": true,
-    "created_by": "f490b172-9645-4f9b-84e4-c674f951f07b",
-    "created_at": "2026-10-21T22:19:40.671879Z",
-    "updated_at": "2026-10-21T22:19:40.671886Z"
+    "created_by": "fa819f64-4292-4521-990d-c4417df2d352",
+    "created_at": "2026-10-21T22:46:17.635353Z",
+    "updated_at": "2026-10-21T22:46:17.635360Z"
   }
 }
 ```
@@ -1255,7 +1289,7 @@ Query parameters:
   "current_page": 1,
   "next": null,
   "previous": null,
-  "data": [{"id": "75ecfc38-b2ab-43d8-bf5e-ee820dfd21ff", "…": "same fields as the Create Coupon response"}]
+  "data": [{"id": "7174fd06-987e-4746-990a-39fbbf872e65", "…": "same fields as the Create Coupon response"}]
 }
 ```
 
@@ -1269,7 +1303,7 @@ Query parameters:
 {
   "success": true,
   "message": "Data retrieved successfully",
-  "data": {"id": "75ecfc38-b2ab-43d8-bf5e-ee820dfd21ff", "…": "same fields as the Create Coupon response"}
+  "data": {"id": "7174fd06-987e-4746-990a-39fbbf872e65", "…": "same fields as the Create Coupon response"}
 }
 ```
 
@@ -1290,7 +1324,7 @@ Query parameters:
   "success": true,
   "message": "Updated successfully",
   "data": {
-    "id": "75ecfc38-b2ab-43d8-bf5e-ee820dfd21ff",
+    "id": "7174fd06-987e-4746-990a-39fbbf872e65",
     "description": "10% off the Business plan",
     "…": "same fields as the Create Coupon response"
   }
@@ -1309,7 +1343,7 @@ Query parameters:
   "description": "Ten percent off",
   "discount_type": "percentage",
   "discount_value": "10.00",
-  "plan_ids": ["3c9a9acb-4657-4468-b95d-af84849b3804"],
+  "plan_ids": ["e0340e59-eb62-4584-b4b9-46f15d83c8a3"],
   "usage_limit": 100,
   "is_active": true
 }
@@ -1322,7 +1356,7 @@ Query parameters:
   "success": true,
   "message": "Updated successfully",
   "data": {
-    "id": "75ecfc38-b2ab-43d8-bf5e-ee820dfd21ff",
+    "id": "7174fd06-987e-4746-990a-39fbbf872e65",
     "code": "SAVE10",
     "description": "Ten percent off",
     "discount_type": "percentage",
@@ -1343,7 +1377,7 @@ Checks a code against a plan and returns the price after the discount. Error `40
 **Request:**
 
 ```json
-{"code": "SAVE10", "plan_id": "3c9a9acb-4657-4468-b95d-af84849b3804"}
+{"code": "SAVE10", "plan_id": "e0340e59-eb62-4584-b4b9-46f15d83c8a3"}
 ```
 
 **Response** `200`:
@@ -1353,8 +1387,8 @@ Checks a code against a plan and returns the price after the discount. Error `40
   "success": true,
   "message": "Coupon validated successfully",
   "data": {
-    "coupon": {"id": "75ecfc38-b2ab-43d8-bf5e-ee820dfd21ff", "code": "SAVE10", "…": "Coupon object"},
-    "plan": {"id": "3c9a9acb-4657-4468-b95d-af84849b3804", "name": "Business", "…": "Plan object"},
+    "coupon": {"id": "7174fd06-987e-4746-990a-39fbbf872e65", "code": "SAVE10", "…": "Coupon object"},
+    "plan": {"id": "e0340e59-eb62-4584-b4b9-46f15d83c8a3", "name": "Business", "…": "Plan object"},
     "discount_amount": "7.9990",
     "final_price": "71.9910"
   }
@@ -1388,7 +1422,7 @@ A business admin owns one business. Super admins see and manage all of them.
   "success": true,
   "message": "Data retrieved successfully",
   "data": {
-    "id": "9ddc5b92-34bc-4a5d-8a1e-fe6c94bfb443",
+    "id": "0ef8c2f8-0222-4845-ad73-772e92045d8f",
     "name": "Demo Restaurant",
     "contact_person": "Rahim Uddin",
     "address": "42 Food Street, Dhaka",
@@ -1400,35 +1434,35 @@ A business admin owns one business. Super admins see and manage all of them.
     "currency": "BDT",
     "currency_symbol": "৳",
     "subscription": {
-      "id": "29e3a2dc-9c7f-4dc4-9fdb-c14bfc4f11ab",
+      "id": "03e86077-f44c-420d-a32b-45f759380723",
       "user": {
-        "id": "fdc8db59-fe24-46b6-bfef-859481106696",
+        "id": "2e0cffca-c05a-47b7-8274-dab4e8f3236e",
         "username": "owner@example.com",
         "email": "owner@example.com",
         "role": "BUSINESS_ADMIN"
       },
-      "plan": {"id": "3c9a9acb-4657-4468-b95d-af84849b3804", "name": "Business", "…": "Plan object"},
-      "coupon": {"id": "75ecfc38-b2ab-43d8-bf5e-ee820dfd21ff", "code": "SAVE10", "…": "Coupon object"},
+      "plan": {"id": "e0340e59-eb62-4584-b4b9-46f15d83c8a3", "name": "Business", "…": "Plan object"},
+      "coupon": {"id": "7174fd06-987e-4746-990a-39fbbf872e65", "code": "SAVE10", "…": "Coupon object"},
       "original_price": "79.99",
       "discount_amount": "8.00",
       "final_price": "71.99",
-      "start_date": "2026-10-21T22:19:41.333756Z",
-      "end_date": "2026-11-20T22:19:41.333444Z",
+      "start_date": "2026-10-21T22:46:18.301641Z",
+      "end_date": "2026-11-20T22:46:18.301378Z",
       "is_active": true,
       "is_trial": false,
       "granted_by": null
     },
     "subscription_status": "active",
-    "joined_date": "2026-10-21T22:19:41.334664Z",
+    "joined_date": "2026-10-21T22:46:18.302473Z",
     "is_active": true,
     "created_by": {
-      "id": "fdc8db59-fe24-46b6-bfef-859481106696",
+      "id": "2e0cffca-c05a-47b7-8274-dab4e8f3236e",
       "username": "owner@example.com",
       "email": "owner@example.com",
       "role": "BUSINESS_ADMIN"
     },
-    "created_at": "2026-10-21T22:19:41.334676Z",
-    "updated_at": "2026-10-21T22:19:41.334683Z"
+    "created_at": "2026-10-21T22:46:18.302485Z",
+    "updated_at": "2026-10-21T22:46:18.302491Z"
   }
 }
 ```
@@ -1454,7 +1488,7 @@ Query parameters:
   "current_page": 1,
   "next": null,
   "previous": null,
-  "data": [{"id": "f8d15473-3baa-435a-9c38-3428dabb5afc", "…": "same fields as the Get Business response"}]
+  "data": [{"id": "e36a40bd-427f-49f1-bce7-46e57780d5fc", "…": "same fields as the Get Business response"}]
 }
 ```
 
@@ -1473,13 +1507,13 @@ Query parameters:
   "current_page": 1,
   "next": null,
   "previous": null,
-  "data": [{"id": "f8d15473-3baa-435a-9c38-3428dabb5afc", "…": "same fields as the Get Business response"}]
+  "data": [{"id": "e36a40bd-427f-49f1-bce7-46e57780d5fc", "…": "same fields as the Get Business response"}]
 }
 ```
 
 ### My Business
 
-`GET /api/businesses/me/` · **Who:** Business admin and staff
+`GET /api/businesses/me/` · **Who:** Business admin and all staff
 
 The signed-in user's business. Super admins get `404`.
 
@@ -1489,7 +1523,7 @@ The signed-in user's business. Super admins get `404`.
 {
   "success": true,
   "message": "Data retrieved successfully",
-  "data": {"id": "9ddc5b92-34bc-4a5d-8a1e-fe6c94bfb443", "…": "same fields as the Get Business response"}
+  "data": {"id": "0ef8c2f8-0222-4845-ad73-772e92045d8f", "…": "same fields as the Get Business response"}
 }
 ```
 
@@ -1525,7 +1559,7 @@ Staff get `403`. Plan and subscription are changed only by super admins ([Change
   "success": true,
   "message": "Business updated successfully",
   "data": {
-    "id": "9ddc5b92-34bc-4a5d-8a1e-fe6c94bfb443",
+    "id": "0ef8c2f8-0222-4845-ad73-772e92045d8f",
     "contact_person": "Rahim Uddin",
     "website": "https://demo-restaurant.example.com",
     "…": "same fields as the Get Business response"
@@ -1551,7 +1585,7 @@ logo=<image file>
 {
   "success": true,
   "message": "Business updated successfully",
-  "data": {"id": "9ddc5b92-34bc-4a5d-8a1e-fe6c94bfb443", "…": "same fields as the Get Business response"}
+  "data": {"id": "0ef8c2f8-0222-4845-ad73-772e92045d8f", "…": "same fields as the Get Business response"}
 }
 ```
 
@@ -1583,7 +1617,7 @@ All fields marked PUT in the table above are required.
   "success": true,
   "message": "Business updated successfully",
   "data": {
-    "id": "9ddc5b92-34bc-4a5d-8a1e-fe6c94bfb443",
+    "id": "0ef8c2f8-0222-4845-ad73-772e92045d8f",
     "name": "Demo Restaurant",
     "contact_person": "Rahim Uddin",
     "address": "42 Food Street, Dhaka",
@@ -1615,7 +1649,7 @@ Same fields as [Update My Business](#update-my-business-patch). Super admins use
 {
   "success": true,
   "message": "Business updated successfully",
-  "data": {"id": "9ddc5b92-34bc-4a5d-8a1e-fe6c94bfb443", "is_active": true, "…": "same fields as the Get Business response"}
+  "data": {"id": "0ef8c2f8-0222-4845-ad73-772e92045d8f", "is_active": true, "…": "same fields as the Get Business response"}
 }
 ```
 
@@ -1645,7 +1679,7 @@ Same fields as [Update My Business](#update-my-business-patch). Super admins use
   "success": true,
   "message": "Business updated successfully",
   "data": {
-    "id": "9ddc5b92-34bc-4a5d-8a1e-fe6c94bfb443",
+    "id": "0ef8c2f8-0222-4845-ad73-772e92045d8f",
     "name": "Demo Restaurant",
     "contact_person": "Rahim Uddin",
     "address": "42 Food Street, Dhaka",
@@ -1672,7 +1706,7 @@ Starts a new subscription for the business and ends the previous one.
 **Request:**
 
 ```json
-{"plan_id": "3c9a9acb-4657-4468-b95d-af84849b3804"}
+{"plan_id": "e0340e59-eb62-4584-b4b9-46f15d83c8a3"}
 ```
 
 **Response** `200`:
@@ -1683,7 +1717,7 @@ Starts a new subscription for the business and ends the previous one.
   "message": "Business subscription changed successfully",
   "data": {
     "business": {
-      "id": "9ddc5b92-34bc-4a5d-8a1e-fe6c94bfb443",
+      "id": "0ef8c2f8-0222-4845-ad73-772e92045d8f",
       "name": "Demo Restaurant",
       "contact_person": "Rahim Uddin",
       "address": "42 Food Street, Dhaka",
@@ -1695,70 +1729,70 @@ Starts a new subscription for the business and ends the previous one.
       "currency": "BDT",
       "currency_symbol": "৳",
       "subscription": {
-        "id": "bf6545d6-8efc-423a-8700-c823d465c568",
+        "id": "1e987852-a311-41cf-bee8-51ba06b36ddf",
         "user": {
-          "id": "fdc8db59-fe24-46b6-bfef-859481106696",
+          "id": "2e0cffca-c05a-47b7-8274-dab4e8f3236e",
           "username": "owner@example.com",
           "email": "owner@example.com",
           "role": "BUSINESS_ADMIN"
         },
-        "plan": {"id": "3c9a9acb-4657-4468-b95d-af84849b3804", "name": "Business", "…": "Plan object"},
+        "plan": {"id": "e0340e59-eb62-4584-b4b9-46f15d83c8a3", "name": "Business", "…": "Plan object"},
         "coupon": null,
         "original_price": "79.99",
         "discount_amount": "0.00",
         "final_price": "79.99",
-        "start_date": "2026-10-21T22:19:45.745438Z",
-        "end_date": "2026-12-20T22:19:41.333444Z",
+        "start_date": "2026-10-21T22:46:22.741362Z",
+        "end_date": "2026-12-20T22:46:18.301378Z",
         "is_active": true,
         "is_trial": false,
         "granted_by": null
       },
       "subscription_status": "active",
-      "joined_date": "2026-10-21T22:19:41.334664Z",
+      "joined_date": "2026-10-21T22:46:18.302473Z",
       "is_active": true,
       "created_by": {
-        "id": "fdc8db59-fe24-46b6-bfef-859481106696",
+        "id": "2e0cffca-c05a-47b7-8274-dab4e8f3236e",
         "username": "owner@example.com",
         "email": "owner@example.com",
         "role": "BUSINESS_ADMIN"
       },
-      "created_at": "2026-10-21T22:19:41.334676Z",
-      "updated_at": "2026-10-21T22:19:45.745686Z"
+      "created_at": "2026-10-21T22:46:18.302485Z",
+      "updated_at": "2026-10-21T22:46:22.741638Z"
     },
     "previous_subscription": {
-      "id": "29e3a2dc-9c7f-4dc4-9fdb-c14bfc4f11ab",
+      "id": "03e86077-f44c-420d-a32b-45f759380723",
       "user": {
-        "id": "fdc8db59-fe24-46b6-bfef-859481106696",
+        "id": "2e0cffca-c05a-47b7-8274-dab4e8f3236e",
         "username": "owner@example.com",
         "email": "owner@example.com",
         "role": "BUSINESS_ADMIN"
       },
-      "plan": {"id": "3c9a9acb-4657-4468-b95d-af84849b3804", "name": "Business", "…": "Plan object"},
-      "coupon": {"id": "75ecfc38-b2ab-43d8-bf5e-ee820dfd21ff", "code": "SAVE10", "…": "Coupon object"},
+      "plan": {"id": "e0340e59-eb62-4584-b4b9-46f15d83c8a3", "name": "Business", "…": "Plan object"},
+      "coupon": {"id": "7174fd06-987e-4746-990a-39fbbf872e65", "code": "SAVE10", "…": "Coupon object"},
       "original_price": "79.99",
       "discount_amount": "8.00",
       "final_price": "71.99",
-      "start_date": "2026-10-21T22:19:41.333756Z",
-      "end_date": "2026-11-20T22:19:41.333444Z",
+      "start_date": "2026-10-21T22:46:18.301641Z",
+      "end_date": "2026-11-20T22:46:18.301378Z",
       "is_active": false,
       "is_trial": false,
       "granted_by": null
     },
     "new_subscription": {
-      "id": "bf6545d6-8efc-423a-8700-c823d465c568",
+      "id": "1e987852-a311-41cf-bee8-51ba06b36ddf",
       "user": {
-        "id": "fdc8db59-fe24-46b6-bfef-859481106696",
+        "id": "2e0cffca-c05a-47b7-8274-dab4e8f3236e",
         "username": "owner@example.com",
         "email": "owner@example.com",
         "role": "BUSINESS_ADMIN"
       },
-      "plan": {"id": "3c9a9acb-4657-4468-b95d-af84849b3804", "name": "Business", "…": "Plan object"},
+      "plan": {"id": "e0340e59-eb62-4584-b4b9-46f15d83c8a3", "name": "Business", "…": "Plan object"},
       "coupon": null,
       "original_price": "79.99",
       "discount_amount": "0.00",
       "final_price": "79.99",
-      "start_date": "2026-10-21T22:19:45.745438Z",
-      "end_date": "2026-12-20T22:19:41.333444Z",
+      "start_date": "2026-10-21T22:46:22.741362Z",
+      "end_date": "2026-12-20T22:46:18.301378Z",
       "is_active": true,
       "is_trial": false,
       "granted_by": null
@@ -1783,7 +1817,7 @@ Gives the business a plan for free (`is_trial: true`, price `0.00`). Businesses 
 **Request:**
 
 ```json
-{"plan_id": "3edd3a7c-b48d-461b-9d27-3638e80746a4", "days": 14}
+{"plan_id": "b4d1a689-6abe-43ba-aad3-9a9bc1b1a9d2", "days": 14}
 ```
 
 **Response** `200`:
@@ -1794,7 +1828,7 @@ Gives the business a plan for free (`is_trial: true`, price `0.00`). Businesses 
   "message": "Free trial granted until 2026-11-04",
   "data": {
     "business": {
-      "id": "f8d15473-3baa-435a-9c38-3428dabb5afc",
+      "id": "e36a40bd-427f-49f1-bce7-46e57780d5fc",
       "name": "Second Cafe",
       "contact_person": "Karim",
       "address": "7 Lake Road",
@@ -1806,61 +1840,61 @@ Gives the business a plan for free (`is_trial: true`, price `0.00`). Businesses 
       "currency": "GBP",
       "currency_symbol": "£",
       "subscription": {
-        "id": "47f79d6f-75b7-4eef-8666-f5feddb8fa7c",
+        "id": "82bc53fe-a073-42a2-84ff-e62f987fd471",
         "user": {
-          "id": "05a35709-0e1c-4578-834e-a47c541bfc38",
+          "id": "a2244e2a-c47e-423e-832f-359e835e9afe",
           "username": "owner2@example.com",
           "email": "owner2@example.com",
           "role": "BUSINESS_ADMIN"
         },
-        "plan": {"id": "3edd3a7c-b48d-461b-9d27-3638e80746a4", "name": "Trail", "…": "Plan object"},
+        "plan": {"id": "b4d1a689-6abe-43ba-aad3-9a9bc1b1a9d2", "name": "Trail", "…": "Plan object"},
         "coupon": null,
         "original_price": "0.00",
         "discount_amount": "0.00",
         "final_price": "0.00",
-        "start_date": "2026-10-21T22:19:45.757506Z",
-        "end_date": "2026-11-04T22:19:45.756808Z",
+        "start_date": "2026-10-21T22:46:22.753915Z",
+        "end_date": "2026-11-04T22:46:22.753202Z",
         "is_active": true,
         "is_trial": true,
         "granted_by": {
-          "id": "f490b172-9645-4f9b-84e4-c674f951f07b",
+          "id": "fa819f64-4292-4521-990d-c4417df2d352",
           "username": "admin@stokogen.com",
           "email": "admin@stokogen.com",
           "role": "SUPER_ADMIN"
         }
       },
       "subscription_status": "active",
-      "joined_date": "2026-10-21T22:19:45.598891Z",
+      "joined_date": "2026-10-21T22:46:22.586570Z",
       "is_active": true,
       "created_by": {
-        "id": "05a35709-0e1c-4578-834e-a47c541bfc38",
+        "id": "a2244e2a-c47e-423e-832f-359e835e9afe",
         "username": "owner2@example.com",
         "email": "owner2@example.com",
         "role": "BUSINESS_ADMIN"
       },
-      "created_at": "2026-10-21T22:19:45.598903Z",
-      "updated_at": "2026-10-21T22:19:45.757739Z"
+      "created_at": "2026-10-21T22:46:22.586582Z",
+      "updated_at": "2026-10-21T22:46:22.754142Z"
     },
     "previous_subscription": null,
     "trial": {
-      "id": "47f79d6f-75b7-4eef-8666-f5feddb8fa7c",
+      "id": "82bc53fe-a073-42a2-84ff-e62f987fd471",
       "user": {
-        "id": "05a35709-0e1c-4578-834e-a47c541bfc38",
+        "id": "a2244e2a-c47e-423e-832f-359e835e9afe",
         "username": "owner2@example.com",
         "email": "owner2@example.com",
         "role": "BUSINESS_ADMIN"
       },
-      "plan": {"id": "3edd3a7c-b48d-461b-9d27-3638e80746a4", "name": "Trail", "…": "Plan object"},
+      "plan": {"id": "b4d1a689-6abe-43ba-aad3-9a9bc1b1a9d2", "name": "Trail", "…": "Plan object"},
       "coupon": null,
       "original_price": "0.00",
       "discount_amount": "0.00",
       "final_price": "0.00",
-      "start_date": "2026-10-21T22:19:45.757506Z",
-      "end_date": "2026-11-04T22:19:45.756808Z",
+      "start_date": "2026-10-21T22:46:22.753915Z",
+      "end_date": "2026-11-04T22:46:22.753202Z",
       "is_active": true,
       "is_trial": true,
       "granted_by": {
-        "id": "f490b172-9645-4f9b-84e4-c674f951f07b",
+        "id": "fa819f64-4292-4521-990d-c4417df2d352",
         "username": "admin@stokogen.com",
         "email": "admin@stokogen.com",
         "role": "SUPER_ADMIN"
@@ -1891,20 +1925,20 @@ All subscriptions of the user, newest first, including ended ones and trials.
   "previous": null,
   "data": [
     {
-      "id": "bf6545d6-8efc-423a-8700-c823d465c568",
+      "id": "1e987852-a311-41cf-bee8-51ba06b36ddf",
       "user": {
-        "id": "fdc8db59-fe24-46b6-bfef-859481106696",
+        "id": "2e0cffca-c05a-47b7-8274-dab4e8f3236e",
         "username": "owner@example.com",
         "email": "owner@example.com",
         "role": "BUSINESS_ADMIN"
       },
-      "plan": {"id": "3c9a9acb-4657-4468-b95d-af84849b3804", "name": "Business", "…": "Plan object"},
+      "plan": {"id": "e0340e59-eb62-4584-b4b9-46f15d83c8a3", "name": "Business", "…": "Plan object"},
       "coupon": null,
       "original_price": "79.99",
       "discount_amount": "0.00",
       "final_price": "79.99",
-      "start_date": "2026-10-21T22:19:45.745438Z",
-      "end_date": "2026-12-20T22:19:41.333444Z",
+      "start_date": "2026-10-21T22:46:22.741362Z",
+      "end_date": "2026-12-20T22:46:18.301378Z",
       "is_active": true,
       "is_trial": false,
       "granted_by": null
@@ -1923,7 +1957,7 @@ All subscriptions of the user, newest first, including ended ones and trials.
 {
   "success": true,
   "message": "Data retrieved successfully",
-  "data": {"id": "bf6545d6-8efc-423a-8700-c823d465c568", "…": "same fields as the List Subscriptions response"}
+  "data": {"id": "1e987852-a311-41cf-bee8-51ba06b36ddf", "…": "same fields as the List Subscriptions response"}
 }
 ```
 
@@ -1937,20 +1971,20 @@ The newest active subscription. `404` when there is none.
 
 ```json
 {
-  "id": "bf6545d6-8efc-423a-8700-c823d465c568",
+  "id": "1e987852-a311-41cf-bee8-51ba06b36ddf",
   "user": {
-    "id": "fdc8db59-fe24-46b6-bfef-859481106696",
+    "id": "2e0cffca-c05a-47b7-8274-dab4e8f3236e",
     "username": "owner@example.com",
     "email": "owner@example.com",
     "role": "BUSINESS_ADMIN"
   },
-  "plan": {"id": "3c9a9acb-4657-4468-b95d-af84849b3804", "name": "Business", "…": "Plan object"},
+  "plan": {"id": "e0340e59-eb62-4584-b4b9-46f15d83c8a3", "name": "Business", "…": "Plan object"},
   "coupon": null,
   "original_price": "79.99",
   "discount_amount": "0.00",
   "final_price": "79.99",
-  "start_date": "2026-10-21T22:19:45.745438Z",
-  "end_date": "2026-12-20T22:19:41.333444Z",
+  "start_date": "2026-10-21T22:46:22.741362Z",
+  "end_date": "2026-12-20T22:46:18.301378Z",
   "is_active": true,
   "is_trial": false,
   "granted_by": null
@@ -1967,8 +2001,8 @@ Every limit code with what is used. `limit` and `remaining` are `null` when unli
 
 ```json
 {
-  "business_id": "9ddc5b92-34bc-4a5d-8a1e-fe6c94bfb443",
-  "plan": {"id": "3c9a9acb-4657-4468-b95d-af84849b3804", "name": "Business"},
+  "business_id": "0ef8c2f8-0222-4845-ad73-772e92045d8f",
+  "plan": {"id": "e0340e59-eb62-4584-b4b9-46f15d83c8a3", "name": "Business"},
   "limits": [
     {
       "code": "products",
@@ -1995,24 +2029,24 @@ Every limit code with what is used. `limit` and `remaining` are `null` when unli
   "message": "Subscription billing history retrieved successfully",
   "data": [
     {
-      "business_id": "9ddc5b92-34bc-4a5d-8a1e-fe6c94bfb443",
+      "business_id": "0ef8c2f8-0222-4845-ad73-772e92045d8f",
       "business_name": "Demo Restaurant",
       "billing_history": [
         {
-          "id": "bf6545d6-8efc-423a-8700-c823d465c568",
+          "id": "1e987852-a311-41cf-bee8-51ba06b36ddf",
           "user": {
-            "id": "fdc8db59-fe24-46b6-bfef-859481106696",
+            "id": "2e0cffca-c05a-47b7-8274-dab4e8f3236e",
             "username": "owner@example.com",
             "email": "owner@example.com",
             "role": "BUSINESS_ADMIN"
           },
-          "plan": {"id": "3c9a9acb-4657-4468-b95d-af84849b3804", "name": "Business", "…": "Plan object"},
+          "plan": {"id": "e0340e59-eb62-4584-b4b9-46f15d83c8a3", "name": "Business", "…": "Plan object"},
           "coupon": null,
           "original_price": "79.99",
           "discount_amount": "0.00",
           "final_price": "79.99",
-          "start_date": "2026-10-21T22:19:45.745438Z",
-          "end_date": "2026-12-20T22:19:41.333444Z",
+          "start_date": "2026-10-21T22:46:22.741362Z",
+          "end_date": "2026-12-20T22:46:18.301378Z",
           "is_active": true,
           "is_trial": false,
           "granted_by": null
@@ -2025,7 +2059,7 @@ Every limit code with what is used. `limit` and `remaining` are `null` when unli
 
 ## Branches
 
-Business admins manage branches. Branch staff can read their own branch. Super admins can read all.
+Business admins create and delete branches; managers can edit their own branch. All staff except waiters can read their branch. Super admins can read all.
 
 ### Create Branch
 
@@ -2066,10 +2100,10 @@ Blocked by the plan `branches` limit.
   "success": true,
   "message": "Created successfully",
   "data": {
-    "id": "06cc46af-bd32-44d0-8abb-f1a3d0a0353c",
+    "id": "165e207a-a417-4943-8137-1660d4a8c85c",
     "name": "Gulshan Branch",
-    "business": {"id": "9ddc5b92-34bc-4a5d-8a1e-fe6c94bfb443", "name": "Demo Restaurant", "…": "Business object"},
-    "business_id": "9ddc5b92-34bc-4a5d-8a1e-fe6c94bfb443",
+    "business": {"id": "0ef8c2f8-0222-4845-ad73-772e92045d8f", "name": "Demo Restaurant", "…": "Business object"},
+    "business_id": "0ef8c2f8-0222-4845-ad73-772e92045d8f",
     "address": "42 Food Street, Dhaka",
     "phone_number": "01700000010",
     "branch_manager": null,
@@ -2080,15 +2114,15 @@ Blocked by the plan `branches` limit.
     "effective_time_zone": "Asia/Dhaka",
     "map_url": "https://maps.example.com/gulshan",
     "status": "active",
-    "created_at": "2026-10-21T22:19:45.802815Z",
-    "updated_at": "2026-10-21T22:19:45.802825Z"
+    "created_at": "2026-10-21T22:46:22.801126Z",
+    "updated_at": "2026-10-21T22:46:22.801136Z"
   }
 }
 ```
 
 ### List Branches
 
-`GET /api/branches/` · **Who:** Business admin, branch staff (own branch), super admin
+`GET /api/branches/` · **Who:** Business admin, staff except waiters (own branch), super admin
 
 Query parameters:
 
@@ -2108,13 +2142,13 @@ Query parameters:
   "current_page": 1,
   "next": null,
   "previous": null,
-  "data": [{"id": "4d22f47f-d9a3-4887-ad3a-9e47003e67ce", "…": "same fields as the Create Branch response"}]
+  "data": [{"id": "14b9da8b-eb92-48f6-a7a2-7c04c9cf8f4a", "…": "same fields as the Create Branch response"}]
 }
 ```
 
 ### Get Branch
 
-`GET /api/branches/{id}/` · **Who:** Business admin, branch staff (own branch), super admin
+`GET /api/branches/{id}/` · **Who:** Business admin, staff except waiters (own branch), super admin
 
 **Response** `200`:
 
@@ -2122,20 +2156,20 @@ Query parameters:
 {
   "success": true,
   "message": "Data retrieved successfully",
-  "data": {"id": "06cc46af-bd32-44d0-8abb-f1a3d0a0353c", "…": "same fields as the Create Branch response"}
+  "data": {"id": "165e207a-a417-4943-8137-1660d4a8c85c", "…": "same fields as the Create Branch response"}
 }
 ```
 
 ### Update Branch (PATCH)
 
-`PATCH /api/branches/{id}/` · **Who:** Business admin
+`PATCH /api/branches/{id}/` · **Who:** Business admin, manager (own branches)
 
 Example: set the branch manager.
 
 **Request:**
 
 ```json
-{"branch_manager": "43e87233-fc9d-437b-8922-2ca139a8092c"}
+{"branch_manager": "b4321589-4c6c-4300-975d-743911c2fd22"}
 ```
 
 **Response** `200`:
@@ -2145,20 +2179,20 @@ Example: set the branch manager.
   "success": true,
   "message": "Updated successfully",
   "data": {
-    "id": "06cc46af-bd32-44d0-8abb-f1a3d0a0353c",
+    "id": "165e207a-a417-4943-8137-1660d4a8c85c",
     "branch_manager": {
-      "id": "43e87233-fc9d-437b-8922-2ca139a8092c",
-      "user_id": "bc48dac9-95e2-4699-bb3c-93ad41808672",
+      "id": "b4321589-4c6c-4300-975d-743911c2fd22",
+      "user_id": "0fbfc1e6-679d-4e10-bfdb-4cc227fd0e7e",
       "full_name": "Mina Manager",
-      "business_id": "9ddc5b92-34bc-4a5d-8a1e-fe6c94bfb443",
-      "branch_id": "06cc46af-bd32-44d0-8abb-f1a3d0a0353c",
+      "business_id": "0ef8c2f8-0222-4845-ad73-772e92045d8f",
+      "branch_id": "165e207a-a417-4943-8137-1660d4a8c85c",
       "email": "manager@example.com",
       "phone": "01711111111",
       "join_date": "2026-10-22",
       "role": "MANAGER",
       "status": "active",
-      "created_at": "2026-10-21T22:19:46.446591Z",
-      "updated_at": "2026-10-21T22:19:46.446600Z"
+      "created_at": "2026-10-21T22:46:23.433848Z",
+      "updated_at": "2026-10-21T22:46:23.433857Z"
     },
     "…": "same fields as the Create Branch response"
   }
@@ -2167,7 +2201,7 @@ Example: set the branch manager.
 
 ### Update Branch (PUT)
 
-`PUT /api/branches/{id}/` · **Who:** Business admin
+`PUT /api/branches/{id}/` · **Who:** Business admin, manager (own branches)
 
 **Request:**
 
@@ -2182,7 +2216,7 @@ Example: set the branch manager.
   "success": true,
   "message": "Updated successfully",
   "data": {
-    "id": "4d22f47f-d9a3-4887-ad3a-9e47003e67ce",
+    "id": "14b9da8b-eb92-48f6-a7a2-7c04c9cf8f4a",
     "name": "Airport Branch",
     "address": "Airport Road, Dhaka",
     "phone_number": "01700000011",
@@ -2208,13 +2242,13 @@ No request body.
 
 ## Tables
 
-Business admins manage tables. Branch staff can read their own branch's tables (for example to pick one for a dine-in order).
+Business admins and managers manage tables; cashiers can read them (for example to pick one for a dine-in order).
 
 Table `status` in responses: `AVAILABLE`, `OCCUPIED` (an open dine-in order uses it) or `RESERVED` (a reservation holds it from 30 minutes before its start until its end). `RESERVED` is calculated, so it cannot be sent.
 
 ### Create Table
 
-`POST /api/tables/` · **Who:** Business admin
+`POST /api/tables/` · **Who:** Business admin, manager (own branches)
 
 Blocked by the plan `tables` limit.
 
@@ -2222,7 +2256,7 @@ Blocked by the plan `tables` limit.
 
 ```json
 {
-  "branch_id": "06cc46af-bd32-44d0-8abb-f1a3d0a0353c",
+  "branch_id": "165e207a-a417-4943-8137-1660d4a8c85c",
   "table_number": "T1",
   "capacity": 4,
   "status": "AVAILABLE",
@@ -2245,22 +2279,22 @@ Blocked by the plan `tables` limit.
   "success": true,
   "message": "Created successfully",
   "data": {
-    "id": "26fb5354-144d-4ca1-900b-596dc4def389",
-    "branch": {"id": "06cc46af-bd32-44d0-8abb-f1a3d0a0353c", "name": "Gulshan Branch", "…": "Branch object"},
-    "business_id": "9ddc5b92-34bc-4a5d-8a1e-fe6c94bfb443",
+    "id": "9f72e0be-61ba-4d3a-8958-caef095dedef",
+    "branch": {"id": "165e207a-a417-4943-8137-1660d4a8c85c", "name": "Gulshan Branch", "…": "Branch object"},
+    "business_id": "0ef8c2f8-0222-4845-ad73-772e92045d8f",
     "table_number": "T1",
     "capacity": 4,
     "status": "AVAILABLE",
     "table_location": "Indoor",
-    "created_at": "2026-10-21T22:20:00.603140Z",
-    "updated_at": "2026-10-21T22:20:00.603152Z"
+    "created_at": "2026-10-21T22:46:37.526422Z",
+    "updated_at": "2026-10-21T22:46:37.526432Z"
   }
 }
 ```
 
 ### List Tables
 
-`GET /api/tables/?branch_id=06cc46af-bd32-44d0-8abb-f1a3d0a0353c` · **Who:** Business admin, branch staff (own branch), super admin
+`GET /api/tables/?branch_id=165e207a-a417-4943-8137-1660d4a8c85c` · **Who:** Business admin, manager, cashier, super admin
 
 Query parameters:
 
@@ -2281,13 +2315,13 @@ Query parameters:
   "current_page": 1,
   "next": null,
   "previous": null,
-  "data": [{"id": "b81131d8-ed51-4718-ba58-1d6b9d9ed7ee", "…": "same fields as the Create Table response"}]
+  "data": [{"id": "449fccf4-7afa-4b80-ac53-a0d5c460cf22", "…": "same fields as the Create Table response"}]
 }
 ```
 
 ### Get Table
 
-`GET /api/tables/{id}/` · **Who:** Business admin, branch staff (own branch), super admin
+`GET /api/tables/{id}/` · **Who:** Business admin, manager, cashier, super admin
 
 **Response** `200`:
 
@@ -2295,13 +2329,13 @@ Query parameters:
 {
   "success": true,
   "message": "Data retrieved successfully",
-  "data": {"id": "26fb5354-144d-4ca1-900b-596dc4def389", "…": "same fields as the Create Table response"}
+  "data": {"id": "9f72e0be-61ba-4d3a-8958-caef095dedef", "…": "same fields as the Create Table response"}
 }
 ```
 
 ### Update Table (PATCH)
 
-`PATCH /api/tables/{id}/` · **Who:** Business admin
+`PATCH /api/tables/{id}/` · **Who:** Business admin, manager (own branches)
 
 **Request:**
 
@@ -2315,19 +2349,19 @@ Query parameters:
 {
   "success": true,
   "message": "Updated successfully",
-  "data": {"id": "a140403c-95a2-4c4a-8dcc-d280aff36161", "capacity": 4, "…": "same fields as the Create Table response"}
+  "data": {"id": "b116d309-3df0-4fc8-9ea9-d97eb9d509ea", "capacity": 4, "…": "same fields as the Create Table response"}
 }
 ```
 
 ### Update Table (PUT)
 
-`PUT /api/tables/{id}/` · **Who:** Business admin
+`PUT /api/tables/{id}/` · **Who:** Business admin, manager (own branches)
 
 **Request:**
 
 ```json
 {
-  "branch_id": "06cc46af-bd32-44d0-8abb-f1a3d0a0353c",
+  "branch_id": "165e207a-a417-4943-8137-1660d4a8c85c",
   "table_number": "T2",
   "capacity": 4,
   "status": "AVAILABLE",
@@ -2342,7 +2376,7 @@ Query parameters:
   "success": true,
   "message": "Updated successfully",
   "data": {
-    "id": "a140403c-95a2-4c4a-8dcc-d280aff36161",
+    "id": "b116d309-3df0-4fc8-9ea9-d97eb9d509ea",
     "table_number": "T2",
     "capacity": 4,
     "status": "AVAILABLE",
@@ -2354,7 +2388,7 @@ Query parameters:
 
 ### Delete Table
 
-`DELETE /api/tables/{id}/` · **Who:** Business admin
+`DELETE /api/tables/{id}/` · **Who:** Business admin, manager (own branches)
 
 No request body.
 
@@ -2370,17 +2404,17 @@ Stores of a branch. Recipe stock for orders is taken from the branch's default s
 
 ### Create Warehouse
 
-`POST /api/warehouses/` · **Who:** Business admin
+`POST /api/warehouses/` · **Who:** Business admin, manager (own branches)
 
 **Request:**
 
 ```json
 {
   "name": "Gulshan Main Store",
-  "branch_id": "06cc46af-bd32-44d0-8abb-f1a3d0a0353c",
+  "branch_id": "165e207a-a417-4943-8137-1660d4a8c85c",
   "address": "42 Food Street, Dhaka",
   "phone_number": "01700000012",
-  "warehouse_incharge_id": "8359f7df-2815-460a-a554-463925ab35b8",
+  "warehouse_incharge_id": "7d41c250-26c6-456a-9843-d14e62623a37",
   "map_url": "https://maps.example.com/store",
   "is_default_sale_warehouse": true,
   "status": "active"
@@ -2403,25 +2437,25 @@ Stores of a branch. Recipe stock for orders is taken from the branch's default s
   "success": true,
   "message": "Created successfully",
   "data": {
-    "id": "b40c47c1-efe0-40cd-a252-7b0c004f72bc",
+    "id": "298d716c-c469-4b43-a898-ee57bb55664a",
     "name": "Gulshan Main Store",
-    "branch": {"id": "06cc46af-bd32-44d0-8abb-f1a3d0a0353c", "name": "Gulshan Branch", "…": "Branch object"},
-    "business_id": "9ddc5b92-34bc-4a5d-8a1e-fe6c94bfb443",
+    "branch": {"id": "165e207a-a417-4943-8137-1660d4a8c85c", "name": "Gulshan Branch", "…": "Branch object"},
+    "business_id": "0ef8c2f8-0222-4845-ad73-772e92045d8f",
     "address": "42 Food Street, Dhaka",
     "phone_number": "01700000012",
-    "warehouse_incharge": {"id": "8359f7df-2815-460a-a554-463925ab35b8", "full_name": "Shila Store", "…": "Staff object"},
+    "warehouse_incharge": {"id": "7d41c250-26c6-456a-9843-d14e62623a37", "full_name": "Shila Store", "…": "Staff object"},
     "map_url": "https://maps.example.com/store",
     "is_default_sale_warehouse": true,
     "status": "active",
-    "created_at": "2026-10-21T22:20:00.677621Z",
-    "updated_at": "2026-10-21T22:20:00.677635Z"
+    "created_at": "2026-10-21T22:46:37.598218Z",
+    "updated_at": "2026-10-21T22:46:37.598229Z"
   }
 }
 ```
 
 ### List Warehouses
 
-`GET /api/warehouses/` · **Who:** Business admin, super admin
+`GET /api/warehouses/` · **Who:** Business admin, manager, inventory manager, warehouse incharge, super admin
 
 Query parameters:
 
@@ -2444,13 +2478,13 @@ Query parameters:
   "current_page": 1,
   "next": null,
   "previous": null,
-  "data": [{"id": "afcd5c6b-d3db-470d-94f5-a3e5206a5295", "…": "same fields as the Create Warehouse response"}]
+  "data": [{"id": "99078cb6-5dce-4c97-88e1-3d631a275ca1", "…": "same fields as the Create Warehouse response"}]
 }
 ```
 
 ### Get Warehouse
 
-`GET /api/warehouses/{id}/` · **Who:** Business admin, super admin
+`GET /api/warehouses/{id}/` · **Who:** Business admin, manager, inventory manager, warehouse incharge, super admin
 
 **Response** `200`:
 
@@ -2458,13 +2492,13 @@ Query parameters:
 {
   "success": true,
   "message": "Data retrieved successfully",
-  "data": {"id": "b40c47c1-efe0-40cd-a252-7b0c004f72bc", "…": "same fields as the Create Warehouse response"}
+  "data": {"id": "298d716c-c469-4b43-a898-ee57bb55664a", "…": "same fields as the Create Warehouse response"}
 }
 ```
 
 ### Update Warehouse (PATCH)
 
-`PATCH /api/warehouses/{id}/` · **Who:** Business admin
+`PATCH /api/warehouses/{id}/` · **Who:** Business admin, manager (own branches)
 
 **Request:**
 
@@ -2479,7 +2513,7 @@ Query parameters:
   "success": true,
   "message": "Updated successfully",
   "data": {
-    "id": "afcd5c6b-d3db-470d-94f5-a3e5206a5295",
+    "id": "99078cb6-5dce-4c97-88e1-3d631a275ca1",
     "phone_number": "01700000013",
     "…": "same fields as the Create Warehouse response"
   }
@@ -2488,17 +2522,17 @@ Query parameters:
 
 ### Update Warehouse (PUT)
 
-`PUT /api/warehouses/{id}/` · **Who:** Business admin
+`PUT /api/warehouses/{id}/` · **Who:** Business admin, manager (own branches)
 
 **Request:**
 
 ```json
 {
   "name": "Airport Store",
-  "branch_id": "4d22f47f-d9a3-4887-ad3a-9e47003e67ce",
+  "branch_id": "14b9da8b-eb92-48f6-a7a2-7c04c9cf8f4a",
   "address": "Airport Road",
   "phone_number": "01700000013",
-  "warehouse_incharge_id": "dada6774-80fa-4ba8-9828-0f2681c54dcb",
+  "warehouse_incharge_id": "8d821006-904b-46af-b75e-f67b01afa4ab",
   "is_default_sale_warehouse": true,
   "status": "active"
 }
@@ -2511,7 +2545,7 @@ Query parameters:
   "success": true,
   "message": "Updated successfully",
   "data": {
-    "id": "afcd5c6b-d3db-470d-94f5-a3e5206a5295",
+    "id": "99078cb6-5dce-4c97-88e1-3d631a275ca1",
     "name": "Airport Store",
     "address": "Airport Road",
     "phone_number": "01700000013",
@@ -2524,7 +2558,7 @@ Query parameters:
 
 ### Delete Warehouse
 
-`DELETE /api/warehouses/{id}/` · **Who:** Business admin
+`DELETE /api/warehouses/{id}/` · **Who:** Business admin, manager (own branches)
 
 No request body.
 
@@ -2538,7 +2572,7 @@ No request body.
 
 Creating a staff member also creates their login (username = email, role = staff role) and emails them a temporary password.
 
-Business admins manage all staff of the business; managers manage staff of the branches they manage. Super admins can read.
+Business admins manage all staff of the business; managers manage staff of their branches but cannot create or change business admin accounts. Super admins can read.
 
 ### Create Staff
 
@@ -2551,7 +2585,7 @@ Blocked by the plan `staffs` limit.
 ```json
 {
   "full_name": "Mina Manager",
-  "branch_id": "06cc46af-bd32-44d0-8abb-f1a3d0a0353c",
+  "branch_id": "165e207a-a417-4943-8137-1660d4a8c85c",
   "email": "manager@example.com",
   "phone": "01711111111",
   "join_date": "2026-10-22",
@@ -2577,18 +2611,18 @@ Blocked by the plan `staffs` limit.
   "success": true,
   "message": "Created successfully",
   "data": {
-    "id": "43e87233-fc9d-437b-8922-2ca139a8092c",
-    "user_id": "bc48dac9-95e2-4699-bb3c-93ad41808672",
+    "id": "b4321589-4c6c-4300-975d-743911c2fd22",
+    "user_id": "0fbfc1e6-679d-4e10-bfdb-4cc227fd0e7e",
     "full_name": "Mina Manager",
-    "business_id": "9ddc5b92-34bc-4a5d-8a1e-fe6c94bfb443",
-    "branch_id": "06cc46af-bd32-44d0-8abb-f1a3d0a0353c",
+    "business_id": "0ef8c2f8-0222-4845-ad73-772e92045d8f",
+    "branch_id": "165e207a-a417-4943-8137-1660d4a8c85c",
     "email": "manager@example.com",
     "phone": "01711111111",
     "join_date": "2026-10-22",
     "role": "MANAGER",
     "status": "active",
-    "created_at": "2026-10-21T22:19:46.446591Z",
-    "updated_at": "2026-10-21T22:19:46.446600Z"
+    "created_at": "2026-10-21T22:46:23.433848Z",
+    "updated_at": "2026-10-21T22:46:23.433857Z"
   }
 }
 ```
@@ -2617,7 +2651,7 @@ Query parameters:
   "current_page": 1,
   "next": null,
   "previous": null,
-  "data": [{"id": "2c1755f6-53f5-4119-98f8-576450ee588b", "…": "same fields as the Create Staff response"}]
+  "data": [{"id": "9aaf01f3-7060-4e8d-9f84-85fbffcad629", "…": "same fields as the Create Staff response"}]
 }
 ```
 
@@ -2631,7 +2665,7 @@ Query parameters:
 {
   "success": true,
   "message": "Data retrieved successfully",
-  "data": {"id": "92b1b3a2-b869-490b-8c2b-50c93555a203", "…": "same fields as the Create Staff response"}
+  "data": {"id": "e97a96ea-7726-4784-aa4a-dd478f7b59c7", "…": "same fields as the Create Staff response"}
 }
 ```
 
@@ -2654,7 +2688,7 @@ Changing `email`, `role` or `status` also updates the login.
   "success": true,
   "message": "Updated successfully",
   "data": {
-    "id": "2c1755f6-53f5-4119-98f8-576450ee588b",
+    "id": "9aaf01f3-7060-4e8d-9f84-85fbffcad629",
     "phone": "01722222222",
     "…": "same fields as the Create Staff response"
   }
@@ -2670,7 +2704,7 @@ Changing `email`, `role` or `status` also updates the login.
 ```json
 {
   "full_name": "Chumki Cashier",
-  "branch_id": "06cc46af-bd32-44d0-8abb-f1a3d0a0353c",
+  "branch_id": "165e207a-a417-4943-8137-1660d4a8c85c",
   "email": "cashier@example.com",
   "phone": "01722222222",
   "join_date": "2026-10-22",
@@ -2686,9 +2720,9 @@ Changing `email`, `role` or `status` also updates the login.
   "success": true,
   "message": "Updated successfully",
   "data": {
-    "id": "2c1755f6-53f5-4119-98f8-576450ee588b",
+    "id": "9aaf01f3-7060-4e8d-9f84-85fbffcad629",
     "full_name": "Chumki Cashier",
-    "branch_id": "06cc46af-bd32-44d0-8abb-f1a3d0a0353c",
+    "branch_id": "165e207a-a417-4943-8137-1660d4a8c85c",
     "email": "cashier@example.com",
     "phone": "01722222222",
     "join_date": "2026-10-22",
@@ -2741,11 +2775,11 @@ A staff member's shifts cannot overlap: `400` `{"start_time": ["Wasim Waiter alr
 
 ```json
 {
-  "staff_id": "92b1b3a2-b869-490b-8c2b-50c93555a203",
-  "branch_id": "06cc46af-bd32-44d0-8abb-f1a3d0a0353c",
+  "staff_id": "e97a96ea-7726-4784-aa4a-dd478f7b59c7",
+  "branch_id": "165e207a-a417-4943-8137-1660d4a8c85c",
   "date": "2026-10-22",
-  "start_time": "04:09",
-  "end_time": "12:09",
+  "start_time": "04:36",
+  "end_time": "12:36",
   "break_minutes": 30,
   "note": "Lunch shift"
 }
@@ -2767,19 +2801,19 @@ A staff member's shifts cannot overlap: `400` `{"start_time": ["Wasim Waiter alr
   "success": true,
   "message": "Created successfully",
   "data": {
-    "id": "01345c15-5ba0-4f2a-a37c-7a728abffeb3",
-    "staff": {"id": "92b1b3a2-b869-490b-8c2b-50c93555a203", "full_name": "Wasim Waiter", "role": "WAITER"},
-    "branch_id": "06cc46af-bd32-44d0-8abb-f1a3d0a0353c",
+    "id": "d3bc4064-86fa-43fb-ad9e-918470fd3f20",
+    "staff": {"id": "e97a96ea-7726-4784-aa4a-dd478f7b59c7", "full_name": "Wasim Waiter", "role": "WAITER"},
+    "branch_id": "165e207a-a417-4943-8137-1660d4a8c85c",
     "date": "2026-10-22",
-    "start_time": "04:09:00",
-    "end_time": "12:09:00",
+    "start_time": "04:36:00",
+    "end_time": "12:36:00",
     "break_minutes": 30,
     "note": "Lunch shift",
-    "starts_at": "2026-10-22T04:09:00+06:00",
-    "ends_at": "2026-10-22T12:09:00+06:00",
+    "starts_at": "2026-10-22T04:36:00+06:00",
+    "ends_at": "2026-10-22T12:36:00+06:00",
     "scheduled_minutes": 450,
-    "created_at": "2026-10-21T22:20:00.742144Z",
-    "updated_at": "2026-10-21T22:20:00.742155Z"
+    "created_at": "2026-10-21T22:46:37.656355Z",
+    "updated_at": "2026-10-21T22:46:37.656364Z"
   }
 }
 ```
@@ -2794,12 +2828,12 @@ The same shift for each staff member on each date (up to 100 staff and 31 dates)
 
 ```json
 {
-  "staff_ids": ["92b1b3a2-b869-490b-8c2b-50c93555a203", "21a5edf7-2179-4110-8eb9-ed96263f9d04"],
+  "staff_ids": ["e97a96ea-7726-4784-aa4a-dd478f7b59c7", "5ef78219-4a62-422c-80e3-4f2d592ca7cc"],
   "dates": ["2026-10-25", "2026-10-26"],
   "start_time": "09:00",
   "end_time": "17:00",
   "break_minutes": 60,
-  "branch_id": "06cc46af-bd32-44d0-8abb-f1a3d0a0353c"
+  "branch_id": "165e207a-a417-4943-8137-1660d4a8c85c"
 }
 ```
 
@@ -2811,8 +2845,8 @@ The same shift for each staff member on each date (up to 100 staff and 31 dates)
   "message": "4 shifts created",
   "data": [
     {
-      "id": "c4e0388c-f138-45b2-b49d-e4d6ca8e9acd",
-      "staff": {"id": "92b1b3a2-b869-490b-8c2b-50c93555a203", "full_name": "Wasim Waiter", "role": "WAITER"},
+      "id": "96976b7a-a349-4f99-8388-9fd34f9b835c",
+      "staff": {"id": "e97a96ea-7726-4784-aa4a-dd478f7b59c7", "full_name": "Wasim Waiter", "role": "WAITER"},
       "date": "2026-10-25",
       "start_time": "09:00:00",
       "end_time": "17:00:00",
@@ -2845,7 +2879,7 @@ Query parameters:
   "current_page": 1,
   "next": null,
   "previous": null,
-  "data": [{"id": "01345c15-5ba0-4f2a-a37c-7a728abffeb3", "…": "same fields as the Create Shift response"}]
+  "data": [{"id": "d3bc4064-86fa-43fb-ad9e-918470fd3f20", "…": "same fields as the Create Shift response"}]
 }
 ```
 
@@ -2859,7 +2893,7 @@ Query parameters:
 {
   "success": true,
   "message": "Data retrieved successfully",
-  "data": {"id": "01345c15-5ba0-4f2a-a37c-7a728abffeb3", "…": "same fields as the Create Shift response"}
+  "data": {"id": "d3bc4064-86fa-43fb-ad9e-918470fd3f20", "…": "same fields as the Create Shift response"}
 }
 ```
 
@@ -2880,7 +2914,7 @@ Query parameters:
   "success": true,
   "message": "Updated successfully",
   "data": {
-    "id": "01345c15-5ba0-4f2a-a37c-7a728abffeb3",
+    "id": "d3bc4064-86fa-43fb-ad9e-918470fd3f20",
     "note": "Lunch shift, cover the terrace",
     "…": "same fields as the Create Shift response"
   }
@@ -2895,8 +2929,8 @@ Query parameters:
 
 ```json
 {
-  "staff_id": "21a5edf7-2179-4110-8eb9-ed96263f9d04",
-  "branch_id": "06cc46af-bd32-44d0-8abb-f1a3d0a0353c",
+  "staff_id": "5ef78219-4a62-422c-80e3-4f2d592ca7cc",
+  "branch_id": "165e207a-a417-4943-8137-1660d4a8c85c",
   "date": "2026-11-01",
   "start_time": "22:00",
   "end_time": "06:00",
@@ -2912,8 +2946,8 @@ Query parameters:
   "success": true,
   "message": "Updated successfully",
   "data": {
-    "id": "7acb9180-c393-428f-ab29-447ea855af3b",
-    "branch_id": "06cc46af-bd32-44d0-8abb-f1a3d0a0353c",
+    "id": "bcb3def2-a991-4db1-a204-3eacba36711f",
+    "branch_id": "165e207a-a417-4943-8137-1660d4a8c85c",
     "date": "2026-11-01",
     "start_time": "22:00:00",
     "end_time": "06:00:00",
@@ -2961,22 +2995,22 @@ Links to the staff member's shift that is running or starts within 2 hours. Busi
   "success": true,
   "message": "Clocked in",
   "data": {
-    "id": "23d620f0-9113-474f-a7f5-a2b646af3833",
-    "staff": {"id": "92b1b3a2-b869-490b-8c2b-50c93555a203", "full_name": "Wasim Waiter", "role": "WAITER"},
-    "branch_id": "06cc46af-bd32-44d0-8abb-f1a3d0a0353c",
-    "shift_id": "01345c15-5ba0-4f2a-a37c-7a728abffeb3",
-    "clock_in": "2026-10-21T22:20:00.808727Z",
+    "id": "edc1bfa4-b2ca-49df-8e4f-05dff48f4080",
+    "staff": {"id": "e97a96ea-7726-4784-aa4a-dd478f7b59c7", "full_name": "Wasim Waiter", "role": "WAITER"},
+    "branch_id": "165e207a-a417-4943-8137-1660d4a8c85c",
+    "shift_id": "d3bc4064-86fa-43fb-ad9e-918470fd3f20",
+    "clock_in": "2026-10-21T22:46:37.723724Z",
     "clock_out": null,
     "source": "SELF",
     "note": "Bus was late",
     "worked_minutes": 0,
-    "late_minutes": 11,
+    "late_minutes": 10,
     "left_early_minutes": 0,
     "is_open": true,
     "created_by": "waiter@example.com",
     "updated_by": "waiter@example.com",
-    "created_at": "2026-10-21T22:20:00.811262Z",
-    "updated_at": "2026-10-21T22:20:00.811269Z"
+    "created_at": "2026-10-21T22:46:37.726259Z",
+    "updated_at": "2026-10-21T22:46:37.726265Z"
   }
 }
 ```
@@ -2996,37 +3030,37 @@ Links to the staff member's shift that is running or starts within 2 hours. Busi
   "data": {
     "on_duty": true,
     "attendance": {
-      "id": "23d620f0-9113-474f-a7f5-a2b646af3833",
-      "staff": {"id": "92b1b3a2-b869-490b-8c2b-50c93555a203", "full_name": "Wasim Waiter", "role": "WAITER"},
-      "branch_id": "06cc46af-bd32-44d0-8abb-f1a3d0a0353c",
-      "shift_id": "01345c15-5ba0-4f2a-a37c-7a728abffeb3",
-      "clock_in": "2026-10-21T22:20:00.808727Z",
+      "id": "edc1bfa4-b2ca-49df-8e4f-05dff48f4080",
+      "staff": {"id": "e97a96ea-7726-4784-aa4a-dd478f7b59c7", "full_name": "Wasim Waiter", "role": "WAITER"},
+      "branch_id": "165e207a-a417-4943-8137-1660d4a8c85c",
+      "shift_id": "d3bc4064-86fa-43fb-ad9e-918470fd3f20",
+      "clock_in": "2026-10-21T22:46:37.723724Z",
       "clock_out": null,
       "source": "SELF",
       "note": "Bus was late",
       "worked_minutes": 0,
-      "late_minutes": 11,
+      "late_minutes": 10,
       "left_early_minutes": 0,
       "is_open": true,
       "created_by": "waiter@example.com",
       "updated_by": "waiter@example.com",
-      "created_at": "2026-10-21T22:20:00.811262Z",
-      "updated_at": "2026-10-21T22:20:00.811269Z"
+      "created_at": "2026-10-21T22:46:37.726259Z",
+      "updated_at": "2026-10-21T22:46:37.726265Z"
     },
     "shift": {
-      "id": "01345c15-5ba0-4f2a-a37c-7a728abffeb3",
-      "staff": {"id": "92b1b3a2-b869-490b-8c2b-50c93555a203", "full_name": "Wasim Waiter", "role": "WAITER"},
-      "branch_id": "06cc46af-bd32-44d0-8abb-f1a3d0a0353c",
+      "id": "d3bc4064-86fa-43fb-ad9e-918470fd3f20",
+      "staff": {"id": "e97a96ea-7726-4784-aa4a-dd478f7b59c7", "full_name": "Wasim Waiter", "role": "WAITER"},
+      "branch_id": "165e207a-a417-4943-8137-1660d4a8c85c",
       "date": "2026-10-22",
-      "start_time": "04:09:00",
-      "end_time": "12:09:00",
+      "start_time": "04:36:00",
+      "end_time": "12:36:00",
       "break_minutes": 30,
       "note": "Lunch shift, cover the terrace",
-      "starts_at": "2026-10-22T04:09:00+06:00",
-      "ends_at": "2026-10-22T12:09:00+06:00",
+      "starts_at": "2026-10-22T04:36:00+06:00",
+      "ends_at": "2026-10-22T12:36:00+06:00",
       "scheduled_minutes": 450,
-      "created_at": "2026-10-21T22:20:00.742144Z",
-      "updated_at": "2026-10-21T22:20:00.781294Z"
+      "created_at": "2026-10-21T22:46:37.656355Z",
+      "updated_at": "2026-10-21T22:46:37.696963Z"
     }
   }
 }
@@ -3051,10 +3085,10 @@ Without an open record: `400` `"You are not clocked in."`. The note is added to 
   "success": true,
   "message": "Clocked out",
   "data": {
-    "id": "23d620f0-9113-474f-a7f5-a2b646af3833",
-    "clock_out": "2026-10-21T22:20:00.822372Z",
+    "id": "edc1bfa4-b2ca-49df-8e4f-05dff48f4080",
+    "clock_out": "2026-10-21T22:46:37.737792Z",
     "worked_minutes": 0,
-    "left_early_minutes": 468,
+    "left_early_minutes": 469,
     "is_open": false,
     "note": "Bus was late\nLeft on time",
     "…": "same fields as the Clock In response"
@@ -3072,9 +3106,9 @@ Records of one staff member cannot overlap. `source` is `MANUAL` (clock-in/out r
 
 ```json
 {
-  "staff_id": "21a5edf7-2179-4110-8eb9-ed96263f9d04",
-  "clock_in": "2026-10-20T22:19:38+00:00",
-  "clock_out": "2026-10-21T06:19:38+00:00",
+  "staff_id": "5ef78219-4a62-422c-80e3-4f2d592ca7cc",
+  "clock_in": "2026-10-20T22:46:14+00:00",
+  "clock_out": "2026-10-21T06:46:14+00:00",
   "note": "Forgot to clock in"
 }
 ```
@@ -3095,10 +3129,10 @@ Records of one staff member cannot overlap. `source` is `MANUAL` (clock-in/out r
   "success": true,
   "message": "Created successfully",
   "data": {
-    "id": "62021704-f4a3-497e-aeb2-71b80f13d40f",
+    "id": "d56d86ea-483e-4ada-ab8b-f8ef831ac375",
     "source": "MANUAL",
-    "clock_in": "2026-10-20T22:19:38Z",
-    "clock_out": "2026-10-21T06:19:38Z",
+    "clock_in": "2026-10-20T22:46:14Z",
+    "clock_out": "2026-10-21T06:46:14Z",
     "worked_minutes": 480,
     "note": "Forgot to clock in",
     "created_by": "manager@example.com",
@@ -3131,7 +3165,7 @@ Query parameters:
   "current_page": 1,
   "next": null,
   "previous": null,
-  "data": [{"id": "23d620f0-9113-474f-a7f5-a2b646af3833", "…": "same fields as the Clock In response"}]
+  "data": [{"id": "edc1bfa4-b2ca-49df-8e4f-05dff48f4080", "…": "same fields as the Clock In response"}]
 }
 ```
 
@@ -3145,7 +3179,7 @@ Query parameters:
 {
   "success": true,
   "message": "Data retrieved successfully",
-  "data": {"id": "62021704-f4a3-497e-aeb2-71b80f13d40f", "…": "same fields as the Clock In response"}
+  "data": {"id": "d56d86ea-483e-4ada-ab8b-f8ef831ac375", "…": "same fields as the Clock In response"}
 }
 ```
 
@@ -3158,7 +3192,7 @@ Query parameters:
 **Request:**
 
 ```json
-{"clock_out": "2026-10-21T07:19:38+00:00", "note": "Stayed late"}
+{"clock_out": "2026-10-21T07:46:14+00:00", "note": "Stayed late"}
 ```
 
 **Response** `200`:
@@ -3168,8 +3202,8 @@ Query parameters:
   "success": true,
   "message": "Updated successfully",
   "data": {
-    "id": "62021704-f4a3-497e-aeb2-71b80f13d40f",
-    "clock_out": "2026-10-21T07:19:38Z",
+    "id": "d56d86ea-483e-4ada-ab8b-f8ef831ac375",
+    "clock_out": "2026-10-21T07:46:14Z",
     "note": "Stayed late",
     "…": "same fields as the Clock In response"
   }
@@ -3184,9 +3218,9 @@ Query parameters:
 
 ```json
 {
-  "staff_id": "21a5edf7-2179-4110-8eb9-ed96263f9d04",
-  "clock_in": "2026-10-20T22:19:38+00:00",
-  "clock_out": "2026-10-21T07:19:38+00:00",
+  "staff_id": "5ef78219-4a62-422c-80e3-4f2d592ca7cc",
+  "clock_in": "2026-10-20T22:46:14+00:00",
+  "clock_out": "2026-10-21T07:46:14+00:00",
   "note": "Stayed late"
 }
 ```
@@ -3198,9 +3232,9 @@ Query parameters:
   "success": true,
   "message": "Updated successfully",
   "data": {
-    "id": "62021704-f4a3-497e-aeb2-71b80f13d40f",
-    "clock_in": "2026-10-20T22:19:38Z",
-    "clock_out": "2026-10-21T07:19:38Z",
+    "id": "d56d86ea-483e-4ada-ab8b-f8ef831ac375",
+    "clock_in": "2026-10-20T22:46:14Z",
+    "clock_out": "2026-10-21T07:46:14Z",
     "note": "Stayed late",
     "…": "same fields as the Clock In response"
   }
@@ -3236,7 +3270,7 @@ Per staff member for a date range (both dates required, max 93 days). `absent_sh
     "date_to": "2026-10-22",
     "staff": [
       {
-        "staff": {"id": "21a5edf7-2179-4110-8eb9-ed96263f9d04", "full_name": "Kamal Cook", "role": "KITCHEN"},
+        "staff": {"id": "5ef78219-4a62-422c-80e3-4f2d592ca7cc", "full_name": "Kamal Cook", "role": "KITCHEN"},
         "scheduled_shifts": 0,
         "scheduled_minutes": 0,
         "attended_shifts": 0,
@@ -3255,7 +3289,7 @@ Per staff member for a date range (both dates required, max 93 days). `absent_sh
 
 ## Menu
 
-Business admins manage the menu of their branches. Branch staff can read their branch's menu. Super admins can read all.
+Business admins and managers manage the menu; cashiers, kitchen staff and inventory managers can read it. Super admins can read all.
 
 - Deletes are soft: deleted records disappear from lists and nested lists, and names/SKUs can be reused at once. Orders keep their own copy of names and prices.
 - Unique (case-insensitive, only among records that are not deleted): menu item and variant `sku` per business; variant, addon and modifier group `name` per menu item; modifier option `name` per group; offer `code` per business.
@@ -3264,13 +3298,13 @@ Business admins manage the menu of their branches. Branch staff can read their b
 
 ### Create Menu Category
 
-`POST /api/menu-categories/` · **Who:** Business admin
+`POST /api/menu-categories/` · **Who:** Business admin, manager (own branches)
 
 **Request:**
 
 ```json
 {
-  "branch_id": "06cc46af-bd32-44d0-8abb-f1a3d0a0353c",
+  "branch_id": "165e207a-a417-4943-8137-1660d4a8c85c",
   "name": "Burgers",
   "description": "Beef and chicken burgers",
   "sort_order": 1,
@@ -3294,8 +3328,8 @@ Business admins manage the menu of their branches. Branch staff can read their b
   "success": true,
   "message": "Created successfully",
   "data": {
-    "id": "8637e0ff-0019-4d2b-89b9-ebc586de3be0",
-    "branch": {"id": "06cc46af-bd32-44d0-8abb-f1a3d0a0353c", "name": "Gulshan Branch", "…": "Branch object"},
+    "id": "5923da60-172e-4608-b99e-915b847aa84f",
+    "branch": {"id": "165e207a-a417-4943-8137-1660d4a8c85c", "name": "Gulshan Branch", "…": "Branch object"},
     "name": "Burgers",
     "slug": "burgers",
     "image": null,
@@ -3304,22 +3338,22 @@ Business admins manage the menu of their branches. Branch staff can read their b
     "is_active": true,
     "available_from": null,
     "available_to": null,
-    "created_at": "2026-10-21T22:20:00.887775Z",
-    "updated_at": "2026-10-21T22:20:00.887788Z"
+    "created_at": "2026-10-21T22:46:37.804178Z",
+    "updated_at": "2026-10-21T22:46:37.804188Z"
   }
 }
 ```
 
 ### List Menu Categories
 
-`GET /api/menu-categories/?branch_id=06cc46af-bd32-44d0-8abb-f1a3d0a0353c` · **Who:** Business admin, branch staff, super admin
+`GET /api/menu-categories/?branch_id=165e207a-a417-4943-8137-1660d4a8c85c` · **Who:** Business admin, manager, cashier, kitchen, inventory manager, super admin
 
 Query parameters:
 
 | Name | Notes |
 | --- | --- |
 | `branch_id` | Filter. |
-| `deleted=true` | Business admins: deleted categories (trash). |
+| `deleted=true` | Business admins and managers: deleted categories (trash). |
 
 **Response** `200`:
 
@@ -3332,13 +3366,13 @@ Query parameters:
   "current_page": 1,
   "next": null,
   "previous": null,
-  "data": [{"id": "8637e0ff-0019-4d2b-89b9-ebc586de3be0", "…": "same fields as the Create Menu Category response"}]
+  "data": [{"id": "5923da60-172e-4608-b99e-915b847aa84f", "…": "same fields as the Create Menu Category response"}]
 }
 ```
 
 ### Get Menu Category
 
-`GET /api/menu-categories/{id}/` · **Who:** Business admin, branch staff, super admin
+`GET /api/menu-categories/{id}/` · **Who:** Business admin, manager, cashier, kitchen, inventory manager, super admin
 
 **Response** `200`:
 
@@ -3346,13 +3380,13 @@ Query parameters:
 {
   "success": true,
   "message": "Data retrieved successfully",
-  "data": {"id": "8637e0ff-0019-4d2b-89b9-ebc586de3be0", "…": "same fields as the Create Menu Category response"}
+  "data": {"id": "5923da60-172e-4608-b99e-915b847aa84f", "…": "same fields as the Create Menu Category response"}
 }
 ```
 
 ### Update Menu Category (PATCH)
 
-`PATCH /api/menu-categories/{id}/` · **Who:** Business admin
+`PATCH /api/menu-categories/{id}/` · **Who:** Business admin, manager (own branches)
 
 **Request:**
 
@@ -3367,7 +3401,7 @@ Query parameters:
   "success": true,
   "message": "Updated successfully",
   "data": {
-    "id": "8637e0ff-0019-4d2b-89b9-ebc586de3be0",
+    "id": "5923da60-172e-4608-b99e-915b847aa84f",
     "description": "Grilled burgers",
     "…": "same fields as the Create Menu Category response"
   }
@@ -3376,13 +3410,13 @@ Query parameters:
 
 ### Update Menu Category (PUT)
 
-`PUT /api/menu-categories/{id}/` · **Who:** Business admin
+`PUT /api/menu-categories/{id}/` · **Who:** Business admin, manager (own branches)
 
 **Request:**
 
 ```json
 {
-  "branch_id": "06cc46af-bd32-44d0-8abb-f1a3d0a0353c",
+  "branch_id": "165e207a-a417-4943-8137-1660d4a8c85c",
   "name": "Burgers",
   "description": "Grilled burgers",
   "sort_order": 1,
@@ -3397,7 +3431,7 @@ Query parameters:
   "success": true,
   "message": "Updated successfully",
   "data": {
-    "id": "8637e0ff-0019-4d2b-89b9-ebc586de3be0",
+    "id": "5923da60-172e-4608-b99e-915b847aa84f",
     "name": "Burgers",
     "description": "Grilled burgers",
     "sort_order": 1,
@@ -3409,7 +3443,7 @@ Query parameters:
 
 ### Delete Menu Category
 
-`DELETE /api/menu-categories/{id}/` · **Who:** Business admin
+`DELETE /api/menu-categories/{id}/` · **Who:** Business admin, manager (own branches)
 
 Its items are hidden too and come back with it.
 
@@ -3423,7 +3457,7 @@ No request body.
 
 ### Restore Menu Category
 
-`POST /api/menu-categories/{id}/restore/` · **Who:** Business admin
+`POST /api/menu-categories/{id}/restore/` · **Who:** Business admin, manager (own branches)
 
 Fails with `400` if an item's SKU has been reused since.
 
@@ -3435,13 +3469,13 @@ No request body.
 {
   "success": true,
   "message": "Restored successfully",
-  "data": {"id": "0d60153b-f606-4c13-9d2f-eec6a1ac6f6f", "…": "same fields as the Create Menu Category response"}
+  "data": {"id": "c53df149-ae81-4284-b7ba-a184b235601c", "…": "same fields as the Create Menu Category response"}
 }
 ```
 
 ### Create Menu Item
 
-`POST /api/menu-items/` · **Who:** Business admin
+`POST /api/menu-items/` · **Who:** Business admin, manager (own branches)
 
 Blocked by the plan `products` limit. Add prices with [variants](#create-variant).
 
@@ -3449,7 +3483,7 @@ Blocked by the plan `products` limit. Add prices with [variants](#create-variant
 
 ```json
 {
-  "category_id": "8637e0ff-0019-4d2b-89b9-ebc586de3be0",
+  "category_id": "5923da60-172e-4608-b99e-915b847aa84f",
   "name": "Classic Beef Burger",
   "description": "Beef patty, cheese, lettuce",
   "preparation_time": 15,
@@ -3480,8 +3514,8 @@ Blocked by the plan `products` limit. Add prices with [variants](#create-variant
   "success": true,
   "message": "Created successfully",
   "data": {
-    "id": "8ea57832-f55c-49bd-8037-0f04478fa085",
-    "category": {"id": "8637e0ff-0019-4d2b-89b9-ebc586de3be0", "name": "Burgers", "…": "Menu Category object"},
+    "id": "24ffede7-44d0-47a4-b91b-bb8e6e5446a5",
+    "category": {"id": "5923da60-172e-4608-b99e-915b847aa84f", "name": "Burgers", "…": "Menu Category object"},
     "name": "Classic Beef Burger",
     "slug": "classic-beef-burger",
     "description": "Beef patty, cheese, lettuce",
@@ -3497,15 +3531,15 @@ Blocked by the plan `products` limit. Add prices with [variants](#create-variant
     "variants": [],
     "addons": [],
     "modifier_groups": [],
-    "created_at": "2026-10-21T22:20:00.924836Z",
-    "updated_at": "2026-10-21T22:20:00.924849Z"
+    "created_at": "2026-10-21T22:46:37.840547Z",
+    "updated_at": "2026-10-21T22:46:37.840558Z"
   }
 }
 ```
 
 ### List Menu Items
 
-`GET /api/menu-items/?branch_id=06cc46af-bd32-44d0-8abb-f1a3d0a0353c` · **Who:** Business admin, branch staff, super admin
+`GET /api/menu-items/?branch_id=165e207a-a417-4943-8137-1660d4a8c85c` · **Who:** Business admin, manager, cashier, kitchen, inventory manager, super admin
 
 Query parameters:
 
@@ -3526,13 +3560,13 @@ Query parameters:
   "current_page": 1,
   "next": null,
   "previous": null,
-  "data": [{"id": "8ea57832-f55c-49bd-8037-0f04478fa085", "…": "same fields as the Create Menu Item response"}]
+  "data": [{"id": "24ffede7-44d0-47a4-b91b-bb8e6e5446a5", "…": "same fields as the Create Menu Item response"}]
 }
 ```
 
 ### Get Menu Item
 
-`GET /api/menu-items/{id}/` · **Who:** Business admin, branch staff, super admin
+`GET /api/menu-items/{id}/` · **Who:** Business admin, manager, cashier, kitchen, inventory manager, super admin
 
 **Response** `200`:
 
@@ -3540,13 +3574,13 @@ Query parameters:
 {
   "success": true,
   "message": "Data retrieved successfully",
-  "data": {"id": "8ea57832-f55c-49bd-8037-0f04478fa085", "…": "same fields as the Create Menu Item response"}
+  "data": {"id": "24ffede7-44d0-47a4-b91b-bb8e6e5446a5", "…": "same fields as the Create Menu Item response"}
 }
 ```
 
 ### Update Menu Item (PATCH)
 
-`PATCH /api/menu-items/{id}/` · **Who:** Business admin
+`PATCH /api/menu-items/{id}/` · **Who:** Business admin, manager (own branches)
 
 **Request:**
 
@@ -3561,7 +3595,7 @@ Query parameters:
   "success": true,
   "message": "Updated successfully",
   "data": {
-    "id": "8ea57832-f55c-49bd-8037-0f04478fa085",
+    "id": "24ffede7-44d0-47a4-b91b-bb8e6e5446a5",
     "preparation_time": 12,
     "…": "same fields as the Create Menu Item response"
   }
@@ -3570,13 +3604,13 @@ Query parameters:
 
 ### Update Menu Item (PUT)
 
-`PUT /api/menu-items/{id}/` · **Who:** Business admin
+`PUT /api/menu-items/{id}/` · **Who:** Business admin, manager (own branches)
 
 **Request:**
 
 ```json
 {
-  "category_id": "8637e0ff-0019-4d2b-89b9-ebc586de3be0",
+  "category_id": "5923da60-172e-4608-b99e-915b847aa84f",
   "name": "Classic Beef Burger",
   "description": "Beef patty, cheese, lettuce",
   "preparation_time": 12,
@@ -3595,7 +3629,7 @@ Query parameters:
   "success": true,
   "message": "Updated successfully",
   "data": {
-    "id": "8ea57832-f55c-49bd-8037-0f04478fa085",
+    "id": "24ffede7-44d0-47a4-b91b-bb8e6e5446a5",
     "name": "Classic Beef Burger",
     "description": "Beef patty, cheese, lettuce",
     "preparation_time": 12,
@@ -3611,7 +3645,7 @@ Query parameters:
 
 ### Delete Menu Item
 
-`DELETE /api/menu-items/{id}/` · **Who:** Business admin
+`DELETE /api/menu-items/{id}/` · **Who:** Business admin, manager (own branches)
 
 No request body.
 
@@ -3623,7 +3657,7 @@ No request body.
 
 ### List Deleted Menu Items (Trash)
 
-`GET /api/menu-items/?deleted=true` · **Who:** Business admin
+`GET /api/menu-items/?deleted=true` · **Who:** Business admin, manager (own branches)
 
 `?deleted=true` works the same on menu categories and combo meals.
 
@@ -3638,13 +3672,13 @@ No request body.
   "current_page": 1,
   "next": null,
   "previous": null,
-  "data": [{"id": "6093a2a2-5632-4bde-bb51-4a043c20a5f7", "…": "same fields as the Create Menu Item response"}]
+  "data": [{"id": "ab986548-d900-4dd6-9899-9d69b1238a69", "…": "same fields as the Create Menu Item response"}]
 }
 ```
 
 ### Restore Menu Item
 
-`POST /api/menu-items/{id}/restore/` · **Who:** Business admin
+`POST /api/menu-items/{id}/restore/` · **Who:** Business admin, manager (own branches)
 
 Fails with `400` when its category is deleted (`Restore the category first.`), its SKU was reused, or the `products` limit is reached.
 
@@ -3657,7 +3691,7 @@ No request body.
   "success": true,
   "message": "Restored successfully",
   "data": {
-    "id": "6093a2a2-5632-4bde-bb51-4a043c20a5f7",
+    "id": "ab986548-d900-4dd6-9899-9d69b1238a69",
     "name": "Mango Lassi",
     "sku": "DRK-LASSI",
     "…": "same fields as the Create Menu Item response"
@@ -3667,7 +3701,7 @@ No request body.
 
 ### Create Variant
 
-`POST /api/menu-item-variants/` · **Who:** Business admin
+`POST /api/menu-item-variants/` · **Who:** Business admin, manager (own branches)
 
 A menu item is ordered as one of its variants (size, portion).
 
@@ -3675,7 +3709,7 @@ A menu item is ordered as one of its variants (size, portion).
 
 ```json
 {
-  "food_item_id": "8ea57832-f55c-49bd-8037-0f04478fa085",
+  "food_item_id": "24ffede7-44d0-47a4-b91b-bb8e6e5446a5",
   "name": "Regular",
   "sku": "BRG-CLASSIC-R",
   "base_price": "350.00",
@@ -3702,7 +3736,7 @@ A menu item is ordered as one of its variants (size, portion).
   "success": true,
   "message": "Created successfully",
   "data": {
-    "id": "f935d909-6701-4fe9-9f17-3fd7b1472a5b",
+    "id": "a517fdc2-1be4-479d-9679-2b46841eca5a",
     "name": "Regular",
     "sku": "BRG-CLASSIC-R",
     "base_price": "350.00",
@@ -3711,15 +3745,15 @@ A menu item is ordered as one of its variants (size, portion).
     "is_available": true,
     "is_default": true,
     "sort_order": 1,
-    "created_at": "2026-10-21T22:20:00.935451Z",
-    "updated_at": "2026-10-21T22:20:00.935481Z"
+    "created_at": "2026-10-21T22:46:37.850485Z",
+    "updated_at": "2026-10-21T22:46:37.850497Z"
   }
 }
 ```
 
 ### List Variants
 
-`GET /api/menu-item-variants/?food_item_id=8ea57832-f55c-49bd-8037-0f04478fa085` · **Who:** Business admin, branch staff, super admin
+`GET /api/menu-item-variants/?food_item_id=24ffede7-44d0-47a4-b91b-bb8e6e5446a5` · **Who:** Business admin, manager, cashier, kitchen, inventory manager, super admin
 
 Query parameters:
 
@@ -3738,13 +3772,13 @@ Query parameters:
   "current_page": 1,
   "next": null,
   "previous": null,
-  "data": [{"id": "f935d909-6701-4fe9-9f17-3fd7b1472a5b", "…": "same fields as the Create Variant response"}]
+  "data": [{"id": "a517fdc2-1be4-479d-9679-2b46841eca5a", "…": "same fields as the Create Variant response"}]
 }
 ```
 
 ### Get Variant
 
-`GET /api/menu-item-variants/{id}/` · **Who:** Business admin, branch staff, super admin
+`GET /api/menu-item-variants/{id}/` · **Who:** Business admin, manager, cashier, kitchen, inventory manager, super admin
 
 **Response** `200`:
 
@@ -3752,13 +3786,13 @@ Query parameters:
 {
   "success": true,
   "message": "Data retrieved successfully",
-  "data": {"id": "f935d909-6701-4fe9-9f17-3fd7b1472a5b", "…": "same fields as the Create Variant response"}
+  "data": {"id": "a517fdc2-1be4-479d-9679-2b46841eca5a", "…": "same fields as the Create Variant response"}
 }
 ```
 
 ### Update Variant (PATCH)
 
-`PATCH /api/menu-item-variants/{id}/` · **Who:** Business admin
+`PATCH /api/menu-item-variants/{id}/` · **Who:** Business admin, manager (own branches)
 
 **Request:**
 
@@ -3773,7 +3807,7 @@ Query parameters:
   "success": true,
   "message": "Updated successfully",
   "data": {
-    "id": "faac43c8-531f-4cf4-958c-fe29e72ba592",
+    "id": "d0f957b6-588c-4bcb-b811-e6848f425fcb",
     "discount_price": "470.00",
     "…": "same fields as the Create Variant response"
   }
@@ -3782,13 +3816,13 @@ Query parameters:
 
 ### Update Variant (PUT)
 
-`PUT /api/menu-item-variants/{id}/` · **Who:** Business admin
+`PUT /api/menu-item-variants/{id}/` · **Who:** Business admin, manager (own branches)
 
 **Request:**
 
 ```json
 {
-  "food_item_id": "8ea57832-f55c-49bd-8037-0f04478fa085",
+  "food_item_id": "24ffede7-44d0-47a4-b91b-bb8e6e5446a5",
   "name": "Double",
   "sku": "BRG-CLASSIC-D",
   "base_price": "520.00",
@@ -3806,7 +3840,7 @@ Query parameters:
   "success": true,
   "message": "Updated successfully",
   "data": {
-    "id": "faac43c8-531f-4cf4-958c-fe29e72ba592",
+    "id": "d0f957b6-588c-4bcb-b811-e6848f425fcb",
     "name": "Double",
     "sku": "BRG-CLASSIC-D",
     "base_price": "520.00",
@@ -3821,7 +3855,7 @@ Query parameters:
 
 ### Delete Variant
 
-`DELETE /api/menu-item-variants/{id}/` · **Who:** Business admin
+`DELETE /api/menu-item-variants/{id}/` · **Who:** Business admin, manager (own branches)
 
 No request body.
 
@@ -3833,13 +3867,13 @@ No request body.
 
 ### Create Addon
 
-`POST /api/menu-item-addons/` · **Who:** Business admin
+`POST /api/menu-item-addons/` · **Who:** Business admin, manager (own branches)
 
 **Request:**
 
 ```json
 {
-  "food_item_id": "8ea57832-f55c-49bd-8037-0f04478fa085",
+  "food_item_id": "24ffede7-44d0-47a4-b91b-bb8e6e5446a5",
   "name": "Extra Cheese",
   "price": "40.00",
   "max_quantity": 2,
@@ -3861,21 +3895,21 @@ No request body.
   "success": true,
   "message": "Created successfully",
   "data": {
-    "id": "0c71bf99-efdc-4fca-95e1-9ed2e1b14ba4",
+    "id": "89a27cb4-e0f1-4143-a3d3-e973db136e9b",
     "name": "Extra Cheese",
     "price": "40.00",
     "max_quantity": 2,
     "is_available": true,
     "sort_order": 1,
-    "created_at": "2026-10-21T22:20:00.945813Z",
-    "updated_at": "2026-10-21T22:20:00.945826Z"
+    "created_at": "2026-10-21T22:46:37.860066Z",
+    "updated_at": "2026-10-21T22:46:37.860078Z"
   }
 }
 ```
 
 ### List Addons
 
-`GET /api/menu-item-addons/?food_item_id=8ea57832-f55c-49bd-8037-0f04478fa085` · **Who:** Business admin, branch staff, super admin
+`GET /api/menu-item-addons/?food_item_id=24ffede7-44d0-47a4-b91b-bb8e6e5446a5` · **Who:** Business admin, manager, cashier, kitchen, inventory manager, super admin
 
 Query parameters:
 
@@ -3894,13 +3928,13 @@ Query parameters:
   "current_page": 1,
   "next": null,
   "previous": null,
-  "data": [{"id": "0c71bf99-efdc-4fca-95e1-9ed2e1b14ba4", "…": "same fields as the Create Addon response"}]
+  "data": [{"id": "89a27cb4-e0f1-4143-a3d3-e973db136e9b", "…": "same fields as the Create Addon response"}]
 }
 ```
 
 ### Get Addon
 
-`GET /api/menu-item-addons/{id}/` · **Who:** Business admin, branch staff, super admin
+`GET /api/menu-item-addons/{id}/` · **Who:** Business admin, manager, cashier, kitchen, inventory manager, super admin
 
 **Response** `200`:
 
@@ -3908,13 +3942,13 @@ Query parameters:
 {
   "success": true,
   "message": "Data retrieved successfully",
-  "data": {"id": "0c71bf99-efdc-4fca-95e1-9ed2e1b14ba4", "…": "same fields as the Create Addon response"}
+  "data": {"id": "89a27cb4-e0f1-4143-a3d3-e973db136e9b", "…": "same fields as the Create Addon response"}
 }
 ```
 
 ### Update Addon (PATCH)
 
-`PATCH /api/menu-item-addons/{id}/` · **Who:** Business admin
+`PATCH /api/menu-item-addons/{id}/` · **Who:** Business admin, manager (own branches)
 
 **Request:**
 
@@ -3928,19 +3962,19 @@ Query parameters:
 {
   "success": true,
   "message": "Updated successfully",
-  "data": {"id": "0c71bf99-efdc-4fca-95e1-9ed2e1b14ba4", "price": "45.00", "…": "same fields as the Create Addon response"}
+  "data": {"id": "89a27cb4-e0f1-4143-a3d3-e973db136e9b", "price": "45.00", "…": "same fields as the Create Addon response"}
 }
 ```
 
 ### Update Addon (PUT)
 
-`PUT /api/menu-item-addons/{id}/` · **Who:** Business admin
+`PUT /api/menu-item-addons/{id}/` · **Who:** Business admin, manager (own branches)
 
 **Request:**
 
 ```json
 {
-  "food_item_id": "8ea57832-f55c-49bd-8037-0f04478fa085",
+  "food_item_id": "24ffede7-44d0-47a4-b91b-bb8e6e5446a5",
   "name": "Extra Cheese",
   "price": "40.00",
   "max_quantity": 2,
@@ -3956,7 +3990,7 @@ Query parameters:
   "success": true,
   "message": "Updated successfully",
   "data": {
-    "id": "0c71bf99-efdc-4fca-95e1-9ed2e1b14ba4",
+    "id": "89a27cb4-e0f1-4143-a3d3-e973db136e9b",
     "name": "Extra Cheese",
     "price": "40.00",
     "max_quantity": 2,
@@ -3969,7 +4003,7 @@ Query parameters:
 
 ### Delete Addon
 
-`DELETE /api/menu-item-addons/{id}/` · **Who:** Business admin
+`DELETE /api/menu-item-addons/{id}/` · **Who:** Business admin, manager (own branches)
 
 No request body.
 
@@ -3981,7 +4015,7 @@ No request body.
 
 ### Create Modifier Group
 
-`POST /api/modifier-groups/` · **Who:** Business admin
+`POST /api/modifier-groups/` · **Who:** Business admin, manager (own branches)
 
 Choices for an item, e.g. spice level.
 
@@ -3989,7 +4023,7 @@ Choices for an item, e.g. spice level.
 
 ```json
 {
-  "food_item_id": "8ea57832-f55c-49bd-8037-0f04478fa085",
+  "food_item_id": "24ffede7-44d0-47a4-b91b-bb8e6e5446a5",
   "name": "Spice level",
   "is_required": true,
   "min_select": 1,
@@ -4013,22 +4047,22 @@ Choices for an item, e.g. spice level.
   "success": true,
   "message": "Created successfully",
   "data": {
-    "id": "45bedc85-d8b9-4760-90ff-d9bfafc52d5e",
+    "id": "a5891493-1dac-4f55-9bfa-c54cd04c96e4",
     "name": "Spice level",
     "is_required": true,
     "min_select": 1,
     "max_select": 1,
     "sort_order": 1,
     "options": [],
-    "created_at": "2026-10-21T22:20:00.950687Z",
-    "updated_at": "2026-10-21T22:20:00.950700Z"
+    "created_at": "2026-10-21T22:46:37.864610Z",
+    "updated_at": "2026-10-21T22:46:37.864621Z"
   }
 }
 ```
 
 ### List Modifier Groups
 
-`GET /api/modifier-groups/?food_item_id=8ea57832-f55c-49bd-8037-0f04478fa085` · **Who:** Business admin, branch staff, super admin
+`GET /api/modifier-groups/?food_item_id=24ffede7-44d0-47a4-b91b-bb8e6e5446a5` · **Who:** Business admin, manager, cashier, kitchen, inventory manager, super admin
 
 Query parameters:
 
@@ -4047,13 +4081,13 @@ Query parameters:
   "current_page": 1,
   "next": null,
   "previous": null,
-  "data": [{"id": "45bedc85-d8b9-4760-90ff-d9bfafc52d5e", "…": "same fields as the Create Modifier Group response"}]
+  "data": [{"id": "a5891493-1dac-4f55-9bfa-c54cd04c96e4", "…": "same fields as the Create Modifier Group response"}]
 }
 ```
 
 ### Get Modifier Group
 
-`GET /api/modifier-groups/{id}/` · **Who:** Business admin, branch staff, super admin
+`GET /api/modifier-groups/{id}/` · **Who:** Business admin, manager, cashier, kitchen, inventory manager, super admin
 
 **Response** `200`:
 
@@ -4061,13 +4095,13 @@ Query parameters:
 {
   "success": true,
   "message": "Data retrieved successfully",
-  "data": {"id": "45bedc85-d8b9-4760-90ff-d9bfafc52d5e", "…": "same fields as the Create Modifier Group response"}
+  "data": {"id": "a5891493-1dac-4f55-9bfa-c54cd04c96e4", "…": "same fields as the Create Modifier Group response"}
 }
 ```
 
 ### Update Modifier Group (PATCH)
 
-`PATCH /api/modifier-groups/{id}/` · **Who:** Business admin
+`PATCH /api/modifier-groups/{id}/` · **Who:** Business admin, manager (own branches)
 
 **Request:**
 
@@ -4082,7 +4116,7 @@ Query parameters:
   "success": true,
   "message": "Updated successfully",
   "data": {
-    "id": "45bedc85-d8b9-4760-90ff-d9bfafc52d5e",
+    "id": "a5891493-1dac-4f55-9bfa-c54cd04c96e4",
     "sort_order": 2,
     "…": "same fields as the Create Modifier Group response"
   }
@@ -4091,13 +4125,13 @@ Query parameters:
 
 ### Update Modifier Group (PUT)
 
-`PUT /api/modifier-groups/{id}/` · **Who:** Business admin
+`PUT /api/modifier-groups/{id}/` · **Who:** Business admin, manager (own branches)
 
 **Request:**
 
 ```json
 {
-  "food_item_id": "8ea57832-f55c-49bd-8037-0f04478fa085",
+  "food_item_id": "24ffede7-44d0-47a4-b91b-bb8e6e5446a5",
   "name": "Spice level",
   "is_required": true,
   "min_select": 1,
@@ -4113,7 +4147,7 @@ Query parameters:
   "success": true,
   "message": "Updated successfully",
   "data": {
-    "id": "45bedc85-d8b9-4760-90ff-d9bfafc52d5e",
+    "id": "a5891493-1dac-4f55-9bfa-c54cd04c96e4",
     "name": "Spice level",
     "is_required": true,
     "min_select": 1,
@@ -4126,7 +4160,7 @@ Query parameters:
 
 ### Delete Modifier Group
 
-`DELETE /api/modifier-groups/{id}/` · **Who:** Business admin
+`DELETE /api/modifier-groups/{id}/` · **Who:** Business admin, manager (own branches)
 
 No request body.
 
@@ -4138,13 +4172,13 @@ No request body.
 
 ### Create Modifier Option
 
-`POST /api/modifier-options/` · **Who:** Business admin
+`POST /api/modifier-options/` · **Who:** Business admin, manager (own branches)
 
 **Request:**
 
 ```json
 {
-  "group_id": "45bedc85-d8b9-4760-90ff-d9bfafc52d5e",
+  "group_id": "a5891493-1dac-4f55-9bfa-c54cd04c96e4",
   "name": "Medium",
   "extra_price": "0.00",
   "is_default": true,
@@ -4167,21 +4201,21 @@ No request body.
   "success": true,
   "message": "Created successfully",
   "data": {
-    "id": "10c1031d-0cd2-44cd-87f1-fac90e0f225d",
+    "id": "696398aa-f8c3-40ec-81a7-4f3a8cf48228",
     "name": "Medium",
     "extra_price": "0.00",
     "is_default": true,
     "is_available": true,
     "sort_order": 1,
-    "created_at": "2026-10-21T22:20:00.957543Z",
-    "updated_at": "2026-10-21T22:20:00.957573Z"
+    "created_at": "2026-10-21T22:46:37.870357Z",
+    "updated_at": "2026-10-21T22:46:37.870369Z"
   }
 }
 ```
 
 ### List Modifier Options
 
-`GET /api/modifier-options/?group_id=45bedc85-d8b9-4760-90ff-d9bfafc52d5e` · **Who:** Business admin, branch staff, super admin
+`GET /api/modifier-options/?group_id=a5891493-1dac-4f55-9bfa-c54cd04c96e4` · **Who:** Business admin, manager, cashier, kitchen, inventory manager, super admin
 
 Query parameters:
 
@@ -4200,13 +4234,13 @@ Query parameters:
   "current_page": 1,
   "next": null,
   "previous": null,
-  "data": [{"id": "10c1031d-0cd2-44cd-87f1-fac90e0f225d", "…": "same fields as the Create Modifier Option response"}]
+  "data": [{"id": "696398aa-f8c3-40ec-81a7-4f3a8cf48228", "…": "same fields as the Create Modifier Option response"}]
 }
 ```
 
 ### Get Modifier Option
 
-`GET /api/modifier-options/{id}/` · **Who:** Business admin, branch staff, super admin
+`GET /api/modifier-options/{id}/` · **Who:** Business admin, manager, cashier, kitchen, inventory manager, super admin
 
 **Response** `200`:
 
@@ -4214,13 +4248,13 @@ Query parameters:
 {
   "success": true,
   "message": "Data retrieved successfully",
-  "data": {"id": "10c1031d-0cd2-44cd-87f1-fac90e0f225d", "…": "same fields as the Create Modifier Option response"}
+  "data": {"id": "696398aa-f8c3-40ec-81a7-4f3a8cf48228", "…": "same fields as the Create Modifier Option response"}
 }
 ```
 
 ### Update Modifier Option (PATCH)
 
-`PATCH /api/modifier-options/{id}/` · **Who:** Business admin
+`PATCH /api/modifier-options/{id}/` · **Who:** Business admin, manager (own branches)
 
 **Request:**
 
@@ -4235,7 +4269,7 @@ Query parameters:
   "success": true,
   "message": "Updated successfully",
   "data": {
-    "id": "6bb96086-7205-4c44-8ffa-6fbf0daec867",
+    "id": "86fd067f-7f09-4703-8452-7608b6d97207",
     "extra_price": "15.00",
     "…": "same fields as the Create Modifier Option response"
   }
@@ -4244,13 +4278,13 @@ Query parameters:
 
 ### Update Modifier Option (PUT)
 
-`PUT /api/modifier-options/{id}/` · **Who:** Business admin
+`PUT /api/modifier-options/{id}/` · **Who:** Business admin, manager (own branches)
 
 **Request:**
 
 ```json
 {
-  "group_id": "45bedc85-d8b9-4760-90ff-d9bfafc52d5e",
+  "group_id": "a5891493-1dac-4f55-9bfa-c54cd04c96e4",
   "name": "Hot",
   "extra_price": "10.00",
   "is_default": false,
@@ -4266,7 +4300,7 @@ Query parameters:
   "success": true,
   "message": "Updated successfully",
   "data": {
-    "id": "6bb96086-7205-4c44-8ffa-6fbf0daec867",
+    "id": "86fd067f-7f09-4703-8452-7608b6d97207",
     "name": "Hot",
     "extra_price": "10.00",
     "is_default": false,
@@ -4279,7 +4313,7 @@ Query parameters:
 
 ### Delete Modifier Option
 
-`DELETE /api/modifier-options/{id}/` · **Who:** Business admin
+`DELETE /api/modifier-options/{id}/` · **Who:** Business admin, manager (own branches)
 
 No request body.
 
@@ -4291,7 +4325,7 @@ No request body.
 
 ### Create Combo Meal
 
-`POST /api/combo-meals/` · **Who:** Business admin
+`POST /api/combo-meals/` · **Who:** Business admin, manager (own branches)
 
 A set of items sold for `combo_price`. Add the items with [Create Combo Item](#create-combo-item).
 
@@ -4299,15 +4333,15 @@ A set of items sold for `combo_price`. Add the items with [Create Combo Item](#c
 
 ```json
 {
-  "branch_id": "06cc46af-bd32-44d0-8abb-f1a3d0a0353c",
+  "branch_id": "165e207a-a417-4943-8137-1660d4a8c85c",
   "name": "Burger Meal",
   "description": "Classic burger with a cola",
   "combo_price": "380.00",
   "is_available": true,
   "is_active": true,
   "is_featured": false,
-  "valid_from": "2026-10-20T22:19:38.001178+00:00",
-  "valid_to": "2027-01-19T22:19:38.001178+00:00",
+  "valid_from": "2026-10-20T22:46:14.952970+00:00",
+  "valid_to": "2027-01-19T22:46:14.952970+00:00",
   "sort_order": 1
 }
 ```
@@ -4327,8 +4361,8 @@ A set of items sold for `combo_price`. Add the items with [Create Combo Item](#c
   "success": true,
   "message": "Created successfully",
   "data": {
-    "id": "2f89c387-020c-43ca-aa36-fc54ce6f1027",
-    "branch": {"id": "06cc46af-bd32-44d0-8abb-f1a3d0a0353c", "name": "Gulshan Branch", "…": "Branch object"},
+    "id": "7dca1ad2-976f-43d0-8475-0b2681aa8ab0",
+    "branch": {"id": "165e207a-a417-4943-8137-1660d4a8c85c", "name": "Gulshan Branch", "…": "Branch object"},
     "name": "Burger Meal",
     "slug": "burger-meal",
     "description": "Classic burger with a cola",
@@ -4337,19 +4371,19 @@ A set of items sold for `combo_price`. Add the items with [Create Combo Item](#c
     "is_available": true,
     "is_active": true,
     "is_featured": false,
-    "valid_from": "2026-10-20T22:19:38.001178Z",
-    "valid_to": "2027-01-19T22:19:38.001178Z",
+    "valid_from": "2026-10-20T22:46:14.952970Z",
+    "valid_to": "2027-01-19T22:46:14.952970Z",
     "sort_order": 1,
     "items": [],
-    "created_at": "2026-10-21T22:20:01.125772Z",
-    "updated_at": "2026-10-21T22:20:01.125784Z"
+    "created_at": "2026-10-21T22:46:38.024186Z",
+    "updated_at": "2026-10-21T22:46:38.024197Z"
   }
 }
 ```
 
 ### List Combo Meals
 
-`GET /api/combo-meals/?branch_id=06cc46af-bd32-44d0-8abb-f1a3d0a0353c` · **Who:** Business admin, branch staff, super admin
+`GET /api/combo-meals/?branch_id=165e207a-a417-4943-8137-1660d4a8c85c` · **Who:** Business admin, manager, cashier, kitchen, inventory manager, super admin
 
 Query parameters:
 
@@ -4369,13 +4403,13 @@ Query parameters:
   "current_page": 1,
   "next": null,
   "previous": null,
-  "data": [{"id": "2f89c387-020c-43ca-aa36-fc54ce6f1027", "…": "same fields as the Create Combo Meal response"}]
+  "data": [{"id": "7dca1ad2-976f-43d0-8475-0b2681aa8ab0", "…": "same fields as the Create Combo Meal response"}]
 }
 ```
 
 ### Get Combo Meal
 
-`GET /api/combo-meals/{id}/` · **Who:** Business admin, branch staff, super admin
+`GET /api/combo-meals/{id}/` · **Who:** Business admin, manager, cashier, kitchen, inventory manager, super admin
 
 **Response** `200`:
 
@@ -4383,13 +4417,13 @@ Query parameters:
 {
   "success": true,
   "message": "Data retrieved successfully",
-  "data": {"id": "2f89c387-020c-43ca-aa36-fc54ce6f1027", "…": "same fields as the Create Combo Meal response"}
+  "data": {"id": "7dca1ad2-976f-43d0-8475-0b2681aa8ab0", "…": "same fields as the Create Combo Meal response"}
 }
 ```
 
 ### Update Combo Meal (PATCH)
 
-`PATCH /api/combo-meals/{id}/` · **Who:** Business admin
+`PATCH /api/combo-meals/{id}/` · **Who:** Business admin, manager (own branches)
 
 **Request:**
 
@@ -4404,7 +4438,7 @@ Query parameters:
   "success": true,
   "message": "Updated successfully",
   "data": {
-    "id": "2f89c387-020c-43ca-aa36-fc54ce6f1027",
+    "id": "7dca1ad2-976f-43d0-8475-0b2681aa8ab0",
     "combo_price": "370.00",
     "…": "same fields as the Create Combo Meal response"
   }
@@ -4413,21 +4447,21 @@ Query parameters:
 
 ### Update Combo Meal (PUT)
 
-`PUT /api/combo-meals/{id}/` · **Who:** Business admin
+`PUT /api/combo-meals/{id}/` · **Who:** Business admin, manager (own branches)
 
 **Request:**
 
 ```json
 {
-  "branch_id": "06cc46af-bd32-44d0-8abb-f1a3d0a0353c",
+  "branch_id": "165e207a-a417-4943-8137-1660d4a8c85c",
   "name": "Burger Meal",
   "description": "Classic burger with a cola",
   "combo_price": "380.00",
   "is_available": true,
   "is_active": true,
   "is_featured": false,
-  "valid_from": "2026-10-20T22:19:38.001178+00:00",
-  "valid_to": "2027-01-19T22:19:38.001178+00:00",
+  "valid_from": "2026-10-20T22:46:14.952970+00:00",
+  "valid_to": "2027-01-19T22:46:14.952970+00:00",
   "sort_order": 1
 }
 ```
@@ -4439,15 +4473,15 @@ Query parameters:
   "success": true,
   "message": "Updated successfully",
   "data": {
-    "id": "2f89c387-020c-43ca-aa36-fc54ce6f1027",
+    "id": "7dca1ad2-976f-43d0-8475-0b2681aa8ab0",
     "name": "Burger Meal",
     "description": "Classic burger with a cola",
     "combo_price": "380.00",
     "is_available": true,
     "is_active": true,
     "is_featured": false,
-    "valid_from": "2026-10-20T22:19:38.001178Z",
-    "valid_to": "2027-01-19T22:19:38.001178Z",
+    "valid_from": "2026-10-20T22:46:14.952970Z",
+    "valid_to": "2027-01-19T22:46:14.952970Z",
     "sort_order": 1,
     "…": "same fields as the Create Combo Meal response"
   }
@@ -4456,7 +4490,7 @@ Query parameters:
 
 ### Delete Combo Meal
 
-`DELETE /api/combo-meals/{id}/` · **Who:** Business admin
+`DELETE /api/combo-meals/{id}/` · **Who:** Business admin, manager (own branches)
 
 No request body.
 
@@ -4468,7 +4502,7 @@ No request body.
 
 ### Restore Combo Meal
 
-`POST /api/combo-meals/{id}/restore/` · **Who:** Business admin
+`POST /api/combo-meals/{id}/restore/` · **Who:** Business admin, manager (own branches)
 
 No request body.
 
@@ -4478,21 +4512,21 @@ No request body.
 {
   "success": true,
   "message": "Restored successfully",
-  "data": {"id": "760b04d1-971a-4e49-841f-595d27a9fd9f", "…": "same fields as the Create Combo Meal response"}
+  "data": {"id": "4463c8a1-8b94-45fa-aef5-613438c0dafd", "…": "same fields as the Create Combo Meal response"}
 }
 ```
 
 ### Create Combo Item
 
-`POST /api/combo-items/` · **Who:** Business admin
+`POST /api/combo-items/` · **Who:** Business admin, manager (own branches)
 
 **Request:**
 
 ```json
 {
-  "combo_id": "2f89c387-020c-43ca-aa36-fc54ce6f1027",
-  "menu_item_id": "8ea57832-f55c-49bd-8037-0f04478fa085",
-  "variant_id": "f935d909-6701-4fe9-9f17-3fd7b1472a5b",
+  "combo_id": "7dca1ad2-976f-43d0-8475-0b2681aa8ab0",
+  "menu_item_id": "24ffede7-44d0-47a4-b91b-bb8e6e5446a5",
+  "variant_id": "a517fdc2-1be4-479d-9679-2b46841eca5a",
   "quantity": 1
 }
 ```
@@ -4511,19 +4545,19 @@ No request body.
   "success": true,
   "message": "Created successfully",
   "data": {
-    "id": "7d56aa64-02f2-41a1-8160-0810ad6ba137",
+    "id": "2e78257d-6f81-421b-bae5-4085f6fe53dc",
     "quantity": 1,
     "is_swappable": false,
     "sort_order": 0,
-    "created_at": "2026-10-21T22:20:01.135592Z",
-    "updated_at": "2026-10-21T22:20:01.135604Z"
+    "created_at": "2026-10-21T22:46:38.034639Z",
+    "updated_at": "2026-10-21T22:46:38.034651Z"
   }
 }
 ```
 
 ### List Combo Items
 
-`GET /api/combo-items/?combo_id=2f89c387-020c-43ca-aa36-fc54ce6f1027` · **Who:** Business admin, branch staff, super admin
+`GET /api/combo-items/?combo_id=7dca1ad2-976f-43d0-8475-0b2681aa8ab0` · **Who:** Business admin, manager, cashier, kitchen, inventory manager, super admin
 
 Query parameters:
 
@@ -4544,10 +4578,10 @@ Query parameters:
   "previous": null,
   "data": [
     {
-      "id": "7d56aa64-02f2-41a1-8160-0810ad6ba137",
-      "menu_item": {"id": "8ea57832-f55c-49bd-8037-0f04478fa085", "name": "Classic Beef Burger", "…": "Menu Item object"},
+      "id": "2e78257d-6f81-421b-bae5-4085f6fe53dc",
+      "menu_item": {"id": "24ffede7-44d0-47a4-b91b-bb8e6e5446a5", "name": "Classic Beef Burger", "…": "Menu Item object"},
       "variant": {
-        "id": "f935d909-6701-4fe9-9f17-3fd7b1472a5b",
+        "id": "a517fdc2-1be4-479d-9679-2b46841eca5a",
         "name": "Regular",
         "sku": "BRG-CLASSIC-R",
         "base_price": "350.00",
@@ -4556,14 +4590,14 @@ Query parameters:
         "is_available": true,
         "is_default": true,
         "sort_order": 1,
-        "created_at": "2026-10-21T22:20:00.935451Z",
-        "updated_at": "2026-10-21T22:20:00.935481Z"
+        "created_at": "2026-10-21T22:46:37.850485Z",
+        "updated_at": "2026-10-21T22:46:37.850497Z"
       },
       "quantity": 1,
       "is_swappable": false,
       "sort_order": 0,
-      "created_at": "2026-10-21T22:20:01.135592Z",
-      "updated_at": "2026-10-21T22:20:01.135604Z"
+      "created_at": "2026-10-21T22:46:38.034639Z",
+      "updated_at": "2026-10-21T22:46:38.034651Z"
     }
   ]
 }
@@ -4571,7 +4605,7 @@ Query parameters:
 
 ### Get Combo Item
 
-`GET /api/combo-items/{id}/` · **Who:** Business admin, branch staff, super admin
+`GET /api/combo-items/{id}/` · **Who:** Business admin, manager, cashier, kitchen, inventory manager, super admin
 
 **Response** `200`:
 
@@ -4579,13 +4613,13 @@ Query parameters:
 {
   "success": true,
   "message": "Data retrieved successfully",
-  "data": {"id": "7d56aa64-02f2-41a1-8160-0810ad6ba137", "…": "same fields as the List Combo Items response"}
+  "data": {"id": "2e78257d-6f81-421b-bae5-4085f6fe53dc", "…": "same fields as the List Combo Items response"}
 }
 ```
 
 ### Update Combo Item (PATCH)
 
-`PATCH /api/combo-items/{id}/` · **Who:** Business admin
+`PATCH /api/combo-items/{id}/` · **Who:** Business admin, manager (own branches)
 
 **Request:**
 
@@ -4599,21 +4633,21 @@ Query parameters:
 {
   "success": true,
   "message": "Updated successfully",
-  "data": {"id": "77c5c986-fe4f-47f9-a0c7-2e294f8a33f3", "quantity": 2, "…": "same fields as the Create Combo Item response"}
+  "data": {"id": "ec6dc171-f213-44b7-8563-868f94c7b344", "quantity": 2, "…": "same fields as the Create Combo Item response"}
 }
 ```
 
 ### Update Combo Item (PUT)
 
-`PUT /api/combo-items/{id}/` · **Who:** Business admin
+`PUT /api/combo-items/{id}/` · **Who:** Business admin, manager (own branches)
 
 **Request:**
 
 ```json
 {
-  "combo_id": "2f89c387-020c-43ca-aa36-fc54ce6f1027",
-  "menu_item_id": "0f353df3-3aa7-410b-bf7c-388e730d97dd",
-  "variant_id": "ab1380ed-d463-4c57-9dc3-a39e1a37b36b",
+  "combo_id": "7dca1ad2-976f-43d0-8475-0b2681aa8ab0",
+  "menu_item_id": "17939b30-6c4d-4caf-ae81-4436770c3e82",
+  "variant_id": "8d87c529-4781-4ad3-88e2-06b2825c9a1f",
   "quantity": 1
 }
 ```
@@ -4624,13 +4658,13 @@ Query parameters:
 {
   "success": true,
   "message": "Updated successfully",
-  "data": {"id": "77c5c986-fe4f-47f9-a0c7-2e294f8a33f3", "quantity": 1, "…": "same fields as the Create Combo Item response"}
+  "data": {"id": "ec6dc171-f213-44b7-8563-868f94c7b344", "quantity": 1, "…": "same fields as the Create Combo Item response"}
 }
 ```
 
 ### Delete Combo Item
 
-`DELETE /api/combo-items/{id}/` · **Who:** Business admin
+`DELETE /api/combo-items/{id}/` · **Who:** Business admin, manager (own branches)
 
 No request body.
 
@@ -4642,7 +4676,7 @@ No request body.
 
 ### Create Offer
 
-`POST /api/offers/` · **Who:** Business admin
+`POST /api/offers/` · **Who:** Business admin, manager (own branches)
 
 Applied to an order with `offer_code` or `offer_id` (see [Create Order](#create-order)).
 
@@ -4650,7 +4684,7 @@ Applied to an order with `offer_code` or `offer_id` (see [Create Order](#create-
 
 ```json
 {
-  "branch_id": "06cc46af-bd32-44d0-8abb-f1a3d0a0353c",
+  "branch_id": "165e207a-a417-4943-8137-1660d4a8c85c",
   "title": "Burger Week",
   "code": "BURGER10",
   "discount_type": "percent",
@@ -4658,9 +4692,9 @@ Applied to an order with `offer_code` or `offer_id` (see [Create Order](#create-
   "min_order_amount": "300.00",
   "max_discount": "100.00",
   "applies_to_item_ids": [],
-  "applies_to_category_ids": ["8637e0ff-0019-4d2b-89b9-ebc586de3be0"],
-  "start_at": "2026-10-20T22:19:38.001178+00:00",
-  "end_at": "2026-11-20T22:19:38.001178+00:00",
+  "applies_to_category_ids": ["5923da60-172e-4608-b99e-915b847aa84f"],
+  "start_at": "2026-10-20T22:46:14.952970+00:00",
+  "end_at": "2026-11-20T22:46:14.952970+00:00",
   "is_active": true
 }
 ```
@@ -4685,8 +4719,8 @@ Applied to an order with `offer_code` or `offer_id` (see [Create Order](#create-
   "success": true,
   "message": "Created successfully",
   "data": {
-    "id": "53fbe9fc-8df3-477f-81c6-2fa70baa5350",
-    "branch": {"id": "06cc46af-bd32-44d0-8abb-f1a3d0a0353c", "name": "Gulshan Branch", "…": "Branch object"},
+    "id": "a4cafe41-0018-4d15-a28d-b1e4438daef0",
+    "branch": {"id": "165e207a-a417-4943-8137-1660d4a8c85c", "name": "Gulshan Branch", "…": "Branch object"},
     "title": "Burger Week",
     "code": "BURGER10",
     "discount_type": "percent",
@@ -4694,19 +4728,19 @@ Applied to an order with `offer_code` or `offer_id` (see [Create Order](#create-
     "min_order_amount": "300.00",
     "max_discount": "100.00",
     "applies_to_items": [],
-    "applies_to_categories": [{"id": "8637e0ff-0019-4d2b-89b9-ebc586de3be0", "name": "Burgers", "…": "Menu Category object"}],
-    "start_at": "2026-10-20T22:19:38.001178Z",
-    "end_at": "2026-11-20T22:19:38.001178Z",
+    "applies_to_categories": [{"id": "5923da60-172e-4608-b99e-915b847aa84f", "name": "Burgers", "…": "Menu Category object"}],
+    "start_at": "2026-10-20T22:46:14.952970Z",
+    "end_at": "2026-11-20T22:46:14.952970Z",
     "is_active": true,
-    "created_at": "2026-10-21T22:20:01.360991Z",
-    "updated_at": "2026-10-21T22:20:01.361002Z"
+    "created_at": "2026-10-21T22:46:38.240596Z",
+    "updated_at": "2026-10-21T22:46:38.240607Z"
   }
 }
 ```
 
 ### List Offers
 
-`GET /api/offers/?branch_id=06cc46af-bd32-44d0-8abb-f1a3d0a0353c` · **Who:** Business admin, branch staff, super admin
+`GET /api/offers/?branch_id=165e207a-a417-4943-8137-1660d4a8c85c` · **Who:** Business admin, manager, cashier, kitchen, inventory manager, super admin
 
 Query parameters:
 
@@ -4725,13 +4759,13 @@ Query parameters:
   "current_page": 1,
   "next": null,
   "previous": null,
-  "data": [{"id": "53fbe9fc-8df3-477f-81c6-2fa70baa5350", "…": "same fields as the Create Offer response"}]
+  "data": [{"id": "a4cafe41-0018-4d15-a28d-b1e4438daef0", "…": "same fields as the Create Offer response"}]
 }
 ```
 
 ### Get Offer
 
-`GET /api/offers/{id}/` · **Who:** Business admin, branch staff, super admin
+`GET /api/offers/{id}/` · **Who:** Business admin, manager, cashier, kitchen, inventory manager, super admin
 
 **Response** `200`:
 
@@ -4739,13 +4773,13 @@ Query parameters:
 {
   "success": true,
   "message": "Data retrieved successfully",
-  "data": {"id": "53fbe9fc-8df3-477f-81c6-2fa70baa5350", "…": "same fields as the Create Offer response"}
+  "data": {"id": "a4cafe41-0018-4d15-a28d-b1e4438daef0", "…": "same fields as the Create Offer response"}
 }
 ```
 
 ### Update Offer (PATCH)
 
-`PATCH /api/offers/{id}/` · **Who:** Business admin
+`PATCH /api/offers/{id}/` · **Who:** Business admin, manager (own branches)
 
 **Request:**
 
@@ -4760,7 +4794,7 @@ Query parameters:
   "success": true,
   "message": "Updated successfully",
   "data": {
-    "id": "53fbe9fc-8df3-477f-81c6-2fa70baa5350",
+    "id": "a4cafe41-0018-4d15-a28d-b1e4438daef0",
     "max_discount": "120.00",
     "…": "same fields as the Create Offer response"
   }
@@ -4769,13 +4803,13 @@ Query parameters:
 
 ### Update Offer (PUT)
 
-`PUT /api/offers/{id}/` · **Who:** Business admin
+`PUT /api/offers/{id}/` · **Who:** Business admin, manager (own branches)
 
 **Request:**
 
 ```json
 {
-  "branch_id": "06cc46af-bd32-44d0-8abb-f1a3d0a0353c",
+  "branch_id": "165e207a-a417-4943-8137-1660d4a8c85c",
   "title": "Burger Week",
   "code": "BURGER10",
   "discount_type": "percent",
@@ -4783,9 +4817,9 @@ Query parameters:
   "min_order_amount": "300.00",
   "max_discount": "100.00",
   "applies_to_item_ids": [],
-  "applies_to_category_ids": ["8637e0ff-0019-4d2b-89b9-ebc586de3be0"],
-  "start_at": "2026-10-20T22:19:38.001178+00:00",
-  "end_at": "2026-11-20T22:19:38.001178+00:00",
+  "applies_to_category_ids": ["5923da60-172e-4608-b99e-915b847aa84f"],
+  "start_at": "2026-10-20T22:46:14.952970+00:00",
+  "end_at": "2026-11-20T22:46:14.952970+00:00",
   "is_active": true
 }
 ```
@@ -4797,15 +4831,15 @@ Query parameters:
   "success": true,
   "message": "Updated successfully",
   "data": {
-    "id": "53fbe9fc-8df3-477f-81c6-2fa70baa5350",
+    "id": "a4cafe41-0018-4d15-a28d-b1e4438daef0",
     "title": "Burger Week",
     "code": "BURGER10",
     "discount_type": "percent",
     "discount_value": "10.00",
     "min_order_amount": "300.00",
     "max_discount": "100.00",
-    "start_at": "2026-10-20T22:19:38.001178Z",
-    "end_at": "2026-11-20T22:19:38.001178Z",
+    "start_at": "2026-10-20T22:46:14.952970Z",
+    "end_at": "2026-11-20T22:46:14.952970Z",
     "is_active": true,
     "…": "same fields as the Create Offer response"
   }
@@ -4814,7 +4848,7 @@ Query parameters:
 
 ### Delete Offer
 
-`DELETE /api/offers/{id}/` · **Who:** Business admin
+`DELETE /api/offers/{id}/` · **Who:** Business admin, manager (own branches)
 
 No request body.
 
@@ -4826,7 +4860,7 @@ No request body.
 
 ## Inventory
 
-Ingredients, purchasing and stock. Records belong to the business; branch staff only see their own branch's stock and documents. Super admins can read.
+Ingredients, purchasing and stock. Business admins, managers and inventory managers use all of it; warehouse incharges do the warehouse work (stock, goods received, adjustments, consumption, wastage, transfers) and can read ingredients and purchase orders. Staff only see their own branches. Super admins can read.
 
 - Stock is per warehouse. Every change is recorded as a [stock movement](#list-stock-movements).
 - Orders take recipe ingredients from the branch's default sale warehouse automatically (`SALE`), and give them back when items are cancelled, edited or the order is deleted (`SALE_RETURN`). If stock is short the order fails with `400` `{"items": ["Insufficient stock for: Beef mince (needs 0.300, available 0.100)."]}`.
@@ -4836,7 +4870,7 @@ Ingredients, purchasing and stock. Records belong to the business; branch staff 
 
 ### Create Ingredient Unit
 
-`POST /api/ingredient-units/` · **Who:** Business admin, branch staff
+`POST /api/ingredient-units/` · **Who:** Business admin, manager, inventory manager
 
 **Request:**
 
@@ -4851,20 +4885,20 @@ Ingredients, purchasing and stock. Records belong to the business; branch staff 
   "success": true,
   "message": "Created successfully",
   "data": {
-    "id": "0b2b182e-5510-460f-882a-2c0964940f19",
-    "business_id": "9ddc5b92-34bc-4a5d-8a1e-fe6c94bfb443",
+    "id": "0488deb3-463e-4cab-8b68-6d3e0cd67168",
+    "business_id": "0ef8c2f8-0222-4845-ad73-772e92045d8f",
     "name": "Kilogram",
     "short_name": "kg",
     "status": "active",
-    "created_at": "2026-10-21T22:20:01.558295Z",
-    "updated_at": "2026-10-21T22:20:01.558307Z"
+    "created_at": "2026-10-21T22:46:38.431074Z",
+    "updated_at": "2026-10-21T22:46:38.431085Z"
   }
 }
 ```
 
 ### List Ingredient Units
 
-`GET /api/ingredient-units/` · **Who:** Business admin, branch staff
+`GET /api/ingredient-units/` · **Who:** Read: business admin, manager, inventory manager, warehouse incharge. Change: not warehouse incharge.
 
 **Response** `200`:
 
@@ -4877,13 +4911,13 @@ Ingredients, purchasing and stock. Records belong to the business; branch staff 
   "current_page": 1,
   "next": null,
   "previous": null,
-  "data": [{"id": "0b2b182e-5510-460f-882a-2c0964940f19", "…": "same fields as the Create Ingredient Unit response"}]
+  "data": [{"id": "0488deb3-463e-4cab-8b68-6d3e0cd67168", "…": "same fields as the Create Ingredient Unit response"}]
 }
 ```
 
 ### Get Ingredient Unit
 
-`GET /api/ingredient-units/{id}/` · **Who:** Business admin, branch staff
+`GET /api/ingredient-units/{id}/` · **Who:** Read: business admin, manager, inventory manager, warehouse incharge. Change: not warehouse incharge.
 
 **Response** `200`:
 
@@ -4891,13 +4925,13 @@ Ingredients, purchasing and stock. Records belong to the business; branch staff 
 {
   "success": true,
   "message": "Data retrieved successfully",
-  "data": {"id": "0b2b182e-5510-460f-882a-2c0964940f19", "…": "same fields as the Create Ingredient Unit response"}
+  "data": {"id": "0488deb3-463e-4cab-8b68-6d3e0cd67168", "…": "same fields as the Create Ingredient Unit response"}
 }
 ```
 
 ### Update Ingredient Unit (PATCH)
 
-`PATCH /api/ingredient-units/{id}/` · **Who:** Business admin, branch staff
+`PATCH /api/ingredient-units/{id}/` · **Who:** Business admin, manager, inventory manager
 
 **Request:**
 
@@ -4912,7 +4946,7 @@ Ingredients, purchasing and stock. Records belong to the business; branch staff 
   "success": true,
   "message": "Updated successfully",
   "data": {
-    "id": "fb2bebaa-79ba-40dd-955a-d4dec5497831",
+    "id": "11ee5fa0-b7a6-4682-8da6-bab62dde4acf",
     "name": "Pieces",
     "…": "same fields as the Create Ingredient Unit response"
   }
@@ -4921,7 +4955,7 @@ Ingredients, purchasing and stock. Records belong to the business; branch staff 
 
 ### Update Ingredient Unit (PUT)
 
-`PUT /api/ingredient-units/{id}/` · **Who:** Business admin, branch staff
+`PUT /api/ingredient-units/{id}/` · **Who:** Business admin, manager, inventory manager
 
 **Request:**
 
@@ -4936,7 +4970,7 @@ Ingredients, purchasing and stock. Records belong to the business; branch staff 
   "success": true,
   "message": "Updated successfully",
   "data": {
-    "id": "fb2bebaa-79ba-40dd-955a-d4dec5497831",
+    "id": "11ee5fa0-b7a6-4682-8da6-bab62dde4acf",
     "name": "Piece",
     "short_name": "pc",
     "status": "active",
@@ -4947,7 +4981,7 @@ Ingredients, purchasing and stock. Records belong to the business; branch staff 
 
 ### Delete Ingredient Unit
 
-`DELETE /api/ingredient-units/{id}/` · **Who:** Business admin, branch staff
+`DELETE /api/ingredient-units/{id}/` · **Who:** Business admin, manager, inventory manager
 
 No request body.
 
@@ -4959,7 +4993,7 @@ No request body.
 
 ### Create Supplier
 
-`POST /api/suppliers/` · **Who:** Business admin, branch staff
+`POST /api/suppliers/` · **Who:** Business admin, manager, inventory manager
 
 Blocked by the plan `suppliers` limit. `current_balance` is calculated: `opening_balance` + confirmed purchase orders − completed payments. Negative means the supplier owes you.
 
@@ -4985,8 +5019,8 @@ Blocked by the plan `suppliers` limit. `current_balance` is calculated: `opening
   "success": true,
   "message": "Created successfully",
   "data": {
-    "id": "2e3e6ac1-82d6-4b05-a559-776102374163",
-    "business_id": "9ddc5b92-34bc-4a5d-8a1e-fe6c94bfb443",
+    "id": "2dd4fdf8-4ea8-473a-a43d-a761ad198589",
+    "business_id": "0ef8c2f8-0222-4845-ad73-772e92045d8f",
     "name": "Fresh Meat Co.",
     "contact_person": "Rahim",
     "email": "meat@example.com",
@@ -4996,15 +5030,15 @@ Blocked by the plan `suppliers` limit. `current_balance` is calculated: `opening
     "opening_balance": "0.00",
     "current_balance": "0.00",
     "status": "active",
-    "created_at": "2026-10-21T22:20:01.587853Z",
-    "updated_at": "2026-10-21T22:20:01.587867Z"
+    "created_at": "2026-10-21T22:46:38.460705Z",
+    "updated_at": "2026-10-21T22:46:38.460716Z"
   }
 }
 ```
 
 ### List Suppliers
 
-`GET /api/suppliers/` · **Who:** Business admin, branch staff
+`GET /api/suppliers/` · **Who:** Business admin, manager, inventory manager
 
 **Response** `200`:
 
@@ -5017,13 +5051,13 @@ Blocked by the plan `suppliers` limit. `current_balance` is calculated: `opening
   "current_page": 1,
   "next": null,
   "previous": null,
-  "data": [{"id": "2e3e6ac1-82d6-4b05-a559-776102374163", "…": "same fields as the Create Supplier response"}]
+  "data": [{"id": "2dd4fdf8-4ea8-473a-a43d-a761ad198589", "…": "same fields as the Create Supplier response"}]
 }
 ```
 
 ### Get Supplier
 
-`GET /api/suppliers/{id}/` · **Who:** Business admin, branch staff
+`GET /api/suppliers/{id}/` · **Who:** Business admin, manager, inventory manager
 
 **Response** `200`:
 
@@ -5031,13 +5065,13 @@ Blocked by the plan `suppliers` limit. `current_balance` is calculated: `opening
 {
   "success": true,
   "message": "Data retrieved successfully",
-  "data": {"id": "2e3e6ac1-82d6-4b05-a559-776102374163", "…": "same fields as the Create Supplier response"}
+  "data": {"id": "2dd4fdf8-4ea8-473a-a43d-a761ad198589", "…": "same fields as the Create Supplier response"}
 }
 ```
 
 ### Update Supplier (PATCH)
 
-`PATCH /api/suppliers/{id}/` · **Who:** Business admin, branch staff
+`PATCH /api/suppliers/{id}/` · **Who:** Business admin, manager, inventory manager
 
 **Request:**
 
@@ -5052,7 +5086,7 @@ Blocked by the plan `suppliers` limit. `current_balance` is calculated: `opening
   "success": true,
   "message": "Updated successfully",
   "data": {
-    "id": "2e3e6ac1-82d6-4b05-a559-776102374163",
+    "id": "2dd4fdf8-4ea8-473a-a43d-a761ad198589",
     "phone": "01900000002",
     "…": "same fields as the Create Supplier response"
   }
@@ -5061,7 +5095,7 @@ Blocked by the plan `suppliers` limit. `current_balance` is calculated: `opening
 
 ### Update Supplier (PUT)
 
-`PUT /api/suppliers/{id}/` · **Who:** Business admin, branch staff
+`PUT /api/suppliers/{id}/` · **Who:** Business admin, manager, inventory manager
 
 **Request:**
 
@@ -5085,7 +5119,7 @@ Blocked by the plan `suppliers` limit. `current_balance` is calculated: `opening
   "success": true,
   "message": "Updated successfully",
   "data": {
-    "id": "2e3e6ac1-82d6-4b05-a559-776102374163",
+    "id": "2dd4fdf8-4ea8-473a-a43d-a761ad198589",
     "name": "Fresh Meat Co.",
     "contact_person": "Rahim",
     "email": "meat@example.com",
@@ -5101,7 +5135,7 @@ Blocked by the plan `suppliers` limit. `current_balance` is calculated: `opening
 
 ### Delete Supplier
 
-`DELETE /api/suppliers/{id}/` · **Who:** Business admin, branch staff
+`DELETE /api/suppliers/{id}/` · **Who:** Business admin, manager, inventory manager
 
 No request body.
 
@@ -5124,7 +5158,7 @@ Purchases and payments with a running balance. Dates optional; `opening_balance`
   "success": true,
   "message": "Supplier statement retrieved successfully",
   "data": {
-    "supplier": {"id": "2e3e6ac1-82d6-4b05-a559-776102374163", "name": "Fresh Meat Co."},
+    "supplier": {"id": "2dd4fdf8-4ea8-473a-a43d-a761ad198589", "name": "Fresh Meat Co."},
     "date_from": "2026-09-22",
     "date_to": "2026-10-22",
     "opening_balance": "0.00",
@@ -5136,7 +5170,7 @@ Purchases and payments with a running balance. Dates optional; `opening_balance`
         "date": "2026-10-22",
         "type": "PURCHASE",
         "reference": "PUR-20261022-0001",
-        "purchase_order_id": "d8390aa1-0fdd-4e0b-8e4f-3179d61a5a69",
+        "purchase_order_id": "41d3bc79-5c7b-44bd-b1b7-5c2798f01d72",
         "debit": "9600.00",
         "credit": "0.00",
         "balance": "9600.00"
@@ -5148,7 +5182,7 @@ Purchases and payments with a running balance. Dates optional; `opening_balance`
 
 ### Create Ingredient Category
 
-`POST /api/ingredient-categories/` · **Who:** Business admin, branch staff
+`POST /api/ingredient-categories/` · **Who:** Business admin, manager, inventory manager
 
 **Request:**
 
@@ -5163,20 +5197,20 @@ Purchases and payments with a running balance. Dates optional; `opening_balance`
   "success": true,
   "message": "Created successfully",
   "data": {
-    "id": "559b048d-903f-4b22-b370-c09d2a9e3cf7",
-    "business_id": "9ddc5b92-34bc-4a5d-8a1e-fe6c94bfb443",
+    "id": "fa758d99-aca8-480f-9004-04b8f83863ef",
+    "business_id": "0ef8c2f8-0222-4845-ad73-772e92045d8f",
     "name": "Meat",
     "description": "Fresh and frozen meat",
     "status": "active",
-    "created_at": "2026-10-21T22:20:01.620106Z",
-    "updated_at": "2026-10-21T22:20:01.620119Z"
+    "created_at": "2026-10-21T22:46:38.491102Z",
+    "updated_at": "2026-10-21T22:46:38.491113Z"
   }
 }
 ```
 
 ### List Ingredient Categories
 
-`GET /api/ingredient-categories/` · **Who:** Business admin, branch staff
+`GET /api/ingredient-categories/` · **Who:** Read: business admin, manager, inventory manager, warehouse incharge. Change: not warehouse incharge.
 
 **Response** `200`:
 
@@ -5189,13 +5223,13 @@ Purchases and payments with a running balance. Dates optional; `opening_balance`
   "current_page": 1,
   "next": null,
   "previous": null,
-  "data": [{"id": "559b048d-903f-4b22-b370-c09d2a9e3cf7", "…": "same fields as the Create Ingredient Category response"}]
+  "data": [{"id": "fa758d99-aca8-480f-9004-04b8f83863ef", "…": "same fields as the Create Ingredient Category response"}]
 }
 ```
 
 ### Get Ingredient Category
 
-`GET /api/ingredient-categories/{id}/` · **Who:** Business admin, branch staff
+`GET /api/ingredient-categories/{id}/` · **Who:** Read: business admin, manager, inventory manager, warehouse incharge. Change: not warehouse incharge.
 
 **Response** `200`:
 
@@ -5203,13 +5237,13 @@ Purchases and payments with a running balance. Dates optional; `opening_balance`
 {
   "success": true,
   "message": "Data retrieved successfully",
-  "data": {"id": "559b048d-903f-4b22-b370-c09d2a9e3cf7", "…": "same fields as the Create Ingredient Category response"}
+  "data": {"id": "fa758d99-aca8-480f-9004-04b8f83863ef", "…": "same fields as the Create Ingredient Category response"}
 }
 ```
 
 ### Update Ingredient Category (PATCH)
 
-`PATCH /api/ingredient-categories/{id}/` · **Who:** Business admin, branch staff
+`PATCH /api/ingredient-categories/{id}/` · **Who:** Business admin, manager, inventory manager
 
 **Request:**
 
@@ -5224,7 +5258,7 @@ Purchases and payments with a running balance. Dates optional; `opening_balance`
   "success": true,
   "message": "Updated successfully",
   "data": {
-    "id": "559b048d-903f-4b22-b370-c09d2a9e3cf7",
+    "id": "fa758d99-aca8-480f-9004-04b8f83863ef",
     "description": "Beef and chicken",
     "…": "same fields as the Create Ingredient Category response"
   }
@@ -5233,7 +5267,7 @@ Purchases and payments with a running balance. Dates optional; `opening_balance`
 
 ### Update Ingredient Category (PUT)
 
-`PUT /api/ingredient-categories/{id}/` · **Who:** Business admin, branch staff
+`PUT /api/ingredient-categories/{id}/` · **Who:** Business admin, manager, inventory manager
 
 **Request:**
 
@@ -5248,7 +5282,7 @@ Purchases and payments with a running balance. Dates optional; `opening_balance`
   "success": true,
   "message": "Updated successfully",
   "data": {
-    "id": "559b048d-903f-4b22-b370-c09d2a9e3cf7",
+    "id": "fa758d99-aca8-480f-9004-04b8f83863ef",
     "name": "Meat",
     "description": "Beef and chicken",
     "status": "active",
@@ -5259,7 +5293,7 @@ Purchases and payments with a running balance. Dates optional; `opening_balance`
 
 ### Delete Ingredient Category
 
-`DELETE /api/ingredient-categories/{id}/` · **Who:** Business admin, branch staff
+`DELETE /api/ingredient-categories/{id}/` · **Who:** Business admin, manager, inventory manager
 
 No request body.
 
@@ -5271,14 +5305,14 @@ No request body.
 
 ### Create Ingredient
 
-`POST /api/ingredients/` · **Who:** Business admin, branch staff
+`POST /api/ingredients/` · **Who:** Business admin, manager, inventory manager
 
 **Request:**
 
 ```json
 {
-  "category_id": "559b048d-903f-4b22-b370-c09d2a9e3cf7",
-  "unit_id": "0b2b182e-5510-460f-882a-2c0964940f19",
+  "category_id": "fa758d99-aca8-480f-9004-04b8f83863ef",
+  "unit_id": "0488deb3-463e-4cab-8b68-6d3e0cd67168",
   "name": "Beef mince",
   "sku": "ING-BEEF",
   "cost_per_unit": "800.00",
@@ -5304,34 +5338,34 @@ No request body.
   "success": true,
   "message": "Created successfully",
   "data": {
-    "id": "ac394742-8bfa-4041-bfed-39cf0ef692f6",
-    "business_id": "9ddc5b92-34bc-4a5d-8a1e-fe6c94bfb443",
-    "category_id": "559b048d-903f-4b22-b370-c09d2a9e3cf7",
+    "id": "39198fba-b11e-45c0-862b-b3edfe80285f",
+    "business_id": "0ef8c2f8-0222-4845-ad73-772e92045d8f",
+    "category_id": "fa758d99-aca8-480f-9004-04b8f83863ef",
     "unit": {
-      "id": "0b2b182e-5510-460f-882a-2c0964940f19",
-      "business_id": "9ddc5b92-34bc-4a5d-8a1e-fe6c94bfb443",
+      "id": "0488deb3-463e-4cab-8b68-6d3e0cd67168",
+      "business_id": "0ef8c2f8-0222-4845-ad73-772e92045d8f",
       "name": "Kilogram",
       "short_name": "kg",
       "status": "active",
-      "created_at": "2026-10-21T22:20:01.558295Z",
-      "updated_at": "2026-10-21T22:20:01.558307Z"
+      "created_at": "2026-10-21T22:46:38.431074Z",
+      "updated_at": "2026-10-21T22:46:38.431085Z"
     },
-    "unit_id": "0b2b182e-5510-460f-882a-2c0964940f19",
+    "unit_id": "0488deb3-463e-4cab-8b68-6d3e0cd67168",
     "name": "Beef mince",
     "sku": "ING-BEEF",
     "cost_per_unit": "800.00",
     "reorder_level": "2.000",
     "is_perishable": true,
     "status": "active",
-    "created_at": "2026-10-21T22:20:01.645994Z",
-    "updated_at": "2026-10-21T22:20:01.646007Z"
+    "created_at": "2026-10-21T22:46:38.515101Z",
+    "updated_at": "2026-10-21T22:46:38.515112Z"
   }
 }
 ```
 
 ### List Ingredients
 
-`GET /api/ingredients/` · **Who:** Business admin, branch staff
+`GET /api/ingredients/` · **Who:** Read: business admin, manager, inventory manager, warehouse incharge. Change: not warehouse incharge.
 
 **Response** `200`:
 
@@ -5344,13 +5378,13 @@ No request body.
   "current_page": 1,
   "next": null,
   "previous": null,
-  "data": [{"id": "ac394742-8bfa-4041-bfed-39cf0ef692f6", "…": "same fields as the Create Ingredient response"}]
+  "data": [{"id": "39198fba-b11e-45c0-862b-b3edfe80285f", "…": "same fields as the Create Ingredient response"}]
 }
 ```
 
 ### Get Ingredient
 
-`GET /api/ingredients/{id}/` · **Who:** Business admin, branch staff
+`GET /api/ingredients/{id}/` · **Who:** Read: business admin, manager, inventory manager, warehouse incharge. Change: not warehouse incharge.
 
 **Response** `200`:
 
@@ -5358,13 +5392,13 @@ No request body.
 {
   "success": true,
   "message": "Data retrieved successfully",
-  "data": {"id": "ac394742-8bfa-4041-bfed-39cf0ef692f6", "…": "same fields as the Create Ingredient response"}
+  "data": {"id": "39198fba-b11e-45c0-862b-b3edfe80285f", "…": "same fields as the Create Ingredient response"}
 }
 ```
 
 ### Update Ingredient (PATCH)
 
-`PATCH /api/ingredients/{id}/` · **Who:** Business admin, branch staff
+`PATCH /api/ingredients/{id}/` · **Who:** Business admin, manager, inventory manager
 
 **Request:**
 
@@ -5379,7 +5413,7 @@ No request body.
   "success": true,
   "message": "Updated successfully",
   "data": {
-    "id": "2c2adc95-c7ad-4c7e-9921-f15aeb334d51",
+    "id": "9bc0f57c-8338-4219-a7e5-95d2f7ec4f91",
     "reorder_level": "30.000",
     "…": "same fields as the Create Ingredient response"
   }
@@ -5388,14 +5422,14 @@ No request body.
 
 ### Update Ingredient (PUT)
 
-`PUT /api/ingredients/{id}/` · **Who:** Business admin, branch staff
+`PUT /api/ingredients/{id}/` · **Who:** Business admin, manager, inventory manager
 
 **Request:**
 
 ```json
 {
-  "category_id": "559b048d-903f-4b22-b370-c09d2a9e3cf7",
-  "unit_id": "fb2bebaa-79ba-40dd-955a-d4dec5497831",
+  "category_id": "fa758d99-aca8-480f-9004-04b8f83863ef",
+  "unit_id": "11ee5fa0-b7a6-4682-8da6-bab62dde4acf",
   "name": "Burger bun",
   "sku": "ING-BUN",
   "cost_per_unit": "15.00",
@@ -5412,9 +5446,9 @@ No request body.
   "success": true,
   "message": "Updated successfully",
   "data": {
-    "id": "2c2adc95-c7ad-4c7e-9921-f15aeb334d51",
-    "category_id": "559b048d-903f-4b22-b370-c09d2a9e3cf7",
-    "unit_id": "fb2bebaa-79ba-40dd-955a-d4dec5497831",
+    "id": "9bc0f57c-8338-4219-a7e5-95d2f7ec4f91",
+    "category_id": "fa758d99-aca8-480f-9004-04b8f83863ef",
+    "unit_id": "11ee5fa0-b7a6-4682-8da6-bab62dde4acf",
     "name": "Burger bun",
     "sku": "ING-BUN",
     "cost_per_unit": "15.00",
@@ -5428,7 +5462,7 @@ No request body.
 
 ### Delete Ingredient
 
-`DELETE /api/ingredients/{id}/` · **Who:** Business admin, branch staff
+`DELETE /api/ingredients/{id}/` · **Who:** Business admin, manager, inventory manager
 
 No request body.
 
@@ -5440,7 +5474,7 @@ No request body.
 
 ### Create Recipe Ingredient
 
-`POST /api/recipe-ingredients/` · **Who:** Business admin, branch staff
+`POST /api/recipe-ingredients/` · **Who:** Business admin, manager, inventory manager
 
 How much of an ingredient one unit of a menu item uses.
 
@@ -5448,9 +5482,9 @@ How much of an ingredient one unit of a menu item uses.
 
 ```json
 {
-  "menu_item_id": "8ea57832-f55c-49bd-8037-0f04478fa085",
+  "menu_item_id": "24ffede7-44d0-47a4-b91b-bb8e6e5446a5",
   "variant_id": null,
-  "ingredient_id": "ac394742-8bfa-4041-bfed-39cf0ef692f6",
+  "ingredient_id": "39198fba-b11e-45c0-862b-b3edfe80285f",
   "quantity": "0.150",
   "note": "150 g patty"
 }
@@ -5471,25 +5505,25 @@ How much of an ingredient one unit of a menu item uses.
   "success": true,
   "message": "Created successfully",
   "data": {
-    "id": "c6ba6872-779d-4cc6-a738-cd05ac7a64c9",
-    "business_id": "9ddc5b92-34bc-4a5d-8a1e-fe6c94bfb443",
-    "menu_item_id": "8ea57832-f55c-49bd-8037-0f04478fa085",
+    "id": "c9962c3d-2bd3-4291-bc17-b8fb65bd2f4f",
+    "business_id": "0ef8c2f8-0222-4845-ad73-772e92045d8f",
+    "menu_item_id": "24ffede7-44d0-47a4-b91b-bb8e6e5446a5",
     "menu_item_name": "Classic Beef Burger",
     "variant_id": null,
     "variant_name": null,
-    "ingredient_id": "ac394742-8bfa-4041-bfed-39cf0ef692f6",
-    "ingredient": {"id": "ac394742-8bfa-4041-bfed-39cf0ef692f6", "name": "Beef mince", "…": "Ingredient object"},
+    "ingredient_id": "39198fba-b11e-45c0-862b-b3edfe80285f",
+    "ingredient": {"id": "39198fba-b11e-45c0-862b-b3edfe80285f", "name": "Beef mince", "…": "Ingredient object"},
     "quantity": "0.150",
     "note": "150 g patty",
-    "created_at": "2026-10-21T22:20:01.690403Z",
-    "updated_at": "2026-10-21T22:20:01.690419Z"
+    "created_at": "2026-10-21T22:46:38.558446Z",
+    "updated_at": "2026-10-21T22:46:38.558458Z"
   }
 }
 ```
 
 ### List Recipe Ingredients
 
-`GET /api/recipe-ingredients/?menu_item_id=8ea57832-f55c-49bd-8037-0f04478fa085` · **Who:** Business admin, branch staff
+`GET /api/recipe-ingredients/?menu_item_id=24ffede7-44d0-47a4-b91b-bb8e6e5446a5` · **Who:** Business admin, manager, inventory manager
 
 Query parameters:
 
@@ -5508,13 +5542,13 @@ Query parameters:
   "current_page": 1,
   "next": null,
   "previous": null,
-  "data": [{"id": "c6ba6872-779d-4cc6-a738-cd05ac7a64c9", "…": "same fields as the Create Recipe Ingredient response"}]
+  "data": [{"id": "c9962c3d-2bd3-4291-bc17-b8fb65bd2f4f", "…": "same fields as the Create Recipe Ingredient response"}]
 }
 ```
 
 ### Get Recipe Ingredient
 
-`GET /api/recipe-ingredients/{id}/` · **Who:** Business admin, branch staff
+`GET /api/recipe-ingredients/{id}/` · **Who:** Business admin, manager, inventory manager
 
 **Response** `200`:
 
@@ -5522,13 +5556,13 @@ Query parameters:
 {
   "success": true,
   "message": "Data retrieved successfully",
-  "data": {"id": "c6ba6872-779d-4cc6-a738-cd05ac7a64c9", "…": "same fields as the Create Recipe Ingredient response"}
+  "data": {"id": "c9962c3d-2bd3-4291-bc17-b8fb65bd2f4f", "…": "same fields as the Create Recipe Ingredient response"}
 }
 ```
 
 ### Update Recipe Ingredient (PATCH)
 
-`PATCH /api/recipe-ingredients/{id}/` · **Who:** Business admin, branch staff
+`PATCH /api/recipe-ingredients/{id}/` · **Who:** Business admin, manager, inventory manager
 
 **Request:**
 
@@ -5543,32 +5577,32 @@ Query parameters:
   "success": true,
   "message": "Updated successfully",
   "data": {
-    "id": "c6ba6872-779d-4cc6-a738-cd05ac7a64c9",
-    "business_id": "9ddc5b92-34bc-4a5d-8a1e-fe6c94bfb443",
-    "menu_item_id": "8ea57832-f55c-49bd-8037-0f04478fa085",
+    "id": "c9962c3d-2bd3-4291-bc17-b8fb65bd2f4f",
+    "business_id": "0ef8c2f8-0222-4845-ad73-772e92045d8f",
+    "menu_item_id": "24ffede7-44d0-47a4-b91b-bb8e6e5446a5",
     "menu_item_name": "Classic Beef Burger",
     "variant_id": null,
-    "ingredient_id": "ac394742-8bfa-4041-bfed-39cf0ef692f6",
-    "ingredient": {"id": "ac394742-8bfa-4041-bfed-39cf0ef692f6", "name": "Beef mince", "…": "Ingredient object"},
+    "ingredient_id": "39198fba-b11e-45c0-862b-b3edfe80285f",
+    "ingredient": {"id": "39198fba-b11e-45c0-862b-b3edfe80285f", "name": "Beef mince", "…": "Ingredient object"},
     "quantity": "0.150",
     "note": "One 150 g patty",
-    "created_at": "2026-10-21T22:20:01.690403Z",
-    "updated_at": "2026-10-21T22:20:01.716747Z"
+    "created_at": "2026-10-21T22:46:38.558446Z",
+    "updated_at": "2026-10-21T22:46:38.583653Z"
   }
 }
 ```
 
 ### Update Recipe Ingredient (PUT)
 
-`PUT /api/recipe-ingredients/{id}/` · **Who:** Business admin, branch staff
+`PUT /api/recipe-ingredients/{id}/` · **Who:** Business admin, manager, inventory manager
 
 **Request:**
 
 ```json
 {
-  "menu_item_id": "8ea57832-f55c-49bd-8037-0f04478fa085",
+  "menu_item_id": "24ffede7-44d0-47a4-b91b-bb8e6e5446a5",
   "variant_id": null,
-  "ingredient_id": "ac394742-8bfa-4041-bfed-39cf0ef692f6",
+  "ingredient_id": "39198fba-b11e-45c0-862b-b3edfe80285f",
   "quantity": "0.150",
   "note": "One 150 g patty"
 }
@@ -5581,10 +5615,10 @@ Query parameters:
   "success": true,
   "message": "Updated successfully",
   "data": {
-    "id": "c6ba6872-779d-4cc6-a738-cd05ac7a64c9",
-    "menu_item_id": "8ea57832-f55c-49bd-8037-0f04478fa085",
+    "id": "c9962c3d-2bd3-4291-bc17-b8fb65bd2f4f",
+    "menu_item_id": "24ffede7-44d0-47a4-b91b-bb8e6e5446a5",
     "variant_id": null,
-    "ingredient_id": "ac394742-8bfa-4041-bfed-39cf0ef692f6",
+    "ingredient_id": "39198fba-b11e-45c0-862b-b3edfe80285f",
     "quantity": "0.150",
     "note": "One 150 g patty",
     "…": "same fields as the Create Recipe Ingredient response"
@@ -5594,7 +5628,7 @@ Query parameters:
 
 ### Delete Recipe Ingredient
 
-`DELETE /api/recipe-ingredients/{id}/` · **Who:** Business admin, branch staff
+`DELETE /api/recipe-ingredients/{id}/` · **Who:** Business admin, manager, inventory manager
 
 No request body.
 
@@ -5606,7 +5640,7 @@ No request body.
 
 ### Create Purchase Order
 
-`POST /api/purchase-orders/` · **Who:** Business admin, branch staff
+`POST /api/purchase-orders/` · **Who:** Business admin, manager, inventory manager
 
 Blocked by the monthly `purchase_orders` limit.
 
@@ -5614,9 +5648,9 @@ Blocked by the monthly `purchase_orders` limit.
 
 ```json
 {
-  "branch_id": "06cc46af-bd32-44d0-8abb-f1a3d0a0353c",
-  "warehouse_id": "b40c47c1-efe0-40cd-a252-7b0c004f72bc",
-  "supplier_id": "2e3e6ac1-82d6-4b05-a559-776102374163",
+  "branch_id": "165e207a-a417-4943-8137-1660d4a8c85c",
+  "warehouse_id": "298d716c-c469-4b43-a898-ee57bb55664a",
+  "supplier_id": "2dd4fdf8-4ea8-473a-a43d-a761ad198589",
   "purchase_date": "2026-10-22",
   "expected_delivery_date": "2026-10-23",
   "status": "ORDERED",
@@ -5626,12 +5660,12 @@ Blocked by the monthly `purchase_orders` limit.
   "notes": "Weekly meat order",
   "items": [
     {
-      "ingredient_id": "ac394742-8bfa-4041-bfed-39cf0ef692f6",
+      "ingredient_id": "39198fba-b11e-45c0-862b-b3edfe80285f",
       "quantity": "10.000",
       "unit_price": "800.00",
       "note": "Fresh"
     },
-    {"ingredient_id": "2c2adc95-c7ad-4c7e-9921-f15aeb334d51", "quantity": "100.000", "unit_price": "15.00"}
+    {"ingredient_id": "9bc0f57c-8338-4219-a7e5-95d2f7ec4f91", "quantity": "100.000", "unit_price": "15.00"}
   ]
 }
 ```
@@ -5652,24 +5686,24 @@ Blocked by the monthly `purchase_orders` limit.
   "success": true,
   "message": "Created successfully",
   "data": {
-    "id": "d8390aa1-0fdd-4e0b-8e4f-3179d61a5a69",
-    "business": "9ddc5b92-34bc-4a5d-8a1e-fe6c94bfb443",
+    "id": "41d3bc79-5c7b-44bd-b1b7-5c2798f01d72",
+    "business": "0ef8c2f8-0222-4845-ad73-772e92045d8f",
     "purchase_number": "PUR-20261022-0001",
     "branch": {
-      "id": "06cc46af-bd32-44d0-8abb-f1a3d0a0353c",
+      "id": "165e207a-a417-4943-8137-1660d4a8c85c",
       "name": "Gulshan Branch",
       "address": "42 Food Street, Dhaka",
       "phone_number": "01700000010",
       "status": "active",
-      "business_id": "9ddc5b92-34bc-4a5d-8a1e-fe6c94bfb443",
+      "business_id": "0ef8c2f8-0222-4845-ad73-772e92045d8f",
       "business_name": "Demo Restaurant"
     },
-    "branch_id": "06cc46af-bd32-44d0-8abb-f1a3d0a0353c",
-    "warehouse": {"id": "b40c47c1-efe0-40cd-a252-7b0c004f72bc", "name": "Gulshan Main Store", "…": "Warehouse object"},
-    "warehouse_id": "b40c47c1-efe0-40cd-a252-7b0c004f72bc",
+    "branch_id": "165e207a-a417-4943-8137-1660d4a8c85c",
+    "warehouse": {"id": "298d716c-c469-4b43-a898-ee57bb55664a", "name": "Gulshan Main Store", "…": "Warehouse object"},
+    "warehouse_id": "298d716c-c469-4b43-a898-ee57bb55664a",
     "supplier": {
-      "id": "2e3e6ac1-82d6-4b05-a559-776102374163",
-      "business_id": "9ddc5b92-34bc-4a5d-8a1e-fe6c94bfb443",
+      "id": "2dd4fdf8-4ea8-473a-a43d-a761ad198589",
+      "business_id": "0ef8c2f8-0222-4845-ad73-772e92045d8f",
       "name": "Fresh Meat Co.",
       "contact_person": "Rahim",
       "email": "meat@example.com",
@@ -5679,10 +5713,10 @@ Blocked by the monthly `purchase_orders` limit.
       "opening_balance": "0.00",
       "current_balance": "0.00",
       "status": "active",
-      "created_at": "2026-10-21T22:20:01.587853Z",
-      "updated_at": "2026-10-21T22:20:01.607343Z"
+      "created_at": "2026-10-21T22:46:38.460705Z",
+      "updated_at": "2026-10-21T22:46:38.478532Z"
     },
-    "supplier_id": "2e3e6ac1-82d6-4b05-a559-776102374163",
+    "supplier_id": "2dd4fdf8-4ea8-473a-a43d-a761ad198589",
     "purchase_date": "2026-10-22",
     "expected_delivery_date": "2026-10-23",
     "status": "ORDERED",
@@ -5696,33 +5730,33 @@ Blocked by the monthly `purchase_orders` limit.
     "notes": "Weekly meat order",
     "items": [
       {
-        "id": "6431f41a-a5f7-4faf-86cc-cce916f2dd45",
-        "ingredient": {"id": "ac394742-8bfa-4041-bfed-39cf0ef692f6", "name": "Beef mince", "…": "Ingredient object"},
-        "ingredient_id": "ac394742-8bfa-4041-bfed-39cf0ef692f6",
+        "id": "628b0ad8-9cef-4c62-9649-2ba8b8104c8a",
+        "ingredient": {"id": "39198fba-b11e-45c0-862b-b3edfe80285f", "name": "Beef mince", "…": "Ingredient object"},
+        "ingredient_id": "39198fba-b11e-45c0-862b-b3edfe80285f",
         "quantity": "10.000",
         "unit_price": "800.00",
         "total_price": "8000.00",
         "received_quantity": "0.000",
         "note": "Fresh",
-        "created_at": "2026-10-21T22:20:01.748068Z",
-        "updated_at": "2026-10-21T22:20:01.749193Z"
+        "created_at": "2026-10-21T22:46:38.612472Z",
+        "updated_at": "2026-10-21T22:46:38.613645Z"
       }
     ],
     "created_by": {
-      "id": "93e94a82-af46-4072-840a-d7b0b532a5f0",
+      "id": "982feb0c-1b3e-457f-85dd-09f734c2dace",
       "username": "inventory@example.com",
       "email": "inventory@example.com",
       "role": "INVENTORY_MANAGER"
     },
-    "created_at": "2026-10-21T22:20:01.747552Z",
-    "updated_at": "2026-10-21T22:20:01.750435Z"
+    "created_at": "2026-10-21T22:46:38.612047Z",
+    "updated_at": "2026-10-21T22:46:38.614961Z"
   }
 }
 ```
 
 ### List Purchase Orders
 
-`GET /api/purchase-orders/` · **Who:** Business admin, branch staff
+`GET /api/purchase-orders/` · **Who:** Read: business admin, manager, inventory manager, warehouse incharge. Change: not warehouse incharge.
 
 Query parameters:
 
@@ -5741,13 +5775,13 @@ Query parameters:
   "current_page": 1,
   "next": null,
   "previous": null,
-  "data": [{"id": "d8390aa1-0fdd-4e0b-8e4f-3179d61a5a69", "…": "same fields as the Create Purchase Order response"}]
+  "data": [{"id": "41d3bc79-5c7b-44bd-b1b7-5c2798f01d72", "…": "same fields as the Create Purchase Order response"}]
 }
 ```
 
 ### Get Purchase Order
 
-`GET /api/purchase-orders/{id}/` · **Who:** Business admin, branch staff
+`GET /api/purchase-orders/{id}/` · **Who:** Read: business admin, manager, inventory manager, warehouse incharge. Change: not warehouse incharge.
 
 **Response** `200`:
 
@@ -5755,13 +5789,13 @@ Query parameters:
 {
   "success": true,
   "message": "Data retrieved successfully",
-  "data": {"id": "d8390aa1-0fdd-4e0b-8e4f-3179d61a5a69", "…": "same fields as the Create Purchase Order response"}
+  "data": {"id": "41d3bc79-5c7b-44bd-b1b7-5c2798f01d72", "…": "same fields as the Create Purchase Order response"}
 }
 ```
 
 ### Update Purchase Order (PATCH)
 
-`PATCH /api/purchase-orders/{id}/` · **Who:** Business admin, branch staff
+`PATCH /api/purchase-orders/{id}/` · **Who:** Business admin, manager, inventory manager
 
 Sending `items` replaces them. With completed payments an order cannot change supplier, go back to `DRAFT`/`CANCELLED`, or drop below what is paid; `paid_amount` cannot be sent on update.
 
@@ -5778,7 +5812,7 @@ Sending `items` replaces them. With completed payments an order cannot change su
   "success": true,
   "message": "Updated successfully",
   "data": {
-    "id": "d8390aa1-0fdd-4e0b-8e4f-3179d61a5a69",
+    "id": "41d3bc79-5c7b-44bd-b1b7-5c2798f01d72",
     "notes": "Weekly meat order, deliver before 10 am",
     "…": "same fields as the Create Purchase Order response"
   }
@@ -5787,22 +5821,22 @@ Sending `items` replaces them. With completed payments an order cannot change su
 
 ### Update Purchase Order (PUT)
 
-`PUT /api/purchase-orders/{id}/` · **Who:** Business admin, branch staff
+`PUT /api/purchase-orders/{id}/` · **Who:** Business admin, manager, inventory manager
 
 **Request:**
 
 ```json
 {
-  "branch_id": "06cc46af-bd32-44d0-8abb-f1a3d0a0353c",
-  "warehouse_id": "b40c47c1-efe0-40cd-a252-7b0c004f72bc",
-  "supplier_id": "2e3e6ac1-82d6-4b05-a559-776102374163",
+  "branch_id": "165e207a-a417-4943-8137-1660d4a8c85c",
+  "warehouse_id": "298d716c-c469-4b43-a898-ee57bb55664a",
+  "supplier_id": "2dd4fdf8-4ea8-473a-a43d-a761ad198589",
   "purchase_date": "2026-10-22",
   "status": "DRAFT",
   "discount_amount": "0.00",
   "tax_amount": "0.00",
   "shipping_charge": "0.00",
   "notes": "Draft for next week",
-  "items": [{"ingredient_id": "2c2adc95-c7ad-4c7e-9921-f15aeb334d51", "quantity": "60.000", "unit_price": "15.00"}]
+  "items": [{"ingredient_id": "9bc0f57c-8338-4219-a7e5-95d2f7ec4f91", "quantity": "60.000", "unit_price": "15.00"}]
 }
 ```
 
@@ -5813,10 +5847,10 @@ Sending `items` replaces them. With completed payments an order cannot change su
   "success": true,
   "message": "Updated successfully",
   "data": {
-    "id": "fbd812ed-149b-421d-88bb-8d204df8d465",
-    "branch_id": "06cc46af-bd32-44d0-8abb-f1a3d0a0353c",
-    "warehouse_id": "b40c47c1-efe0-40cd-a252-7b0c004f72bc",
-    "supplier_id": "2e3e6ac1-82d6-4b05-a559-776102374163",
+    "id": "82cf7bd5-7118-456d-9d12-a2376a17f5d2",
+    "branch_id": "165e207a-a417-4943-8137-1660d4a8c85c",
+    "warehouse_id": "298d716c-c469-4b43-a898-ee57bb55664a",
+    "supplier_id": "2dd4fdf8-4ea8-473a-a43d-a761ad198589",
     "purchase_date": "2026-10-22",
     "status": "DRAFT",
     "discount_amount": "0.00",
@@ -5825,16 +5859,16 @@ Sending `items` replaces them. With completed payments an order cannot change su
     "notes": "Draft for next week",
     "items": [
       {
-        "id": "47c0aa05-e12b-4636-a52f-43e51487ed57",
-        "ingredient": {"id": "2c2adc95-c7ad-4c7e-9921-f15aeb334d51", "name": "Burger bun", "…": "Ingredient object"},
-        "ingredient_id": "2c2adc95-c7ad-4c7e-9921-f15aeb334d51",
+        "id": "65021097-47cc-4ae7-b827-d8a3863b7d41",
+        "ingredient": {"id": "9bc0f57c-8338-4219-a7e5-95d2f7ec4f91", "name": "Burger bun", "…": "Ingredient object"},
+        "ingredient_id": "9bc0f57c-8338-4219-a7e5-95d2f7ec4f91",
         "quantity": "60.000",
         "unit_price": "15.00",
         "total_price": "900.00",
         "received_quantity": "0.000",
         "note": null,
-        "created_at": "2026-10-21T22:20:01.841574Z",
-        "updated_at": "2026-10-21T22:20:01.842102Z"
+        "created_at": "2026-10-21T22:46:38.703108Z",
+        "updated_at": "2026-10-21T22:46:38.703609Z"
       }
     ],
     "…": "same fields as the Create Purchase Order response"
@@ -5844,7 +5878,7 @@ Sending `items` replaces them. With completed payments an order cannot change su
 
 ### Delete Purchase Order
 
-`DELETE /api/purchase-orders/{id}/` · **Who:** Business admin, branch staff
+`DELETE /api/purchase-orders/{id}/` · **Who:** Business admin, manager, inventory manager
 
 Only without payments or received goods.
 
@@ -5858,7 +5892,7 @@ No request body.
 
 ### Receive Goods (GRN)
 
-`POST /api/goods-received/` · **Who:** Business admin, branch staff
+`POST /api/goods-received/` · **Who:** Business admin, manager, inventory manager, warehouse incharge
 
 Adds the received quantity to the purchase order's warehouse stock and updates the order status. Items must belong to `purchase_ref_id`; `received_quantity` cannot exceed what is left; cancelled orders cannot be received.
 
@@ -5866,17 +5900,17 @@ Adds the received quantity to the purchase order's warehouse stock and updates t
 
 ```json
 {
-  "purchase_ref_id": "d8390aa1-0fdd-4e0b-8e4f-3179d61a5a69",
+  "purchase_ref_id": "41d3bc79-5c7b-44bd-b1b7-5c2798f01d72",
   "received_date": "2026-10-22",
   "notes": "Full delivery",
   "items": [
     {
-      "purchase_item_id": "6431f41a-a5f7-4faf-86cc-cce916f2dd45",
+      "purchase_item_id": "628b0ad8-9cef-4c62-9649-2ba8b8104c8a",
       "received_quantity": "10.000",
       "purchase_price": "800.00"
     },
     {
-      "purchase_item_id": "fd5314a7-c9a1-4932-aa72-3775d086badd",
+      "purchase_item_id": "6eb3a138-0720-44ab-9d80-79613ef549d5",
       "received_quantity": "100.000",
       "purchase_price": "15.00"
     }
@@ -5891,49 +5925,49 @@ Adds the received quantity to the purchase order's warehouse stock and updates t
   "success": true,
   "message": "Created successfully",
   "data": {
-    "id": "09e33b6b-245a-4812-a4bb-50bdc04d5451",
-    "business": "9ddc5b92-34bc-4a5d-8a1e-fe6c94bfb443",
+    "id": "dc692083-35eb-4e7d-844d-e264b6595acf",
+    "business": "0ef8c2f8-0222-4845-ad73-772e92045d8f",
     "grn_no": "GRN-20261022-0001",
-    "purchase_ref": "d8390aa1-0fdd-4e0b-8e4f-3179d61a5a69",
-    "purchase_ref_id": "d8390aa1-0fdd-4e0b-8e4f-3179d61a5a69",
+    "purchase_ref": "41d3bc79-5c7b-44bd-b1b7-5c2798f01d72",
+    "purchase_ref_id": "41d3bc79-5c7b-44bd-b1b7-5c2798f01d72",
     "branch": {
-      "id": "06cc46af-bd32-44d0-8abb-f1a3d0a0353c",
+      "id": "165e207a-a417-4943-8137-1660d4a8c85c",
       "name": "Gulshan Branch",
       "address": "42 Food Street, Dhaka",
       "phone_number": "01700000010",
       "status": "active",
-      "business_id": "9ddc5b92-34bc-4a5d-8a1e-fe6c94bfb443",
+      "business_id": "0ef8c2f8-0222-4845-ad73-772e92045d8f",
       "business_name": "Demo Restaurant"
     },
-    "warehouse": "b40c47c1-efe0-40cd-a252-7b0c004f72bc",
+    "warehouse": "298d716c-c469-4b43-a898-ee57bb55664a",
     "received_date": "2026-10-22",
     "notes": "Full delivery",
     "items": [
       {
-        "id": "6ca200fb-6f32-4774-af71-8ea398ba6f27",
-        "purchase_item_id": "6431f41a-a5f7-4faf-86cc-cce916f2dd45",
-        "product": {"id": "ac394742-8bfa-4041-bfed-39cf0ef692f6", "name": "Beef mince", "…": "Ingredient object"},
+        "id": "0259204d-9e34-4264-93cf-ddca044876cc",
+        "purchase_item_id": "628b0ad8-9cef-4c62-9649-2ba8b8104c8a",
+        "product": {"id": "39198fba-b11e-45c0-862b-b3edfe80285f", "name": "Beef mince", "…": "Ingredient object"},
         "received_quantity": "10.000",
         "purchase_price": "800.00",
-        "created_at": "2026-10-21T22:20:01.871900Z",
-        "updated_at": "2026-10-21T22:20:01.871910Z"
+        "created_at": "2026-10-21T22:46:38.733899Z",
+        "updated_at": "2026-10-21T22:46:38.733909Z"
       }
     ],
     "created_by": {
-      "id": "93e94a82-af46-4072-840a-d7b0b532a5f0",
+      "id": "982feb0c-1b3e-457f-85dd-09f734c2dace",
       "username": "inventory@example.com",
       "email": "inventory@example.com",
       "role": "INVENTORY_MANAGER"
     },
-    "created_at": "2026-10-21T22:20:01.870883Z",
-    "updated_at": "2026-10-21T22:20:01.870895Z"
+    "created_at": "2026-10-21T22:46:38.732876Z",
+    "updated_at": "2026-10-21T22:46:38.732889Z"
   }
 }
 ```
 
 ### List Goods Received
 
-`GET /api/goods-received/` · **Who:** Business admin, branch staff
+`GET /api/goods-received/` · **Who:** Business admin, manager, inventory manager, warehouse incharge
 
 Query parameters:
 
@@ -5952,13 +5986,13 @@ Query parameters:
   "current_page": 1,
   "next": null,
   "previous": null,
-  "data": [{"id": "09e33b6b-245a-4812-a4bb-50bdc04d5451", "…": "same fields as the Receive Goods (GRN) response"}]
+  "data": [{"id": "dc692083-35eb-4e7d-844d-e264b6595acf", "…": "same fields as the Receive Goods (GRN) response"}]
 }
 ```
 
 ### Get Goods Received
 
-`GET /api/goods-received/{id}/` · **Who:** Business admin, branch staff
+`GET /api/goods-received/{id}/` · **Who:** Business admin, manager, inventory manager, warehouse incharge
 
 **Response** `200`:
 
@@ -5966,7 +6000,7 @@ Query parameters:
 {
   "success": true,
   "message": "Data retrieved successfully",
-  "data": {"id": "09e33b6b-245a-4812-a4bb-50bdc04d5451", "…": "same fields as the Receive Goods (GRN) response"}
+  "data": {"id": "dc692083-35eb-4e7d-844d-e264b6595acf", "…": "same fields as the Receive Goods (GRN) response"}
 }
 ```
 
@@ -5980,7 +6014,7 @@ Pays a purchase order, or the supplier's balance on account (`supplier_id` witho
 
 ```json
 {
-  "purchase_order_id": "d8390aa1-0fdd-4e0b-8e4f-3179d61a5a69",
+  "purchase_order_id": "41d3bc79-5c7b-44bd-b1b7-5c2798f01d72",
   "amount": "5000.00",
   "payment_method": "BANK_TRANSFER",
   "payment_date": "2026-10-22",
@@ -5996,10 +6030,10 @@ Pays a purchase order, or the supplier's balance on account (`supplier_id` witho
   "success": true,
   "message": "Created successfully",
   "data": {
-    "id": "f79da192-62dd-4ee4-99d3-39c3bc39ebdd",
+    "id": "7078fc38-fb7f-4ad6-8759-7865d280ba01",
     "payment_number": "SPY-20261022-0001",
-    "supplier": {"id": "2e3e6ac1-82d6-4b05-a559-776102374163", "name": "Fresh Meat Co."},
-    "purchase_order": {"id": "d8390aa1-0fdd-4e0b-8e4f-3179d61a5a69", "purchase_number": "PUR-20261022-0001"},
+    "supplier": {"id": "2dd4fdf8-4ea8-473a-a43d-a761ad198589", "name": "Fresh Meat Co."},
+    "purchase_order": {"id": "41d3bc79-5c7b-44bd-b1b7-5c2798f01d72", "purchase_number": "PUR-20261022-0001"},
     "amount": "5000.00",
     "payment_method": "BANK_TRANSFER",
     "payment_date": "2026-10-22",
@@ -6010,14 +6044,14 @@ Pays a purchase order, or the supplier's balance on account (`supplier_id` witho
     "voided_at": null,
     "voided_by_email": null,
     "void_reason": "",
-    "created_at": "2026-10-21T22:20:01.908188Z"
+    "created_at": "2026-10-21T22:46:38.772067Z"
   }
 }
 ```
 
 ### List Supplier Payments
 
-`GET /api/supplier-payments/` · **Who:** Business admin, branch staff
+`GET /api/supplier-payments/` · **Who:** Business admin, manager, inventory manager
 
 Query parameters:
 
@@ -6037,13 +6071,13 @@ Query parameters:
   "current_page": 1,
   "next": null,
   "previous": null,
-  "data": [{"id": "b3f2deea-a077-4c32-b129-7bd2985d615a", "…": "same fields as the Create Supplier Payment response"}]
+  "data": [{"id": "111180fc-4792-49c5-b370-8382d49bd5a6", "…": "same fields as the Create Supplier Payment response"}]
 }
 ```
 
 ### Get Supplier Payment
 
-`GET /api/supplier-payments/{id}/` · **Who:** Business admin, branch staff
+`GET /api/supplier-payments/{id}/` · **Who:** Business admin, manager, inventory manager
 
 **Response** `200`:
 
@@ -6051,7 +6085,7 @@ Query parameters:
 {
   "success": true,
   "message": "Data retrieved successfully",
-  "data": {"id": "f79da192-62dd-4ee4-99d3-39c3bc39ebdd", "…": "same fields as the Create Supplier Payment response"}
+  "data": {"id": "7078fc38-fb7f-4ad6-8759-7865d280ba01", "…": "same fields as the Create Supplier Payment response"}
 }
 ```
 
@@ -6074,9 +6108,9 @@ Query parameters:
   "success": true,
   "message": "Supplier payment voided",
   "data": {
-    "id": "b3f2deea-a077-4c32-b129-7bd2985d615a",
+    "id": "111180fc-4792-49c5-b370-8382d49bd5a6",
     "status": "VOID",
-    "voided_at": "2026-10-21T22:20:01.933457Z",
+    "voided_at": "2026-10-21T22:46:38.793280Z",
     "voided_by_email": "owner@example.com",
     "void_reason": "Entered twice",
     "…": "same fields as the Create Supplier Payment response"
@@ -6086,7 +6120,7 @@ Query parameters:
 
 ### List Ingredient Stock
 
-`GET /api/ingredient-stocks/?branch_id=06cc46af-bd32-44d0-8abb-f1a3d0a0353c` · **Who:** Business admin, branch staff
+`GET /api/ingredient-stocks/?branch_id=165e207a-a417-4943-8137-1660d4a8c85c` · **Who:** Business admin, manager, inventory manager, warehouse incharge
 
 Read-only; changed by purchases, sales, adjustments etc.
 
@@ -6110,24 +6144,24 @@ Query parameters:
   "previous": null,
   "data": [
     {
-      "id": "771a354e-2380-4438-adb3-b6433dc9e247",
+      "id": "ed9c2386-a917-4763-a557-ad215b2f0b97",
       "branch": {
-        "id": "06cc46af-bd32-44d0-8abb-f1a3d0a0353c",
+        "id": "165e207a-a417-4943-8137-1660d4a8c85c",
         "name": "Gulshan Branch",
         "address": "42 Food Street, Dhaka",
         "phone_number": "01700000010",
         "status": "active",
-        "business_id": "9ddc5b92-34bc-4a5d-8a1e-fe6c94bfb443",
+        "business_id": "0ef8c2f8-0222-4845-ad73-772e92045d8f",
         "business_name": "Demo Restaurant"
       },
-      "warehouse": {"id": "b40c47c1-efe0-40cd-a252-7b0c004f72bc", "name": "Gulshan Main Store", "…": "Warehouse object"},
-      "ingredient": {"id": "ac394742-8bfa-4041-bfed-39cf0ef692f6", "name": "Beef mince", "…": "Ingredient object"},
+      "warehouse": {"id": "298d716c-c469-4b43-a898-ee57bb55664a", "name": "Gulshan Main Store", "…": "Warehouse object"},
+      "ingredient": {"id": "39198fba-b11e-45c0-862b-b3edfe80285f", "name": "Beef mince", "…": "Ingredient object"},
       "quantity": "10.000",
       "avg_cost": "800.00",
       "last_purchase_price": "800.00",
       "is_low_stock": false,
-      "created_at": "2026-10-21T22:20:01.873005Z",
-      "updated_at": "2026-10-21T22:20:01.873254Z"
+      "created_at": "2026-10-21T22:46:38.735047Z",
+      "updated_at": "2026-10-21T22:46:38.735297Z"
     }
   ]
 }
@@ -6135,7 +6169,7 @@ Query parameters:
 
 ### Get Ingredient Stock
 
-`GET /api/ingredient-stocks/{id}/` · **Who:** Business admin, branch staff
+`GET /api/ingredient-stocks/{id}/` · **Who:** Business admin, manager, inventory manager, warehouse incharge
 
 **Response** `200`:
 
@@ -6143,13 +6177,13 @@ Query parameters:
 {
   "success": true,
   "message": "Data retrieved successfully",
-  "data": {"id": "771a354e-2380-4438-adb3-b6433dc9e247", "…": "same fields as the List Ingredient Stock response"}
+  "data": {"id": "ed9c2386-a917-4763-a557-ad215b2f0b97", "…": "same fields as the List Ingredient Stock response"}
 }
 ```
 
 ### List Low Stock
 
-`GET /api/ingredient-stocks/low-stock/` · **Who:** Business admin, branch staff
+`GET /api/ingredient-stocks/low-stock/` · **Who:** Business admin, manager, inventory manager, warehouse incharge
 
 Stock at or below `reorder_level`, lowest first. Same filters as the stock list.
 
@@ -6166,29 +6200,29 @@ Stock at or below `reorder_level`, lowest first. Same filters as the stock list.
   "previous": null,
   "data": [
     {
-      "id": "ac27c6a3-b2ec-437f-a13a-fe3c4c09bbed",
+      "id": "655c0024-0313-47db-af8d-f1157c55653c",
       "ingredient": {
-        "id": "2c2adc95-c7ad-4c7e-9921-f15aeb334d51",
-        "business_id": "9ddc5b92-34bc-4a5d-8a1e-fe6c94bfb443",
-        "category_id": "559b048d-903f-4b22-b370-c09d2a9e3cf7",
+        "id": "9bc0f57c-8338-4219-a7e5-95d2f7ec4f91",
+        "business_id": "0ef8c2f8-0222-4845-ad73-772e92045d8f",
+        "category_id": "fa758d99-aca8-480f-9004-04b8f83863ef",
         "unit": {
-          "id": "fb2bebaa-79ba-40dd-955a-d4dec5497831",
-          "business_id": "9ddc5b92-34bc-4a5d-8a1e-fe6c94bfb443",
+          "id": "11ee5fa0-b7a6-4682-8da6-bab62dde4acf",
+          "business_id": "0ef8c2f8-0222-4845-ad73-772e92045d8f",
           "name": "Piece",
           "short_name": "pc",
           "status": "active",
-          "created_at": "2026-10-21T22:20:01.562090Z",
-          "updated_at": "2026-10-21T22:20:01.576026Z"
+          "created_at": "2026-10-21T22:46:38.434882Z",
+          "updated_at": "2026-10-21T22:46:38.449567Z"
         },
-        "unit_id": "fb2bebaa-79ba-40dd-955a-d4dec5497831",
+        "unit_id": "11ee5fa0-b7a6-4682-8da6-bab62dde4acf",
         "name": "Burger bun",
         "sku": "ING-BUN",
         "cost_per_unit": "15.00",
         "reorder_level": "30.000",
         "is_perishable": true,
         "status": "active",
-        "created_at": "2026-10-21T22:20:01.651097Z",
-        "updated_at": "2026-10-21T22:20:01.670878Z"
+        "created_at": "2026-10-21T22:46:38.520019Z",
+        "updated_at": "2026-10-21T22:46:38.539455Z"
       },
       "quantity": "25.000",
       "is_low_stock": true,
@@ -6208,9 +6242,9 @@ Errors `400`: removing more than in stock; a `SET` equal to the current quantity
 
 ```json
 {
-  "branch_id": "06cc46af-bd32-44d0-8abb-f1a3d0a0353c",
-  "warehouse_id": "b40c47c1-efe0-40cd-a252-7b0c004f72bc",
-  "ingredient_id": "2c2adc95-c7ad-4c7e-9921-f15aeb334d51",
+  "branch_id": "165e207a-a417-4943-8137-1660d4a8c85c",
+  "warehouse_id": "298d716c-c469-4b43-a898-ee57bb55664a",
+  "ingredient_id": "9bc0f57c-8338-4219-a7e5-95d2f7ec4f91",
   "adjustment_type": "REMOVE",
   "quantity": "75.000",
   "reason": "DAMAGED",
@@ -6234,10 +6268,10 @@ Errors `400`: removing more than in stock; a `SET` equal to the current quantity
   "success": true,
   "message": "Created successfully",
   "data": {
-    "id": "59bebe6f-445c-4af2-80a4-7619ebbe8a46",
-    "branch": {"id": "06cc46af-bd32-44d0-8abb-f1a3d0a0353c", "name": "Gulshan Branch"},
-    "warehouse": {"id": "b40c47c1-efe0-40cd-a252-7b0c004f72bc", "name": "Gulshan Main Store"},
-    "ingredient": {"id": "2c2adc95-c7ad-4c7e-9921-f15aeb334d51", "name": "Burger bun", "sku": "ING-BUN", "unit": "pc"},
+    "id": "8d96a85f-8fdd-41b4-a153-8252f8c3d4de",
+    "branch": {"id": "165e207a-a417-4943-8137-1660d4a8c85c", "name": "Gulshan Branch"},
+    "warehouse": {"id": "298d716c-c469-4b43-a898-ee57bb55664a", "name": "Gulshan Main Store"},
+    "ingredient": {"id": "9bc0f57c-8338-4219-a7e5-95d2f7ec4f91", "name": "Burger bun", "sku": "ING-BUN", "unit": "pc"},
     "adjustment_type": "REMOVE",
     "reason": "DAMAGED",
     "quantity": "75.000",
@@ -6247,14 +6281,14 @@ Errors `400`: removing more than in stock; a `SET` equal to the current quantity
     "difference": "-75.000",
     "note": "Buns went stale",
     "created_by_email": "inventory@example.com",
-    "created_at": "2026-10-21T22:20:01.967930Z"
+    "created_at": "2026-10-21T22:46:38.825885Z"
   }
 }
 ```
 
 ### List Stock Adjustments
 
-`GET /api/stock-adjustments/` · **Who:** Business admin, branch staff
+`GET /api/stock-adjustments/` · **Who:** Business admin, manager, inventory manager, warehouse incharge
 
 Query parameters:
 
@@ -6273,13 +6307,13 @@ Query parameters:
   "current_page": 1,
   "next": null,
   "previous": null,
-  "data": [{"id": "59bebe6f-445c-4af2-80a4-7619ebbe8a46", "…": "same fields as the Create Stock Adjustment response"}]
+  "data": [{"id": "8d96a85f-8fdd-41b4-a153-8252f8c3d4de", "…": "same fields as the Create Stock Adjustment response"}]
 }
 ```
 
 ### Get Stock Adjustment
 
-`GET /api/stock-adjustments/{id}/` · **Who:** Business admin, branch staff
+`GET /api/stock-adjustments/{id}/` · **Who:** Business admin, manager, inventory manager, warehouse incharge
 
 **Response** `200`:
 
@@ -6287,13 +6321,13 @@ Query parameters:
 {
   "success": true,
   "message": "Data retrieved successfully",
-  "data": {"id": "59bebe6f-445c-4af2-80a4-7619ebbe8a46", "…": "same fields as the Create Stock Adjustment response"}
+  "data": {"id": "8d96a85f-8fdd-41b4-a153-8252f8c3d4de", "…": "same fields as the Create Stock Adjustment response"}
 }
 ```
 
 ### Create Consumption
 
-`POST /api/inventory-consumptions/` · **Who:** Business admin, branch staff
+`POST /api/inventory-consumptions/` · **Who:** Business admin, manager, inventory manager, warehouse incharge
 
 Stock used outside orders (staff meals, prep). `400` if stock is short.
 
@@ -6301,9 +6335,9 @@ Stock used outside orders (staff meals, prep). `400` if stock is short.
 
 ```json
 {
-  "branch_id": "06cc46af-bd32-44d0-8abb-f1a3d0a0353c",
-  "warehouse_id": "b40c47c1-efe0-40cd-a252-7b0c004f72bc",
-  "ingredient_id": "ac394742-8bfa-4041-bfed-39cf0ef692f6",
+  "branch_id": "165e207a-a417-4943-8137-1660d4a8c85c",
+  "warehouse_id": "298d716c-c469-4b43-a898-ee57bb55664a",
+  "ingredient_id": "39198fba-b11e-45c0-862b-b3edfe80285f",
   "quantity": "1.000",
   "note": "Staff meal"
 }
@@ -6316,23 +6350,23 @@ Stock used outside orders (staff meals, prep). `400` if stock is short.
   "success": true,
   "message": "Created successfully",
   "data": {
-    "id": "822473af-5f66-4c03-8f06-c9e38bba4133",
-    "branch_id": "06cc46af-bd32-44d0-8abb-f1a3d0a0353c",
-    "warehouse_id": "b40c47c1-efe0-40cd-a252-7b0c004f72bc",
-    "ingredient_id": "ac394742-8bfa-4041-bfed-39cf0ef692f6",
+    "id": "e1257c7c-beee-47f9-97e7-0931f2edc2f5",
+    "branch_id": "165e207a-a417-4943-8137-1660d4a8c85c",
+    "warehouse_id": "298d716c-c469-4b43-a898-ee57bb55664a",
+    "ingredient_id": "39198fba-b11e-45c0-862b-b3edfe80285f",
     "quantity": "1.000",
     "unit_cost": "800.00",
     "note": "Staff meal",
-    "created_by": "93e94a82-af46-4072-840a-d7b0b532a5f0",
-    "created_at": "2026-10-21T22:20:01.998241Z",
-    "updated_at": "2026-10-21T22:20:01.998253Z"
+    "created_by": "982feb0c-1b3e-457f-85dd-09f734c2dace",
+    "created_at": "2026-10-21T22:46:38.853279Z",
+    "updated_at": "2026-10-21T22:46:38.853293Z"
   }
 }
 ```
 
 ### List Consumptions
 
-`GET /api/inventory-consumptions/` · **Who:** Business admin, branch staff
+`GET /api/inventory-consumptions/` · **Who:** Business admin, manager, inventory manager, warehouse incharge
 
 **Response** `200`:
 
@@ -6345,13 +6379,13 @@ Stock used outside orders (staff meals, prep). `400` if stock is short.
   "current_page": 1,
   "next": null,
   "previous": null,
-  "data": [{"id": "822473af-5f66-4c03-8f06-c9e38bba4133", "…": "same fields as the Create Consumption response"}]
+  "data": [{"id": "e1257c7c-beee-47f9-97e7-0931f2edc2f5", "…": "same fields as the Create Consumption response"}]
 }
 ```
 
 ### Get Consumption
 
-`GET /api/inventory-consumptions/{id}/` · **Who:** Business admin, branch staff
+`GET /api/inventory-consumptions/{id}/` · **Who:** Business admin, manager, inventory manager, warehouse incharge
 
 **Response** `200`:
 
@@ -6359,13 +6393,13 @@ Stock used outside orders (staff meals, prep). `400` if stock is short.
 {
   "success": true,
   "message": "Data retrieved successfully",
-  "data": {"id": "822473af-5f66-4c03-8f06-c9e38bba4133", "…": "same fields as the Create Consumption response"}
+  "data": {"id": "e1257c7c-beee-47f9-97e7-0931f2edc2f5", "…": "same fields as the Create Consumption response"}
 }
 ```
 
 ### Create Wastage
 
-`POST /api/kitchen-wastages/` · **Who:** Business admin, branch staff
+`POST /api/kitchen-wastages/` · **Who:** Business admin, manager, inventory manager, warehouse incharge
 
 Spoiled or thrown-away stock. `400` if stock is short.
 
@@ -6373,9 +6407,9 @@ Spoiled or thrown-away stock. `400` if stock is short.
 
 ```json
 {
-  "branch_id": "06cc46af-bd32-44d0-8abb-f1a3d0a0353c",
-  "warehouse_id": "b40c47c1-efe0-40cd-a252-7b0c004f72bc",
-  "ingredient_id": "ac394742-8bfa-4041-bfed-39cf0ef692f6",
+  "branch_id": "165e207a-a417-4943-8137-1660d4a8c85c",
+  "warehouse_id": "298d716c-c469-4b43-a898-ee57bb55664a",
+  "ingredient_id": "39198fba-b11e-45c0-862b-b3edfe80285f",
   "quantity": "0.500",
   "reason": "Spoiled",
   "note": "Left out overnight"
@@ -6389,24 +6423,24 @@ Spoiled or thrown-away stock. `400` if stock is short.
   "success": true,
   "message": "Created successfully",
   "data": {
-    "id": "f700ced6-9a35-4e37-83c8-8d9f9c016a1b",
-    "branch_id": "06cc46af-bd32-44d0-8abb-f1a3d0a0353c",
-    "warehouse_id": "b40c47c1-efe0-40cd-a252-7b0c004f72bc",
-    "ingredient_id": "ac394742-8bfa-4041-bfed-39cf0ef692f6",
+    "id": "fddebd60-237e-4a3b-87ff-c3cd9dd18801",
+    "branch_id": "165e207a-a417-4943-8137-1660d4a8c85c",
+    "warehouse_id": "298d716c-c469-4b43-a898-ee57bb55664a",
+    "ingredient_id": "39198fba-b11e-45c0-862b-b3edfe80285f",
     "quantity": "0.500",
     "unit_cost": "800.00",
     "reason": "Spoiled",
     "note": "Left out overnight",
-    "created_by": "93e94a82-af46-4072-840a-d7b0b532a5f0",
-    "created_at": "2026-10-21T22:20:02.015790Z",
-    "updated_at": "2026-10-21T22:20:02.015803Z"
+    "created_by": "982feb0c-1b3e-457f-85dd-09f734c2dace",
+    "created_at": "2026-10-21T22:46:38.868124Z",
+    "updated_at": "2026-10-21T22:46:38.868135Z"
   }
 }
 ```
 
 ### List Wastages
 
-`GET /api/kitchen-wastages/` · **Who:** Business admin, branch staff
+`GET /api/kitchen-wastages/` · **Who:** Business admin, manager, inventory manager, warehouse incharge
 
 **Response** `200`:
 
@@ -6419,13 +6453,13 @@ Spoiled or thrown-away stock. `400` if stock is short.
   "current_page": 1,
   "next": null,
   "previous": null,
-  "data": [{"id": "f700ced6-9a35-4e37-83c8-8d9f9c016a1b", "…": "same fields as the Create Wastage response"}]
+  "data": [{"id": "fddebd60-237e-4a3b-87ff-c3cd9dd18801", "…": "same fields as the Create Wastage response"}]
 }
 ```
 
 ### Get Wastage
 
-`GET /api/kitchen-wastages/{id}/` · **Who:** Business admin, branch staff
+`GET /api/kitchen-wastages/{id}/` · **Who:** Business admin, manager, inventory manager, warehouse incharge
 
 **Response** `200`:
 
@@ -6433,13 +6467,13 @@ Spoiled or thrown-away stock. `400` if stock is short.
 {
   "success": true,
   "message": "Data retrieved successfully",
-  "data": {"id": "f700ced6-9a35-4e37-83c8-8d9f9c016a1b", "…": "same fields as the Create Wastage response"}
+  "data": {"id": "fddebd60-237e-4a3b-87ff-c3cd9dd18801", "…": "same fields as the Create Wastage response"}
 }
 ```
 
 ### Create Branch Transfer
 
-`POST /api/branch-transfers/` · **Who:** Business admin, branch staff
+`POST /api/branch-transfers/` · **Who:** Business admin, manager, inventory manager, warehouse incharge
 
 Moves stock between warehouses of the business. `DRAFT` changes nothing; `COMPLETED` moves the stock at once (`400` if the source is short). Each warehouse must belong to its branch.
 
@@ -6447,14 +6481,14 @@ Moves stock between warehouses of the business. `DRAFT` changes nothing; `COMPLE
 
 ```json
 {
-  "from_branch_id": "06cc46af-bd32-44d0-8abb-f1a3d0a0353c",
-  "from_warehouse_id": "b40c47c1-efe0-40cd-a252-7b0c004f72bc",
-  "to_branch_id": "4d22f47f-d9a3-4887-ad3a-9e47003e67ce",
-  "to_warehouse_id": "afcd5c6b-d3db-470d-94f5-a3e5206a5295",
+  "from_branch_id": "165e207a-a417-4943-8137-1660d4a8c85c",
+  "from_warehouse_id": "298d716c-c469-4b43-a898-ee57bb55664a",
+  "to_branch_id": "14b9da8b-eb92-48f6-a7a2-7c04c9cf8f4a",
+  "to_warehouse_id": "99078cb6-5dce-4c97-88e1-3d631a275ca1",
   "transfer_date": "2026-10-22",
   "status": "DRAFT",
   "notes": "Send beef to the airport branch",
-  "items": [{"ingredient_id": "ac394742-8bfa-4041-bfed-39cf0ef692f6", "quantity": "1.000"}]
+  "items": [{"ingredient_id": "39198fba-b11e-45c0-862b-b3edfe80285f", "quantity": "1.000"}]
 }
 ```
 
@@ -6465,41 +6499,41 @@ Moves stock between warehouses of the business. `DRAFT` changes nothing; `COMPLE
   "success": true,
   "message": "Created successfully",
   "data": {
-    "id": "a92563e9-dd02-4365-a8ad-4783c42cdc60",
-    "business": "9ddc5b92-34bc-4a5d-8a1e-fe6c94bfb443",
+    "id": "2a47321c-3195-4915-81d4-32d3efb66609",
+    "business": "0ef8c2f8-0222-4845-ad73-772e92045d8f",
     "transfer_no": "TRF-20261022-0001",
-    "from_branch_id": "06cc46af-bd32-44d0-8abb-f1a3d0a0353c",
-    "from_warehouse_id": "b40c47c1-efe0-40cd-a252-7b0c004f72bc",
-    "to_branch_id": "4d22f47f-d9a3-4887-ad3a-9e47003e67ce",
-    "to_warehouse_id": "afcd5c6b-d3db-470d-94f5-a3e5206a5295",
+    "from_branch_id": "165e207a-a417-4943-8137-1660d4a8c85c",
+    "from_warehouse_id": "298d716c-c469-4b43-a898-ee57bb55664a",
+    "to_branch_id": "14b9da8b-eb92-48f6-a7a2-7c04c9cf8f4a",
+    "to_warehouse_id": "99078cb6-5dce-4c97-88e1-3d631a275ca1",
     "transfer_date": "2026-10-22",
     "status": "DRAFT",
     "notes": "Send beef to the airport branch",
     "items": [
       {
-        "id": "c49de3e0-9d15-4571-8e1f-675ace42306f",
-        "ingredient_id": "ac394742-8bfa-4041-bfed-39cf0ef692f6",
+        "id": "c1704524-2507-4ea2-9e00-889b2a568598",
+        "ingredient_id": "39198fba-b11e-45c0-862b-b3edfe80285f",
         "quantity": "1.000",
         "unit_cost": "800.00",
-        "created_at": "2026-10-21T22:20:02.034236Z",
-        "updated_at": "2026-10-21T22:20:02.034247Z"
+        "created_at": "2026-10-21T22:46:38.883790Z",
+        "updated_at": "2026-10-21T22:46:38.883800Z"
       }
     ],
     "created_by": {
-      "id": "fdc8db59-fe24-46b6-bfef-859481106696",
+      "id": "2e0cffca-c05a-47b7-8274-dab4e8f3236e",
       "username": "owner@example.com",
       "email": "owner@example.com",
       "role": "BUSINESS_ADMIN"
     },
-    "created_at": "2026-10-21T22:20:02.033397Z",
-    "updated_at": "2026-10-21T22:20:02.033408Z"
+    "created_at": "2026-10-21T22:46:38.883009Z",
+    "updated_at": "2026-10-21T22:46:38.883020Z"
   }
 }
 ```
 
 ### List Branch Transfers
 
-`GET /api/branch-transfers/` · **Who:** Business admin, branch staff
+`GET /api/branch-transfers/` · **Who:** Business admin, manager, inventory manager, warehouse incharge
 
 **Response** `200`:
 
@@ -6512,13 +6546,13 @@ Moves stock between warehouses of the business. `DRAFT` changes nothing; `COMPLE
   "current_page": 1,
   "next": null,
   "previous": null,
-  "data": [{"id": "a92563e9-dd02-4365-a8ad-4783c42cdc60", "…": "same fields as the Create Branch Transfer response"}]
+  "data": [{"id": "2a47321c-3195-4915-81d4-32d3efb66609", "…": "same fields as the Create Branch Transfer response"}]
 }
 ```
 
 ### Get Branch Transfer
 
-`GET /api/branch-transfers/{id}/` · **Who:** Business admin, branch staff
+`GET /api/branch-transfers/{id}/` · **Who:** Business admin, manager, inventory manager, warehouse incharge
 
 **Response** `200`:
 
@@ -6526,13 +6560,13 @@ Moves stock between warehouses of the business. `DRAFT` changes nothing; `COMPLE
 {
   "success": true,
   "message": "Data retrieved successfully",
-  "data": {"id": "a92563e9-dd02-4365-a8ad-4783c42cdc60", "…": "same fields as the Create Branch Transfer response"}
+  "data": {"id": "2a47321c-3195-4915-81d4-32d3efb66609", "…": "same fields as the Create Branch Transfer response"}
 }
 ```
 
 ### Update Branch Transfer (PUT)
 
-`PUT /api/branch-transfers/{id}/` · **Who:** Business admin, branch staff
+`PUT /api/branch-transfers/{id}/` · **Who:** Business admin, manager, inventory manager, warehouse incharge
 
 Only drafts can be changed.
 
@@ -6540,14 +6574,14 @@ Only drafts can be changed.
 
 ```json
 {
-  "from_branch_id": "06cc46af-bd32-44d0-8abb-f1a3d0a0353c",
-  "from_warehouse_id": "b40c47c1-efe0-40cd-a252-7b0c004f72bc",
-  "to_branch_id": "4d22f47f-d9a3-4887-ad3a-9e47003e67ce",
-  "to_warehouse_id": "afcd5c6b-d3db-470d-94f5-a3e5206a5295",
+  "from_branch_id": "165e207a-a417-4943-8137-1660d4a8c85c",
+  "from_warehouse_id": "298d716c-c469-4b43-a898-ee57bb55664a",
+  "to_branch_id": "14b9da8b-eb92-48f6-a7a2-7c04c9cf8f4a",
+  "to_warehouse_id": "99078cb6-5dce-4c97-88e1-3d631a275ca1",
   "transfer_date": "2026-10-22",
   "status": "DRAFT",
   "notes": "Send beef to the airport branch",
-  "items": [{"ingredient_id": "ac394742-8bfa-4041-bfed-39cf0ef692f6", "quantity": "1.500"}]
+  "items": [{"ingredient_id": "39198fba-b11e-45c0-862b-b3edfe80285f", "quantity": "1.500"}]
 }
 ```
 
@@ -6558,22 +6592,22 @@ Only drafts can be changed.
   "success": true,
   "message": "Updated successfully",
   "data": {
-    "id": "a92563e9-dd02-4365-a8ad-4783c42cdc60",
-    "from_branch_id": "06cc46af-bd32-44d0-8abb-f1a3d0a0353c",
-    "from_warehouse_id": "b40c47c1-efe0-40cd-a252-7b0c004f72bc",
-    "to_branch_id": "4d22f47f-d9a3-4887-ad3a-9e47003e67ce",
-    "to_warehouse_id": "afcd5c6b-d3db-470d-94f5-a3e5206a5295",
+    "id": "2a47321c-3195-4915-81d4-32d3efb66609",
+    "from_branch_id": "165e207a-a417-4943-8137-1660d4a8c85c",
+    "from_warehouse_id": "298d716c-c469-4b43-a898-ee57bb55664a",
+    "to_branch_id": "14b9da8b-eb92-48f6-a7a2-7c04c9cf8f4a",
+    "to_warehouse_id": "99078cb6-5dce-4c97-88e1-3d631a275ca1",
     "transfer_date": "2026-10-22",
     "status": "DRAFT",
     "notes": "Send beef to the airport branch",
     "items": [
       {
-        "id": "e1a1e5c7-528e-414c-ad4d-c820b993199a",
-        "ingredient_id": "ac394742-8bfa-4041-bfed-39cf0ef692f6",
+        "id": "487cabbb-7951-463c-bf2c-8111c71b83a0",
+        "ingredient_id": "39198fba-b11e-45c0-862b-b3edfe80285f",
         "quantity": "1.500",
         "unit_cost": "800.00",
-        "created_at": "2026-10-21T22:20:02.054699Z",
-        "updated_at": "2026-10-21T22:20:02.054710Z"
+        "created_at": "2026-10-21T22:46:38.902633Z",
+        "updated_at": "2026-10-21T22:46:38.902643Z"
       }
     ],
     "…": "same fields as the Create Branch Transfer response"
@@ -6583,7 +6617,7 @@ Only drafts can be changed.
 
 ### Complete Branch Transfer (PATCH)
 
-`PATCH /api/branch-transfers/{id}/` · **Who:** Business admin, branch staff
+`PATCH /api/branch-transfers/{id}/` · **Who:** Business admin, manager, inventory manager, warehouse incharge
 
 Setting `status: COMPLETED` on a draft moves the stock.
 
@@ -6600,7 +6634,7 @@ Setting `status: COMPLETED` on a draft moves the stock.
   "success": true,
   "message": "Updated successfully",
   "data": {
-    "id": "a92563e9-dd02-4365-a8ad-4783c42cdc60",
+    "id": "2a47321c-3195-4915-81d4-32d3efb66609",
     "transfer_no": "TRF-20261022-0001",
     "status": "COMPLETED",
     "…": "same fields as the Create Branch Transfer response"
@@ -6610,7 +6644,7 @@ Setting `status: COMPLETED` on a draft moves the stock.
 
 ### Delete Branch Transfer
 
-`DELETE /api/branch-transfers/{id}/` · **Who:** Business admin, branch staff
+`DELETE /api/branch-transfers/{id}/` · **Who:** Business admin, manager, inventory manager, warehouse incharge
 
 Completed transfers cannot be deleted.
 
@@ -6624,7 +6658,7 @@ No request body.
 
 ### List Stock Movements
 
-`GET /api/stock-movements/?branch_id=06cc46af-bd32-44d0-8abb-f1a3d0a0353c` · **Who:** Business admin, branch staff
+`GET /api/stock-movements/?branch_id=165e207a-a417-4943-8137-1660d4a8c85c` · **Who:** Business admin, manager, inventory manager, warehouse incharge
 
 Read-only history. `movement_type`: `PURCHASE`, `SALE`, `SALE_RETURN`, `CONSUMPTION`, `WASTAGE`, `TRANSFER_IN`, `TRANSFER_OUT`, `ADJUSTMENT_IN`, `ADJUSTMENT_OUT`. `quantity` and `value` are negative for stock going out.
 
@@ -6649,19 +6683,19 @@ Query parameters:
   "previous": null,
   "data": [
     {
-      "id": "528a262c-2d1b-4c63-b271-70faecc7296e",
-      "branch": {"id": "06cc46af-bd32-44d0-8abb-f1a3d0a0353c", "name": "Gulshan Branch"},
-      "warehouse": {"id": "b40c47c1-efe0-40cd-a252-7b0c004f72bc", "name": "Gulshan Main Store"},
-      "ingredient": {"id": "ac394742-8bfa-4041-bfed-39cf0ef692f6", "name": "Beef mince", "sku": "ING-BEEF", "unit": "kg"},
+      "id": "dfc43a18-0a06-4b92-96aa-376585716df8",
+      "branch": {"id": "165e207a-a417-4943-8137-1660d4a8c85c", "name": "Gulshan Branch"},
+      "warehouse": {"id": "298d716c-c469-4b43-a898-ee57bb55664a", "name": "Gulshan Main Store"},
+      "ingredient": {"id": "39198fba-b11e-45c0-862b-b3edfe80285f", "name": "Beef mince", "sku": "ING-BEEF", "unit": "kg"},
       "movement_type": "TRANSFER_OUT",
       "quantity": "-1.500",
       "unit_cost": "800.00",
       "value": "-1200.00",
       "reference_type": "BranchTransferModel",
-      "reference_id": "a92563e9-dd02-4365-a8ad-4783c42cdc60",
+      "reference_id": "2a47321c-3195-4915-81d4-32d3efb66609",
       "note": "Send beef to the airport branch",
       "created_by_email": "owner@example.com",
-      "created_at": "2026-10-21T22:20:02.062314Z"
+      "created_at": "2026-10-21T22:46:38.909730Z"
     }
   ]
 }
@@ -6669,7 +6703,7 @@ Query parameters:
 
 ### Get Stock Movement
 
-`GET /api/stock-movements/{id}/` · **Who:** Business admin, branch staff
+`GET /api/stock-movements/{id}/` · **Who:** Business admin, manager, inventory manager, warehouse incharge
 
 **Response** `200`:
 
@@ -6677,19 +6711,19 @@ Query parameters:
 {
   "success": true,
   "message": "Data retrieved successfully",
-  "data": {"id": "528a262c-2d1b-4c63-b271-70faecc7296e", "…": "same fields as the List Stock Movements response"}
+  "data": {"id": "dfc43a18-0a06-4b92-96aa-376585716df8", "…": "same fields as the List Stock Movements response"}
 }
 ```
 
 ## Customers and Loyalty
 
-Customers belong to a branch. Business admins and branch staff manage customers; super admins can read.
+Customers belong to a branch. Business admins, managers and cashiers manage customers; super admins can read.
 
 Loyalty is off until a business admin enables it. Customers earn points when an order is fully `PAID` (based on money paid, not on points) and spend them as a `LOYALTY_POINTS` payment ([Pay with Loyalty Points](#pay-with-loyalty-points)). Refunds reverse earned points and return redeemed ones.
 
 ### Get Loyalty Settings
 
-`GET /api/loyalty-settings/` · **Who:** Business admin, staff; super admin with `?business_id=`
+`GET /api/loyalty-settings/` · **Who:** Business admin, manager, cashier; super admin with `?business_id=`
 
 **Response** `200`:
 
@@ -6698,14 +6732,14 @@ Loyalty is off until a business admin enables it. Customers earn points when an 
   "success": true,
   "message": "Data retrieved successfully",
   "data": {
-    "business_id": "9ddc5b92-34bc-4a5d-8a1e-fe6c94bfb443",
+    "business_id": "0ef8c2f8-0222-4845-ad73-772e92045d8f",
     "is_enabled": false,
     "earn_points": 1,
     "earn_per_amount": "100.00",
     "point_value": "1.00",
     "min_redeem_points": 0,
     "max_redeem_percent": 100,
-    "updated_at": "2026-10-21T22:20:02.089842Z"
+    "updated_at": "2026-10-21T22:46:38.934546Z"
   }
 }
 ```
@@ -6775,7 +6809,7 @@ Loyalty is off until a business admin enables it. Customers earn points when an 
 
 ### Create Customer
 
-`POST /api/customers/` · **Who:** Business admin, branch staff
+`POST /api/customers/` · **Who:** Business admin, manager, cashier
 
 Blocked by the plan `customers` limit. `email` and `phone` are unique in the branch. `loyalty_points` is read-only.
 
@@ -6783,7 +6817,7 @@ Blocked by the plan `customers` limit. `email` and `phone` are unique in the bra
 
 ```json
 {
-  "branch_id": "06cc46af-bd32-44d0-8abb-f1a3d0a0353c",
+  "branch_id": "165e207a-a417-4943-8137-1660d4a8c85c",
   "full_name": "Nadia Islam",
   "email": "nadia@example.com",
   "phone": "01555555555",
@@ -6798,22 +6832,22 @@ Blocked by the plan `customers` limit. `email` and `phone` are unique in the bra
   "success": true,
   "message": "Created successfully",
   "data": {
-    "id": "f641a69e-37d5-4dcc-9e16-8ffaba001b51",
-    "branch": {"id": "06cc46af-bd32-44d0-8abb-f1a3d0a0353c", "name": "Gulshan Branch", "…": "Branch object"},
+    "id": "9225566c-fe1d-462c-a881-dbf5c1bfa5a0",
+    "branch": {"id": "165e207a-a417-4943-8137-1660d4a8c85c", "name": "Gulshan Branch", "…": "Branch object"},
     "full_name": "Nadia Islam",
     "email": "nadia@example.com",
     "phone": "01555555555",
     "address": "House 5, Road 11, Banani",
     "loyalty_points": 0,
-    "created_at": "2026-10-21T22:20:02.103048Z",
-    "updated_at": "2026-10-21T22:20:02.103059Z"
+    "created_at": "2026-10-21T22:46:38.947573Z",
+    "updated_at": "2026-10-21T22:46:38.947583Z"
   }
 }
 ```
 
 ### List Customers
 
-`GET /api/customers/` · **Who:** Business admin, branch staff
+`GET /api/customers/` · **Who:** Business admin, manager, cashier
 
 Query parameters:
 
@@ -6834,13 +6868,13 @@ Query parameters:
   "current_page": 1,
   "next": null,
   "previous": null,
-  "data": [{"id": "f641a69e-37d5-4dcc-9e16-8ffaba001b51", "…": "same fields as the Create Customer response"}]
+  "data": [{"id": "9225566c-fe1d-462c-a881-dbf5c1bfa5a0", "…": "same fields as the Create Customer response"}]
 }
 ```
 
 ### Get Customer
 
-`GET /api/customers/{id}/` · **Who:** Business admin, branch staff
+`GET /api/customers/{id}/` · **Who:** Business admin, manager, cashier
 
 **Response** `200`:
 
@@ -6848,13 +6882,13 @@ Query parameters:
 {
   "success": true,
   "message": "Data retrieved successfully",
-  "data": {"id": "f641a69e-37d5-4dcc-9e16-8ffaba001b51", "…": "same fields as the Create Customer response"}
+  "data": {"id": "9225566c-fe1d-462c-a881-dbf5c1bfa5a0", "…": "same fields as the Create Customer response"}
 }
 ```
 
 ### Update Customer (PATCH)
 
-`PATCH /api/customers/{id}/` · **Who:** Business admin, branch staff
+`PATCH /api/customers/{id}/` · **Who:** Business admin, manager, cashier
 
 **Request:**
 
@@ -6869,7 +6903,7 @@ Query parameters:
   "success": true,
   "message": "Updated successfully",
   "data": {
-    "id": "f641a69e-37d5-4dcc-9e16-8ffaba001b51",
+    "id": "9225566c-fe1d-462c-a881-dbf5c1bfa5a0",
     "address": "House 7, Road 11, Banani",
     "…": "same fields as the Create Customer response"
   }
@@ -6878,13 +6912,13 @@ Query parameters:
 
 ### Update Customer (PUT)
 
-`PUT /api/customers/{id}/` · **Who:** Business admin, branch staff
+`PUT /api/customers/{id}/` · **Who:** Business admin, manager, cashier
 
 **Request:**
 
 ```json
 {
-  "branch_id": "06cc46af-bd32-44d0-8abb-f1a3d0a0353c",
+  "branch_id": "165e207a-a417-4943-8137-1660d4a8c85c",
   "full_name": "Nadia Islam",
   "email": "nadia@example.com",
   "phone": "01555555555",
@@ -6899,7 +6933,7 @@ Query parameters:
   "success": true,
   "message": "Updated successfully",
   "data": {
-    "id": "f641a69e-37d5-4dcc-9e16-8ffaba001b51",
+    "id": "9225566c-fe1d-462c-a881-dbf5c1bfa5a0",
     "full_name": "Nadia Islam",
     "email": "nadia@example.com",
     "phone": "01555555555",
@@ -6911,7 +6945,7 @@ Query parameters:
 
 ### Delete Customer
 
-`DELETE /api/customers/{id}/` · **Who:** Business admin, branch staff
+`DELETE /api/customers/{id}/` · **Who:** Business admin, manager, cashier
 
 No request body.
 
@@ -6940,7 +6974,7 @@ No request body.
   "success": true,
   "message": "Loyalty points adjusted",
   "data": {
-    "id": "0bcbc238-c875-4636-a9a8-4e146aa55076",
+    "id": "8a0de712-22d3-45fe-af1c-e6eae8a2e64d",
     "transaction_type": "ADJUSTMENT",
     "points": 50,
     "balance_after": 50,
@@ -6949,14 +6983,14 @@ No request body.
     "payment_id": null,
     "note": "Welcome bonus",
     "created_by_email": "manager@example.com",
-    "created_at": "2026-10-21T22:20:02.139690Z"
+    "created_at": "2026-10-21T22:46:38.984209Z"
   }
 }
 ```
 
 ### Customer Points History
 
-`GET /api/customers/{id}/loyalty-transactions/` · **Who:** Business admin, branch staff
+`GET /api/customers/{id}/loyalty-transactions/` · **Who:** Business admin, manager, cashier
 
 `transaction_type`: `EARN`, `EARN_REVERSAL`, `REDEEM`, `REDEEM_RETURN`, `ADJUSTMENT`. Newest first.
 
@@ -6971,13 +7005,13 @@ No request body.
   "current_page": 1,
   "next": null,
   "previous": null,
-  "data": [{"id": "6e0c8121-f076-48f1-8121-56b8756f832c", "…": "same fields as the Adjust Customer Points response"}]
+  "data": [{"id": "f66d1b5b-642b-4643-bcfa-f639a673c667", "…": "same fields as the Adjust Customer Points response"}]
 }
 ```
 
 ## Reservations
 
-Business admins and branch staff manage reservations; super admins can read. `reservation_date`/`reservation_time` are branch local time; a booking lasts `duration_minutes` (15–720, default 90).
+Business admins, managers and cashiers manage reservations; super admins can read. `reservation_date`/`reservation_time` are branch local time; a booking lasts `duration_minutes` (15–720, default 90).
 
 - A table cannot be in two `PENDING`/`CONFIRMED` reservations that overlap (back-to-back is fine): `400` `{"table_ids": ["Table VIP-1 is reserved on … from 19:30 to 21:00."]}`.
 - Not more than 15 minutes in the past; inside the branch opening hours; total table capacity ≥ `number_of_guests`.
@@ -6985,7 +7019,7 @@ Business admins and branch staff manage reservations; super admins can read. `re
 
 ### Table Availability
 
-`GET /api/reservations/availability/?branch_id=06cc46af-bd32-44d0-8abb-f1a3d0a0353c&date=2026-10-23&time=19%3A30&duration_minutes=90&guests=6` · **Who:** Business admin, branch staff
+`GET /api/reservations/availability/?branch_id=165e207a-a417-4943-8137-1660d4a8c85c&date=2026-10-23&time=19%3A30&duration_minutes=90&guests=6` · **Who:** Business admin, manager, cashier
 
 Which tables are free for a time slot. `duration_minutes` and `guests` are optional.
 
@@ -6996,7 +7030,7 @@ Which tables are free for a time slot. `duration_minutes` and `guests` are optio
   "success": true,
   "message": "Availability retrieved successfully",
   "data": {
-    "branch_id": "06cc46af-bd32-44d0-8abb-f1a3d0a0353c",
+    "branch_id": "165e207a-a417-4943-8137-1660d4a8c85c",
     "time_zone": "Asia/Dhaka",
     "starts_at": "2026-10-23T19:30:00+06:00",
     "ends_at": "2026-10-23T21:00:00+06:00",
@@ -7005,7 +7039,7 @@ Which tables are free for a time slot. `duration_minutes` and `guests` are optio
     "enough_capacity": true,
     "tables": [
       {
-        "id": "26fb5354-144d-4ca1-900b-596dc4def389",
+        "id": "9f72e0be-61ba-4d3a-8958-caef095dedef",
         "table_number": "T1",
         "capacity": 4,
         "table_location": "Indoor",
@@ -7020,15 +7054,15 @@ Which tables are free for a time slot. `duration_minutes` and `guests` are optio
 
 ### Create Reservation
 
-`POST /api/reservations/` · **Who:** Business admin, branch staff
+`POST /api/reservations/` · **Who:** Business admin, manager, cashier
 
 **Request:**
 
 ```json
 {
-  "branch_id": "06cc46af-bd32-44d0-8abb-f1a3d0a0353c",
-  "customer_id": "f641a69e-37d5-4dcc-9e16-8ffaba001b51",
-  "table_ids": ["b81131d8-ed51-4718-ba58-1d6b9d9ed7ee"],
+  "branch_id": "165e207a-a417-4943-8137-1660d4a8c85c",
+  "customer_id": "9225566c-fe1d-462c-a881-dbf5c1bfa5a0",
+  "table_ids": ["449fccf4-7afa-4b80-ac53-a0d5c460cf22"],
   "reservation_date": "2026-10-23",
   "reservation_time": "19:30:00",
   "duration_minutes": 90,
@@ -7058,32 +7092,32 @@ Which tables are free for a time slot. `duration_minutes` and `guests` are optio
   "success": true,
   "message": "Created successfully",
   "data": {
-    "id": "6efc8ef3-c0ea-4bfc-b03d-55fe785e0687",
+    "id": "c762b5d3-162c-43f0-b488-83486ef8cf3e",
     "branch": {
-      "id": "06cc46af-bd32-44d0-8abb-f1a3d0a0353c",
+      "id": "165e207a-a417-4943-8137-1660d4a8c85c",
       "name": "Gulshan Branch",
       "address": "42 Food Street, Dhaka",
       "phone_number": "01700000010",
       "status": "active",
-      "business_id": "9ddc5b92-34bc-4a5d-8a1e-fe6c94bfb443",
+      "business_id": "0ef8c2f8-0222-4845-ad73-772e92045d8f",
       "business_name": "Demo Restaurant"
     },
     "customer": {
-      "id": "f641a69e-37d5-4dcc-9e16-8ffaba001b51",
+      "id": "9225566c-fe1d-462c-a881-dbf5c1bfa5a0",
       "full_name": "Nadia Islam",
       "email": "nadia@example.com",
       "phone": "01555555555",
       "loyalty_points": 50,
-      "branch_id": "06cc46af-bd32-44d0-8abb-f1a3d0a0353c",
+      "branch_id": "165e207a-a417-4943-8137-1660d4a8c85c",
       "branch_name": "Gulshan Branch"
     },
     "tables": [
       {
-        "id": "b81131d8-ed51-4718-ba58-1d6b9d9ed7ee",
+        "id": "449fccf4-7afa-4b80-ac53-a0d5c460cf22",
         "table_number": "VIP-1",
         "capacity": 8,
         "status": "AVAILABLE",
-        "branch_id": "06cc46af-bd32-44d0-8abb-f1a3d0a0353c",
+        "branch_id": "165e207a-a417-4943-8137-1660d4a8c85c",
         "branch_name": "Gulshan Branch"
       }
     ],
@@ -7100,15 +7134,15 @@ Which tables are free for a time slot. `duration_minutes` and `guests` are optio
     "source": "phone",
     "note": "Birthday, window side",
     "order_id": null,
-    "created_at": "2026-10-21T22:20:02.164731Z",
-    "updated_at": "2026-10-21T22:20:02.164740Z"
+    "created_at": "2026-10-21T22:46:39.008624Z",
+    "updated_at": "2026-10-21T22:46:39.008633Z"
   }
 }
 ```
 
 ### List Reservations
 
-`GET /api/reservations/?reservation_date=2026-10-23` · **Who:** Business admin, branch staff
+`GET /api/reservations/?reservation_date=2026-10-23` · **Who:** Business admin, manager, cashier
 
 Query parameters:
 
@@ -7127,13 +7161,13 @@ Query parameters:
   "current_page": 1,
   "next": null,
   "previous": null,
-  "data": [{"id": "6efc8ef3-c0ea-4bfc-b03d-55fe785e0687", "…": "same fields as the Create Reservation response"}]
+  "data": [{"id": "c762b5d3-162c-43f0-b488-83486ef8cf3e", "…": "same fields as the Create Reservation response"}]
 }
 ```
 
 ### Get Reservation
 
-`GET /api/reservations/{id}/` · **Who:** Business admin, branch staff
+`GET /api/reservations/{id}/` · **Who:** Business admin, manager, cashier
 
 **Response** `200`:
 
@@ -7141,13 +7175,13 @@ Query parameters:
 {
   "success": true,
   "message": "Data retrieved successfully",
-  "data": {"id": "6efc8ef3-c0ea-4bfc-b03d-55fe785e0687", "…": "same fields as the Create Reservation response"}
+  "data": {"id": "c762b5d3-162c-43f0-b488-83486ef8cf3e", "…": "same fields as the Create Reservation response"}
 }
 ```
 
 ### Update Reservation (PATCH)
 
-`PATCH /api/reservations/{id}/` · **Who:** Business admin, branch staff
+`PATCH /api/reservations/{id}/` · **Who:** Business admin, manager, cashier
 
 **Request:**
 
@@ -7162,7 +7196,7 @@ Query parameters:
   "success": true,
   "message": "Updated successfully",
   "data": {
-    "id": "6efc8ef3-c0ea-4bfc-b03d-55fe785e0687",
+    "id": "c762b5d3-162c-43f0-b488-83486ef8cf3e",
     "number_of_guests": 7,
     "…": "same fields as the Create Reservation response"
   }
@@ -7171,15 +7205,15 @@ Query parameters:
 
 ### Update Reservation (PUT)
 
-`PUT /api/reservations/{id}/` · **Who:** Business admin, branch staff
+`PUT /api/reservations/{id}/` · **Who:** Business admin, manager, cashier
 
 **Request:**
 
 ```json
 {
-  "branch_id": "06cc46af-bd32-44d0-8abb-f1a3d0a0353c",
-  "customer_id": "f641a69e-37d5-4dcc-9e16-8ffaba001b51",
-  "table_ids": ["b81131d8-ed51-4718-ba58-1d6b9d9ed7ee"],
+  "branch_id": "165e207a-a417-4943-8137-1660d4a8c85c",
+  "customer_id": "9225566c-fe1d-462c-a881-dbf5c1bfa5a0",
+  "table_ids": ["449fccf4-7afa-4b80-ac53-a0d5c460cf22"],
   "reservation_date": "2026-10-23",
   "reservation_time": "20:00:00",
   "duration_minutes": 90,
@@ -7197,7 +7231,7 @@ Query parameters:
   "success": true,
   "message": "Updated successfully",
   "data": {
-    "id": "6efc8ef3-c0ea-4bfc-b03d-55fe785e0687",
+    "id": "c762b5d3-162c-43f0-b488-83486ef8cf3e",
     "reservation_date": "2026-10-23",
     "reservation_time": "20:00:00",
     "duration_minutes": 90,
@@ -7212,7 +7246,7 @@ Query parameters:
 
 ### Mark Reservation as No-Show
 
-`POST /api/reservations/{id}/no-show/` · **Who:** Business admin, branch staff
+`POST /api/reservations/{id}/no-show/` · **Who:** Business admin, manager, cashier
 
 Only `PENDING`/`CONFIRMED` reservations whose start time has passed. Frees the tables.
 
@@ -7225,7 +7259,7 @@ No request body.
   "success": true,
   "message": "Reservation marked as no-show",
   "data": {
-    "id": "38452ec5-4db4-414a-9184-0b9c71e490d8",
+    "id": "2c38b2b8-6541-475f-bf3c-a8ca04463b0d",
     "status": "NO_SHOW",
     "tables": [],
     "…": "same fields as the Create Reservation response"
@@ -7235,7 +7269,7 @@ No request body.
 
 ### Delete Reservation
 
-`DELETE /api/reservations/{id}/` · **Who:** Business admin, branch staff
+`DELETE /api/reservations/{id}/` · **Who:** Business admin, manager, cashier
 
 No request body.
 
@@ -7247,7 +7281,7 @@ No request body.
 
 ## Orders
 
-Business admins and branch staff create and manage orders; super admins can read. Each new order also creates a [kitchen ticket](#kitchen) and takes recipe stock.
+Business admins, managers and cashiers create and manage orders; super admins can read. Each new order also creates a [kitchen ticket](#kitchen) and takes recipe stock.
 
 Pricing (calculated by the server):
 - Line total = (variant price + addons + modifier extras) × quantity. `subtotal` = sum of lines.
@@ -7264,7 +7298,7 @@ Modifiers: each option once; required groups need at least `min_select` (default
 
 ### Create Order
 
-`POST /api/orders/` · **Who:** Business admin, branch staff
+`POST /api/orders/` · **Who:** Business admin, manager, cashier
 
 Blocked by the monthly `sales` limit.
 
@@ -7272,10 +7306,10 @@ Blocked by the monthly `sales` limit.
 
 ```json
 {
-  "branch_id": "06cc46af-bd32-44d0-8abb-f1a3d0a0353c",
-  "customer_id": "f641a69e-37d5-4dcc-9e16-8ffaba001b51",
-  "table_ids": ["26fb5354-144d-4ca1-900b-596dc4def389"],
-  "waiter_id": "92b1b3a2-b869-490b-8c2b-50c93555a203",
+  "branch_id": "165e207a-a417-4943-8137-1660d4a8c85c",
+  "customer_id": "9225566c-fe1d-462c-a881-dbf5c1bfa5a0",
+  "table_ids": ["9f72e0be-61ba-4d3a-8958-caef095dedef"],
+  "waiter_id": "e97a96ea-7726-4784-aa4a-dd478f7b59c7",
   "guest_count": 2,
   "order_type": "DINE_IN",
   "offer_code": "BURGER10",
@@ -7283,14 +7317,14 @@ Blocked by the monthly `sales` limit.
   "notes": "No onion",
   "items": [
     {
-      "menu_item_id": "8ea57832-f55c-49bd-8037-0f04478fa085",
-      "variant_id": "f935d909-6701-4fe9-9f17-3fd7b1472a5b",
+      "menu_item_id": "24ffede7-44d0-47a4-b91b-bb8e6e5446a5",
+      "variant_id": "a517fdc2-1be4-479d-9679-2b46841eca5a",
       "quantity": 2,
       "note": "Well done",
-      "addons": [{"addon_id": "0c71bf99-efdc-4fca-95e1-9ed2e1b14ba4"}],
-      "modifiers": [{"modifier_option_id": "6bb96086-7205-4c44-8ffa-6fbf0daec867"}]
+      "addons": [{"addon_id": "89a27cb4-e0f1-4143-a3d3-e973db136e9b"}],
+      "modifiers": [{"modifier_option_id": "86fd067f-7f09-4703-8452-7608b6d97207"}]
     },
-    {"combo_id": "2f89c387-020c-43ca-aa36-fc54ce6f1027", "quantity": 1}
+    {"combo_id": "7dca1ad2-976f-43d0-8475-0b2681aa8ab0", "quantity": 1}
   ]
 }
 ```
@@ -7319,45 +7353,45 @@ Blocked by the monthly `sales` limit.
   "success": true,
   "message": "Created successfully",
   "data": {
-    "id": "6744625b-c8b7-49fc-b1ff-35bdb18f37e4",
+    "id": "70c4355f-fa86-44dc-b491-41200704ce1d",
     "order_number": "ORD-20261022-0001",
     "branch": {
-      "id": "06cc46af-bd32-44d0-8abb-f1a3d0a0353c",
+      "id": "165e207a-a417-4943-8137-1660d4a8c85c",
       "name": "Gulshan Branch",
       "address": "42 Food Street, Dhaka",
       "phone_number": "01700000010",
       "status": "active",
-      "business_id": "9ddc5b92-34bc-4a5d-8a1e-fe6c94bfb443",
+      "business_id": "0ef8c2f8-0222-4845-ad73-772e92045d8f",
       "business_name": "Demo Restaurant"
     },
     "customer": {
-      "id": "f641a69e-37d5-4dcc-9e16-8ffaba001b51",
+      "id": "9225566c-fe1d-462c-a881-dbf5c1bfa5a0",
       "full_name": "Nadia Islam",
       "email": "nadia@example.com",
       "phone": "01555555555",
       "loyalty_points": 50,
-      "branch_id": "06cc46af-bd32-44d0-8abb-f1a3d0a0353c",
+      "branch_id": "165e207a-a417-4943-8137-1660d4a8c85c",
       "branch_name": "Gulshan Branch"
     },
     "tables": [
       {
-        "id": "26fb5354-144d-4ca1-900b-596dc4def389",
+        "id": "9f72e0be-61ba-4d3a-8958-caef095dedef",
         "table_number": "T1",
         "capacity": 4,
         "status": "OCCUPIED",
-        "branch_id": "06cc46af-bd32-44d0-8abb-f1a3d0a0353c",
+        "branch_id": "165e207a-a417-4943-8137-1660d4a8c85c",
         "branch_name": "Gulshan Branch"
       }
     ],
-    "waiter": {"id": "92b1b3a2-b869-490b-8c2b-50c93555a203", "full_name": "Wasim Waiter", "…": "Staff object"},
+    "waiter": {"id": "e97a96ea-7726-4784-aa4a-dd478f7b59c7", "full_name": "Wasim Waiter", "…": "Staff object"},
     "order_by": {
-      "id": "8f4f4243-99f3-4e14-b723-a92c6935f7a1",
-      "username": "waiter@example.com",
-      "email": "waiter@example.com",
-      "role": "WAITER"
+      "id": "ee413c46-d2df-43aa-a789-df81002434e9",
+      "username": "cashier@example.com",
+      "email": "cashier@example.com",
+      "role": "CASHIER"
     },
     "offer": {
-      "id": "53fbe9fc-8df3-477f-81c6-2fa70baa5350",
+      "id": "a4cafe41-0018-4d15-a28d-b1e4438daef0",
       "title": "Burger Week",
       "code": "BURGER10",
       "discount_type": "percent",
@@ -7378,9 +7412,9 @@ Blocked by the monthly `sales` limit.
     "notes": "No onion",
     "items": [
       {
-        "id": "aa1dbc97-a5b8-42e1-b9fb-83c4f11ddbb6",
-        "menu_item": "8ea57832-f55c-49bd-8037-0f04478fa085",
-        "variant": "f935d909-6701-4fe9-9f17-3fd7b1472a5b",
+        "id": "aa5ae810-ea60-408d-a552-1e7e9b702bae",
+        "menu_item": "24ffede7-44d0-47a4-b91b-bb8e6e5446a5",
+        "variant": "a517fdc2-1be4-479d-9679-2b46841eca5a",
         "combo": null,
         "item_name": "Classic Beef Burger - Regular",
         "quantity": 2,
@@ -7390,39 +7424,39 @@ Blocked by the monthly `sales` limit.
         "note": "Well done",
         "addons": [
           {
-            "id": "8197f343-4e9d-460e-8d98-d75a4e32457b",
-            "addon": "0c71bf99-efdc-4fca-95e1-9ed2e1b14ba4",
+            "id": "dcf73f9c-aa96-48cb-b963-a723c566932f",
+            "addon": "89a27cb4-e0f1-4143-a3d3-e973db136e9b",
             "name": "Extra Cheese",
             "price": "40.00",
-            "created_at": "2026-10-21T22:20:02.267951Z",
-            "updated_at": "2026-10-21T22:20:02.267961Z"
+            "created_at": "2026-10-21T22:46:39.113685Z",
+            "updated_at": "2026-10-21T22:46:39.113694Z"
           }
         ],
         "modifiers": [
           {
-            "id": "8262e6f3-444c-45a4-92eb-66f6d1bfe706",
-            "modifier_option": "6bb96086-7205-4c44-8ffa-6fbf0daec867",
+            "id": "198dd026-1dd8-41a8-8a2c-9dedc973e922",
+            "modifier_option": "86fd067f-7f09-4703-8452-7608b6d97207",
             "group_name": "Spice level",
             "name": "Hot",
             "extra_price": "10.00",
-            "created_at": "2026-10-21T22:20:02.268227Z",
-            "updated_at": "2026-10-21T22:20:02.268235Z"
+            "created_at": "2026-10-21T22:46:39.113960Z",
+            "updated_at": "2026-10-21T22:46:39.113968Z"
           }
         ],
-        "created_at": "2026-10-21T22:20:02.267613Z",
-        "updated_at": "2026-10-21T22:20:02.267624Z"
+        "created_at": "2026-10-21T22:46:39.113367Z",
+        "updated_at": "2026-10-21T22:46:39.113378Z"
       }
     ],
     "payments": [],
-    "created_at": "2026-10-21T22:20:02.265996Z",
-    "updated_at": "2026-10-21T22:20:02.272385Z"
+    "created_at": "2026-10-21T22:46:39.111734Z",
+    "updated_at": "2026-10-21T22:46:39.117356Z"
   }
 }
 ```
 
 ### List Orders
 
-`GET /api/orders/?branch_id=06cc46af-bd32-44d0-8abb-f1a3d0a0353c` · **Who:** Business admin, branch staff, super admin
+`GET /api/orders/?branch_id=165e207a-a417-4943-8137-1660d4a8c85c` · **Who:** Business admin, manager, cashier, super admin
 
 Query parameters:
 
@@ -7444,13 +7478,13 @@ Query parameters:
   "current_page": 1,
   "next": null,
   "previous": null,
-  "data": [{"id": "6744625b-c8b7-49fc-b1ff-35bdb18f37e4", "…": "same fields as the Create Order response"}]
+  "data": [{"id": "70c4355f-fa86-44dc-b491-41200704ce1d", "…": "same fields as the Create Order response"}]
 }
 ```
 
 ### Get Order
 
-`GET /api/orders/{id}/` · **Who:** Business admin, branch staff, super admin
+`GET /api/orders/{id}/` · **Who:** Business admin, manager, cashier, super admin
 
 **Response** `200`:
 
@@ -7458,13 +7492,13 @@ Query parameters:
 {
   "success": true,
   "message": "Data retrieved successfully",
-  "data": {"id": "6744625b-c8b7-49fc-b1ff-35bdb18f37e4", "…": "same fields as the Create Order response"}
+  "data": {"id": "70c4355f-fa86-44dc-b491-41200704ce1d", "…": "same fields as the Create Order response"}
 }
 ```
 
 ### Update Order (PATCH)
 
-`PATCH /api/orders/{id}/` · **Who:** Business admin, branch staff
+`PATCH /api/orders/{id}/` · **Who:** Business admin, manager, cashier
 
 Sending `items` replaces all lines (and recalculates totals, stock and the kitchen ticket); omit it to change only other fields. `table_ids` replaces the tables. `paid_amount` cannot be sent; use payments. A change that makes `payable_amount` lower than what is paid returns `400`.
 
@@ -7481,7 +7515,7 @@ Sending `items` replaces all lines (and recalculates totals, stock and the kitch
   "success": true,
   "message": "Updated successfully",
   "data": {
-    "id": "6744625b-c8b7-49fc-b1ff-35bdb18f37e4",
+    "id": "70c4355f-fa86-44dc-b491-41200704ce1d",
     "notes": "No onion, extra napkins",
     "…": "same fields as the Create Order response"
   }
@@ -7490,30 +7524,30 @@ Sending `items` replaces all lines (and recalculates totals, stock and the kitch
 
 ### Update Order (PUT)
 
-`PUT /api/orders/{id}/` · **Who:** Business admin, branch staff
+`PUT /api/orders/{id}/` · **Who:** Business admin, manager, cashier
 
 **Request:**
 
 ```json
 {
-  "branch_id": "06cc46af-bd32-44d0-8abb-f1a3d0a0353c",
-  "customer_id": "f641a69e-37d5-4dcc-9e16-8ffaba001b51",
-  "table_ids": ["26fb5354-144d-4ca1-900b-596dc4def389"],
-  "waiter_id": "92b1b3a2-b869-490b-8c2b-50c93555a203",
+  "branch_id": "165e207a-a417-4943-8137-1660d4a8c85c",
+  "customer_id": "9225566c-fe1d-462c-a881-dbf5c1bfa5a0",
+  "table_ids": ["9f72e0be-61ba-4d3a-8958-caef095dedef"],
+  "waiter_id": "e97a96ea-7726-4784-aa4a-dd478f7b59c7",
   "guest_count": 2,
   "order_type": "DINE_IN",
   "offer_code": "BURGER10",
   "notes": "No onion, extra napkins",
   "items": [
     {
-      "menu_item_id": "8ea57832-f55c-49bd-8037-0f04478fa085",
-      "variant_id": "f935d909-6701-4fe9-9f17-3fd7b1472a5b",
+      "menu_item_id": "24ffede7-44d0-47a4-b91b-bb8e6e5446a5",
+      "variant_id": "a517fdc2-1be4-479d-9679-2b46841eca5a",
       "quantity": 2,
       "note": "Well done",
-      "addons": [{"addon_id": "0c71bf99-efdc-4fca-95e1-9ed2e1b14ba4"}],
-      "modifiers": [{"modifier_option_id": "6bb96086-7205-4c44-8ffa-6fbf0daec867"}]
+      "addons": [{"addon_id": "89a27cb4-e0f1-4143-a3d3-e973db136e9b"}],
+      "modifiers": [{"modifier_option_id": "86fd067f-7f09-4703-8452-7608b6d97207"}]
     },
-    {"combo_id": "2f89c387-020c-43ca-aa36-fc54ce6f1027", "quantity": 1}
+    {"combo_id": "7dca1ad2-976f-43d0-8475-0b2681aa8ab0", "quantity": 1}
   ]
 }
 ```
@@ -7525,15 +7559,15 @@ Sending `items` replaces all lines (and recalculates totals, stock and the kitch
   "success": true,
   "message": "Updated successfully",
   "data": {
-    "id": "6744625b-c8b7-49fc-b1ff-35bdb18f37e4",
+    "id": "70c4355f-fa86-44dc-b491-41200704ce1d",
     "guest_count": 2,
     "order_type": "DINE_IN",
     "notes": "No onion, extra napkins",
     "items": [
       {
-        "id": "60dc6ffd-b0cb-4e9f-bf5b-96aec76135f7",
-        "menu_item": "8ea57832-f55c-49bd-8037-0f04478fa085",
-        "variant": "f935d909-6701-4fe9-9f17-3fd7b1472a5b",
+        "id": "488197b2-7975-4b8d-9906-c3b7f5cf413b",
+        "menu_item": "24ffede7-44d0-47a4-b91b-bb8e6e5446a5",
+        "variant": "a517fdc2-1be4-479d-9679-2b46841eca5a",
         "combo": null,
         "item_name": "Classic Beef Burger - Regular",
         "quantity": 2,
@@ -7543,27 +7577,27 @@ Sending `items` replaces all lines (and recalculates totals, stock and the kitch
         "note": "Well done",
         "addons": [
           {
-            "id": "2a543eff-8e85-4eae-98e2-0ea2806d95a9",
-            "addon": "0c71bf99-efdc-4fca-95e1-9ed2e1b14ba4",
+            "id": "e9505183-066f-4a44-947e-fff68d2e992e",
+            "addon": "89a27cb4-e0f1-4143-a3d3-e973db136e9b",
             "name": "Extra Cheese",
             "price": "40.00",
-            "created_at": "2026-10-21T22:20:02.377216Z",
-            "updated_at": "2026-10-21T22:20:02.377225Z"
+            "created_at": "2026-10-21T22:46:39.223547Z",
+            "updated_at": "2026-10-21T22:46:39.223556Z"
           }
         ],
         "modifiers": [
           {
-            "id": "25fc39b3-fccc-4a7a-b513-d0b4425532bc",
-            "modifier_option": "6bb96086-7205-4c44-8ffa-6fbf0daec867",
+            "id": "13cbab84-fa84-467f-8d20-84cdb8ef2b8b",
+            "modifier_option": "86fd067f-7f09-4703-8452-7608b6d97207",
             "group_name": "Spice level",
             "name": "Hot",
             "extra_price": "10.00",
-            "created_at": "2026-10-21T22:20:02.377418Z",
-            "updated_at": "2026-10-21T22:20:02.377427Z"
+            "created_at": "2026-10-21T22:46:39.223744Z",
+            "updated_at": "2026-10-21T22:46:39.223752Z"
           }
         ],
-        "created_at": "2026-10-21T22:20:02.376974Z",
-        "updated_at": "2026-10-21T22:20:02.376986Z"
+        "created_at": "2026-10-21T22:46:39.223311Z",
+        "updated_at": "2026-10-21T22:46:39.223321Z"
       }
     ],
     "…": "same fields as the Create Order response"
@@ -7573,7 +7607,7 @@ Sending `items` replaces all lines (and recalculates totals, stock and the kitch
 
 ### Seat a Reservation
 
-`POST /api/orders/` · **Who:** Business admin, branch staff
+`POST /api/orders/` · **Who:** Business admin, manager, cashier
 
 Create the order with `reservation_id` when the guest arrives. Tables, customer and guest count default from the reservation, which becomes `COMPLETED`. The reservation must be in the branch and `PENDING`/`CONFIRMED`.
 
@@ -7581,10 +7615,10 @@ Create the order with `reservation_id` when the guest arrives. Tables, customer 
 
 ```json
 {
-  "branch_id": "06cc46af-bd32-44d0-8abb-f1a3d0a0353c",
-  "reservation_id": "6efc8ef3-c0ea-4bfc-b03d-55fe785e0687",
+  "branch_id": "165e207a-a417-4943-8137-1660d4a8c85c",
+  "reservation_id": "c762b5d3-162c-43f0-b488-83486ef8cf3e",
   "order_type": "DINE_IN",
-  "items": [{"menu_item_id": "0f353df3-3aa7-410b-bf7c-388e730d97dd", "quantity": 6}]
+  "items": [{"menu_item_id": "17939b30-6c4d-4caf-ae81-4436770c3e82", "quantity": 6}]
 }
 ```
 
@@ -7595,10 +7629,10 @@ Create the order with `reservation_id` when the guest arrives. Tables, customer 
   "success": true,
   "message": "Created successfully",
   "data": {
-    "id": "df858351-0394-4390-bb67-677f23d27ab2",
+    "id": "fd3e4799-d430-4ea1-8f16-bdc1b48749bd",
     "order_number": "ORD-20261022-0002",
     "reservation": {
-      "id": "6efc8ef3-c0ea-4bfc-b03d-55fe785e0687",
+      "id": "c762b5d3-162c-43f0-b488-83486ef8cf3e",
       "status": "COMPLETED",
       "guest_name": null,
       "guest_phone": null,
@@ -7607,21 +7641,21 @@ Create the order with `reservation_id` when the guest arrives. Tables, customer 
     },
     "tables": [
       {
-        "id": "b81131d8-ed51-4718-ba58-1d6b9d9ed7ee",
+        "id": "449fccf4-7afa-4b80-ac53-a0d5c460cf22",
         "table_number": "VIP-1",
         "capacity": 8,
         "status": "OCCUPIED",
-        "branch_id": "06cc46af-bd32-44d0-8abb-f1a3d0a0353c",
+        "branch_id": "165e207a-a417-4943-8137-1660d4a8c85c",
         "branch_name": "Gulshan Branch"
       }
     ],
     "customer": {
-      "id": "f641a69e-37d5-4dcc-9e16-8ffaba001b51",
+      "id": "9225566c-fe1d-462c-a881-dbf5c1bfa5a0",
       "full_name": "Nadia Islam",
       "email": "nadia@example.com",
       "phone": "01555555555",
       "loyalty_points": 11,
-      "branch_id": "06cc46af-bd32-44d0-8abb-f1a3d0a0353c",
+      "branch_id": "165e207a-a417-4943-8137-1660d4a8c85c",
       "branch_name": "Gulshan Branch"
     },
     "guest_count": 6,
@@ -7632,7 +7666,7 @@ Create the order with `reservation_id` when the guest arrives. Tables, customer 
 
 ### Release Order Table
 
-`POST /api/orders/{id}/release-table/` · **Who:** Business admin, branch staff
+`POST /api/orders/{id}/release-table/` · **Who:** Business admin, manager, cashier
 
 Frees the order's tables after the guests leave. `400` if the order has no table; a table used by another open order stays occupied.
 
@@ -7645,8 +7679,8 @@ No request body.
   "success": true,
   "message": "Tables released successfully",
   "data": {
-    "order_id": "6744625b-c8b7-49fc-b1ff-35bdb18f37e4",
-    "table_ids": ["26fb5354-144d-4ca1-900b-596dc4def389"],
+    "order_id": "70c4355f-fa86-44dc-b491-41200704ce1d",
+    "table_ids": ["9f72e0be-61ba-4d3a-8958-caef095dedef"],
     "table_status": "AVAILABLE"
   }
 }
@@ -7654,7 +7688,7 @@ No request body.
 
 ### Delete Order
 
-`DELETE /api/orders/{id}/` · **Who:** Business admin, branch staff
+`DELETE /api/orders/{id}/` · **Who:** Business admin, manager, cashier
 
 Deletes its payments and kitchen ticket, returns stock and loyalty points, and frees its tables.
 
@@ -7668,7 +7702,7 @@ No request body.
 
 ### Get Receipt
 
-`GET /api/orders/{id}/receipt/` · **Who:** Anyone who can see the order
+`GET /api/orders/{id}/receipt/` · **Who:** Business admin, manager, cashier, super admin
 
 Receipt data for the frontend to print, paid or not (works as a pre-bill). Times in branch local time; only completed payments; `loyalty` is `null` without a customer.
 
@@ -7691,8 +7725,8 @@ Receipt data for the frontend to print, paid or not (works as a pre-bill). Times
     "branch": {"name": "Gulshan Branch", "address": "42 Food Street, Dhaka", "phone_number": "01700000010"},
     "currency": {"code": "BDT", "name": "Bangladeshi Taka", "symbol": "৳"},
     "time_zone": "Asia/Dhaka",
-    "ordered_at": "2026-10-22T04:20:02.265996+06:00",
-    "printed_at": "2026-10-22T04:20:02.485847+06:00",
+    "ordered_at": "2026-10-22T04:46:39.111734+06:00",
+    "printed_at": "2026-10-22T04:46:39.329978+06:00",
     "order_type": "DINE_IN",
     "order_type_display": "Dine In",
     "tables": ["T1"],
@@ -7728,7 +7762,7 @@ Receipt data for the frontend to print, paid or not (works as a pre-bill). Times
         "amount": "100.00",
         "loyalty_points": null,
         "transaction_reference": "POS-7781",
-        "paid_at": "2026-10-22T04:20:02.441675+06:00"
+        "paid_at": "2026-10-22T04:46:39.284792+06:00"
       }
     ],
     "loyalty": {"points_earned": 11, "points_redeemed": 50, "points_balance": 11},
@@ -7739,7 +7773,7 @@ Receipt data for the frontend to print, paid or not (works as a pre-bill). Times
 
 ### Print Receipt (HTML)
 
-`GET /api/orders/{id}/receipt/print/` · **Who:** Anyone who can see the order
+`GET /api/orders/{id}/receipt/print/` · **Who:** Business admin, manager, cashier, super admin
 
 A printable page (80 mm thermal width, also fine on A4). Load it with the `Authorization` header, e.g. into an iframe, and call `print()`.
 
@@ -7757,7 +7791,7 @@ A printable page (80 mm thermal width, also fine on A4). Load it with the `Autho
 
 ### Email Receipt
 
-`POST /api/orders/{id}/receipt/email/` · **Who:** Business admin, branch staff
+`POST /api/orders/{id}/receipt/email/` · **Who:** Business admin, manager, cashier
 
 Body `{"email": "…"}` is optional; without it the receipt goes to the customer's email (`400` if they have none). `503` if the mail server fails.
 
@@ -7771,17 +7805,17 @@ No request body.
 
 ## Payments
 
-Money received for an order; one order can have several (split payments). Business admins and branch staff manage payments; super admins can read. Only `COMPLETED` payments count toward `paid_amount`; they can never exceed `payable_amount`. Payments do not free tables.
+Money received for an order; one order can have several (split payments). Business admins, managers and cashiers manage payments; super admins can read. Only `COMPLETED` payments count toward `paid_amount`; they can never exceed `payable_amount`. Payments do not free tables.
 
 ### Create Payment
 
-`POST /api/payments/` · **Who:** Business admin, branch staff
+`POST /api/payments/` · **Who:** Business admin, manager, cashier
 
 **Request:**
 
 ```json
 {
-  "order_id": "6744625b-c8b7-49fc-b1ff-35bdb18f37e4",
+  "order_id": "70c4355f-fa86-44dc-b491-41200704ce1d",
   "amount": "1005.00",
   "payment_method": "CASH",
   "status": "COMPLETED",
@@ -7804,33 +7838,33 @@ Money received for an order; one order can have several (split payments). Busine
   "success": true,
   "message": "Created successfully",
   "data": {
-    "id": "5e329dc6-973f-4ada-9c76-cd4de6395758",
-    "order_id": "6744625b-c8b7-49fc-b1ff-35bdb18f37e4",
+    "id": "a12a80e8-6d51-4608-8dc1-ddcd67af8394",
+    "order_id": "70c4355f-fa86-44dc-b491-41200704ce1d",
     "order_number": "ORD-20261022-0001",
-    "branch_id": "06cc46af-bd32-44d0-8abb-f1a3d0a0353c",
+    "branch_id": "165e207a-a417-4943-8137-1660d4a8c85c",
     "amount": "1005.00",
     "payment_method": "CASH",
     "loyalty_points": 0,
     "status": "COMPLETED",
     "transaction_reference": "",
     "notes": "Cash at counter",
-    "received_by": "a9c1397c-8e6b-41fb-a351-e2c040b873bc",
-    "created_at": "2026-10-21T22:20:02.432473Z",
-    "updated_at": "2026-10-21T22:20:02.432486Z"
+    "received_by": "ee413c46-d2df-43aa-a789-df81002434e9",
+    "created_at": "2026-10-21T22:46:39.275742Z",
+    "updated_at": "2026-10-21T22:46:39.275753Z"
   }
 }
 ```
 
 ### Pay with Loyalty Points
 
-`POST /api/payments/` · **Who:** Business admin, branch staff
+`POST /api/payments/` · **Who:** Business admin, manager, cashier
 
 `amount` = `loyalty_points` × `point_value` (a sent amount is ignored). Needs loyalty enabled, a customer on the order with enough points, `min_redeem_points` and `max_redeem_percent`. Refunding or deleting it returns the points. Only `status` and `notes` can change.
 
 **Request:**
 
 ```json
-{"order_id": "6744625b-c8b7-49fc-b1ff-35bdb18f37e4", "payment_method": "LOYALTY_POINTS", "loyalty_points": 50}
+{"order_id": "70c4355f-fa86-44dc-b491-41200704ce1d", "payment_method": "LOYALTY_POINTS", "loyalty_points": 50}
 ```
 
 **Response** `201`:
@@ -7840,7 +7874,7 @@ Money received for an order; one order can have several (split payments). Busine
   "success": true,
   "message": "Created successfully",
   "data": {
-    "id": "6a088a14-9041-4bf6-9172-1ce04b0a6435",
+    "id": "625abd6d-5c72-4230-be5a-175f553075b9",
     "amount": "50.00",
     "loyalty_points": 50,
     "payment_method": "LOYALTY_POINTS",
@@ -7852,7 +7886,7 @@ Money received for an order; one order can have several (split payments). Busine
 
 ### List Payments
 
-`GET /api/payments/?order_id=6744625b-c8b7-49fc-b1ff-35bdb18f37e4` · **Who:** Business admin, branch staff, super admin
+`GET /api/payments/?order_id=70c4355f-fa86-44dc-b491-41200704ce1d` · **Who:** Business admin, manager, cashier, super admin
 
 Query parameters:
 
@@ -7872,13 +7906,13 @@ Query parameters:
   "current_page": 1,
   "next": null,
   "previous": null,
-  "data": [{"id": "56e46da9-a849-4b93-9a73-5ad20b284c73", "…": "same fields as the Create Payment response"}]
+  "data": [{"id": "ccaaba10-95bc-469f-8ed3-df23ec2ee244", "…": "same fields as the Create Payment response"}]
 }
 ```
 
 ### Get Payment
 
-`GET /api/payments/{id}/` · **Who:** Business admin, branch staff, super admin
+`GET /api/payments/{id}/` · **Who:** Business admin, manager, cashier, super admin
 
 **Response** `200`:
 
@@ -7886,13 +7920,13 @@ Query parameters:
 {
   "success": true,
   "message": "Data retrieved successfully",
-  "data": {"id": "5e329dc6-973f-4ada-9c76-cd4de6395758", "…": "same fields as the Create Payment response"}
+  "data": {"id": "a12a80e8-6d51-4608-8dc1-ddcd67af8394", "…": "same fields as the Create Payment response"}
 }
 ```
 
 ### Update Payment (PATCH)
 
-`PATCH /api/payments/{id}/` · **Who:** Business admin, branch staff
+`PATCH /api/payments/{id}/` · **Who:** Business admin, manager, cashier
 
 Example: confirm a pending card payment. To refund, set `status: REFUNDED`.
 
@@ -7909,7 +7943,7 @@ Example: confirm a pending card payment. To refund, set `status: REFUNDED`.
   "success": true,
   "message": "Updated successfully",
   "data": {
-    "id": "56e46da9-a849-4b93-9a73-5ad20b284c73",
+    "id": "ccaaba10-95bc-469f-8ed3-df23ec2ee244",
     "status": "COMPLETED",
     "…": "same fields as the Create Payment response"
   }
@@ -7918,13 +7952,13 @@ Example: confirm a pending card payment. To refund, set `status: REFUNDED`.
 
 ### Update Payment (PUT)
 
-`PUT /api/payments/{id}/` · **Who:** Business admin, branch staff
+`PUT /api/payments/{id}/` · **Who:** Business admin, manager, cashier
 
 **Request:**
 
 ```json
 {
-  "order_id": "6744625b-c8b7-49fc-b1ff-35bdb18f37e4",
+  "order_id": "70c4355f-fa86-44dc-b491-41200704ce1d",
   "amount": "1005.00",
   "payment_method": "CASH",
   "status": "COMPLETED",
@@ -7940,8 +7974,8 @@ Example: confirm a pending card payment. To refund, set `status: REFUNDED`.
   "success": true,
   "message": "Updated successfully",
   "data": {
-    "id": "5e329dc6-973f-4ada-9c76-cd4de6395758",
-    "order_id": "6744625b-c8b7-49fc-b1ff-35bdb18f37e4",
+    "id": "a12a80e8-6d51-4608-8dc1-ddcd67af8394",
+    "order_id": "70c4355f-fa86-44dc-b491-41200704ce1d",
     "amount": "1005.00",
     "payment_method": "CASH",
     "status": "COMPLETED",
@@ -7954,7 +7988,7 @@ Example: confirm a pending card payment. To refund, set `status: REFUNDED`.
 
 ### Delete Payment
 
-`DELETE /api/payments/{id}/` · **Who:** Business admin, branch staff
+`DELETE /api/payments/{id}/` · **Who:** Business admin, manager, cashier
 
 Removes the record and recalculates the order. Use `status: REFUNDED` to keep history instead.
 
@@ -7968,13 +8002,13 @@ No request body.
 
 ## Kitchen
 
-Each order gets one kitchen ticket automatically, and each order line a ticket item. Status changes flow back to the order lines (`kitchen_status`). Business admins and branch staff work the kitchen; super admins can read.
+Each order gets one kitchen ticket automatically, and each order line a ticket item. Status changes flow back to the order lines (`kitchen_status`). Business admins, managers and kitchen staff work the kitchen; super admins can read.
 
 Ticket status: `NEW` → `ACCEPTED` → `IN_PROGRESS` → `READY` → `SERVED` (or `CANCELLED`). Item status: `PENDING` → `PREPARING` → `READY` → `SERVED` (or `CANCELLED`). Action bodies take an optional `note`. Cancelling items gives their stock back.
 
 ### List Kitchen Tickets
 
-`GET /api/kitchen-tickets/?branch_id=06cc46af-bd32-44d0-8abb-f1a3d0a0353c` · **Who:** Business admin, branch staff, super admin
+`GET /api/kitchen-tickets/?branch_id=165e207a-a417-4943-8137-1660d4a8c85c` · **Who:** Business admin, manager, kitchen, super admin
 
 Query parameters:
 
@@ -7996,49 +8030,49 @@ Query parameters:
   "previous": null,
   "data": [
     {
-      "id": "8418aaf6-0bce-4f01-bcd3-53fe4d6424b8",
-      "order_id": "6744625b-c8b7-49fc-b1ff-35bdb18f37e4",
+      "id": "5af63c11-95a4-40af-a180-e8a9812398d9",
+      "order_id": "70c4355f-fa86-44dc-b491-41200704ce1d",
       "order_number": "ORD-20261022-0001",
-      "business": "9ddc5b92-34bc-4a5d-8a1e-fe6c94bfb443",
+      "business": "0ef8c2f8-0222-4845-ad73-772e92045d8f",
       "branch": {
-        "id": "06cc46af-bd32-44d0-8abb-f1a3d0a0353c",
+        "id": "165e207a-a417-4943-8137-1660d4a8c85c",
         "name": "Gulshan Branch",
         "address": "42 Food Street, Dhaka",
         "phone_number": "01700000010",
         "status": "active",
-        "business_id": "9ddc5b92-34bc-4a5d-8a1e-fe6c94bfb443",
+        "business_id": "0ef8c2f8-0222-4845-ad73-772e92045d8f",
         "business_name": "Demo Restaurant"
       },
       "ticket_number": "KIT-20261022-0001",
       "status": "NEW",
       "priority": "NORMAL",
-      "received_at": "2026-10-21T22:20:02.274979Z",
+      "received_at": "2026-10-21T22:46:39.119833Z",
       "accepted_at": null,
       "ready_at": null,
       "served_at": null,
       "notes": null,
       "items": [
         {
-          "id": "de5a0941-0ce5-45cb-92e6-4656a3c6d001",
-          "order_item_id": "60dc6ffd-b0cb-4e9f-bf5b-96aec76135f7",
+          "id": "cf86895a-225e-4994-ac1a-e0e3013d92b5",
+          "order_item_id": "488197b2-7975-4b8d-9906-c3b7f5cf413b",
           "item_name": "Classic Beef Burger - Regular",
           "quantity": 2,
           "status": "PENDING",
-          "addons": [{"id": "2a543eff-8e85-4eae-98e2-0ea2806d95a9", "name": "Extra Cheese"}],
-          "modifiers": [{"id": "25fc39b3-fccc-4a7a-b513-d0b4425532bc", "group_name": "Spice level", "name": "Hot"}],
+          "addons": [{"id": "e9505183-066f-4a44-947e-fff68d2e992e", "name": "Extra Cheese"}],
+          "modifiers": [{"id": "13cbab84-fa84-467f-8d20-84cdb8ef2b8b", "group_name": "Spice level", "name": "Hot"}],
           "started_at": null,
           "ready_at": null,
           "served_at": null,
           "note": "Well done",
           "assignments": [],
           "status_logs": [],
-          "created_at": "2026-10-21T22:20:02.384014Z",
-          "updated_at": "2026-10-21T22:20:02.384029Z"
+          "created_at": "2026-10-21T22:46:39.229872Z",
+          "updated_at": "2026-10-21T22:46:39.229883Z"
         }
       ],
       "assignments": [],
-      "created_at": "2026-10-21T22:20:02.275104Z",
-      "updated_at": "2026-10-21T22:20:02.391110Z"
+      "created_at": "2026-10-21T22:46:39.119951Z",
+      "updated_at": "2026-10-21T22:46:39.232453Z"
     }
   ]
 }
@@ -8046,7 +8080,7 @@ Query parameters:
 
 ### Get Kitchen Ticket
 
-`GET /api/kitchen-tickets/{id}/` · **Who:** Business admin, branch staff, super admin
+`GET /api/kitchen-tickets/{id}/` · **Who:** Business admin, manager, kitchen, super admin
 
 **Response** `200`:
 
@@ -8054,13 +8088,13 @@ Query parameters:
 {
   "success": true,
   "message": "Data retrieved successfully",
-  "data": {"id": "8418aaf6-0bce-4f01-bcd3-53fe4d6424b8", "…": "same fields as the List Kitchen Tickets response"}
+  "data": {"id": "5af63c11-95a4-40af-a180-e8a9812398d9", "…": "same fields as the List Kitchen Tickets response"}
 }
 ```
 
 ### Update Kitchen Ticket (PATCH)
 
-`PATCH /api/kitchen-tickets/{id}/` · **Who:** Business admin, branch staff
+`PATCH /api/kitchen-tickets/{id}/` · **Who:** Business admin, manager, kitchen
 
 Only `priority` (`LOW`, `NORMAL`, `HIGH`, `URGENT`) and `notes`.
 
@@ -8077,7 +8111,7 @@ Only `priority` (`LOW`, `NORMAL`, `HIGH`, `URGENT`) and `notes`.
   "success": true,
   "message": "Updated successfully",
   "data": {
-    "id": "8418aaf6-0bce-4f01-bcd3-53fe4d6424b8",
+    "id": "5af63c11-95a4-40af-a180-e8a9812398d9",
     "priority": "HIGH",
     "notes": "Birthday table",
     "…": "same fields as the List Kitchen Tickets response"
@@ -8087,7 +8121,7 @@ Only `priority` (`LOW`, `NORMAL`, `HIGH`, `URGENT`) and `notes`.
 
 ### Create Kitchen Ticket (Not Allowed)
 
-`POST /api/kitchen-tickets/` · **Who:** Business admin, branch staff
+`POST /api/kitchen-tickets/` · **Who:** Business admin, manager, kitchen
 
 Tickets are only created by orders.
 
@@ -8101,7 +8135,7 @@ No request body.
 
 ### Accept Kitchen Ticket
 
-`POST /api/kitchen-tickets/{id}/accept/` · **Who:** Business admin, branch staff
+`POST /api/kitchen-tickets/{id}/accept/` · **Who:** Business admin, manager, kitchen
 
 **Request:**
 
@@ -8116,9 +8150,9 @@ No request body.
   "success": true,
   "message": "Kitchen ticket updated successfully",
   "data": {
-    "id": "8418aaf6-0bce-4f01-bcd3-53fe4d6424b8",
+    "id": "5af63c11-95a4-40af-a180-e8a9812398d9",
     "status": "ACCEPTED",
-    "accepted_at": "2026-10-21T22:20:02.567584Z",
+    "accepted_at": "2026-10-21T22:46:39.412105Z",
     "…": "same fields as the List Kitchen Tickets response"
   }
 }
@@ -8126,7 +8160,7 @@ No request body.
 
 ### Start Kitchen Ticket
 
-`POST /api/kitchen-tickets/{id}/start/` · **Who:** Business admin, branch staff
+`POST /api/kitchen-tickets/{id}/start/` · **Who:** Business admin, manager, kitchen
 
 Sets the ticket `IN_PROGRESS` and its pending items `PREPARING`.
 
@@ -8143,35 +8177,35 @@ Sets the ticket `IN_PROGRESS` and its pending items `PREPARING`.
   "success": true,
   "message": "Kitchen ticket updated successfully",
   "data": {
-    "id": "8418aaf6-0bce-4f01-bcd3-53fe4d6424b8",
+    "id": "5af63c11-95a4-40af-a180-e8a9812398d9",
     "status": "IN_PROGRESS",
     "items": [
       {
-        "id": "de5a0941-0ce5-45cb-92e6-4656a3c6d001",
-        "order_item_id": "60dc6ffd-b0cb-4e9f-bf5b-96aec76135f7",
+        "id": "cf86895a-225e-4994-ac1a-e0e3013d92b5",
+        "order_item_id": "488197b2-7975-4b8d-9906-c3b7f5cf413b",
         "item_name": "Classic Beef Burger - Regular",
         "quantity": 2,
         "status": "PREPARING",
-        "addons": [{"id": "2a543eff-8e85-4eae-98e2-0ea2806d95a9", "name": "Extra Cheese"}],
-        "modifiers": [{"id": "25fc39b3-fccc-4a7a-b513-d0b4425532bc", "group_name": "Spice level", "name": "Hot"}],
-        "started_at": "2026-10-21T22:20:02.605678Z",
+        "addons": [{"id": "e9505183-066f-4a44-947e-fff68d2e992e", "name": "Extra Cheese"}],
+        "modifiers": [{"id": "13cbab84-fa84-467f-8d20-84cdb8ef2b8b", "group_name": "Spice level", "name": "Hot"}],
+        "started_at": "2026-10-21T22:46:39.451230Z",
         "ready_at": null,
         "served_at": null,
         "note": "Well done",
         "assignments": [],
         "status_logs": [
           {
-            "id": "dcbc6620-6b38-4e62-bd59-b6a835e9d223",
+            "id": "dd91d135-1a31-4d8d-96a2-93b0e2133441",
             "previous_status": "PENDING",
             "new_status": "PREPARING",
-            "changed_by_id": "4e9f6070-dc42-41e9-9b23-41f234a60bc1",
+            "changed_by_id": "f8eb1a9c-3db9-4fed-aa67-85170c757487",
             "changed_by_email": "cook@example.com",
             "note": "Started",
-            "created_at": "2026-10-21T22:20:02.607030Z"
+            "created_at": "2026-10-21T22:46:39.452769Z"
           }
         ],
-        "created_at": "2026-10-21T22:20:02.384014Z",
-        "updated_at": "2026-10-21T22:20:02.606031Z"
+        "created_at": "2026-10-21T22:46:39.229872Z",
+        "updated_at": "2026-10-21T22:46:39.451672Z"
       }
     ],
     "…": "same fields as the List Kitchen Tickets response"
@@ -8181,7 +8215,7 @@ Sets the ticket `IN_PROGRESS` and its pending items `PREPARING`.
 
 ### Mark Kitchen Ticket Ready
 
-`POST /api/kitchen-tickets/{id}/mark-ready/` · **Who:** Business admin, branch staff
+`POST /api/kitchen-tickets/{id}/mark-ready/` · **Who:** Business admin, manager, kitchen
 
 **Request:**
 
@@ -8196,9 +8230,9 @@ Sets the ticket `IN_PROGRESS` and its pending items `PREPARING`.
   "success": true,
   "message": "Kitchen ticket updated successfully",
   "data": {
-    "id": "8418aaf6-0bce-4f01-bcd3-53fe4d6424b8",
+    "id": "5af63c11-95a4-40af-a180-e8a9812398d9",
     "status": "READY",
-    "ready_at": "2026-10-21T22:20:02.735137Z",
+    "ready_at": "2026-10-21T22:46:39.591205Z",
     "…": "same fields as the List Kitchen Tickets response"
   }
 }
@@ -8206,7 +8240,7 @@ Sets the ticket `IN_PROGRESS` and its pending items `PREPARING`.
 
 ### Mark Kitchen Ticket Served
 
-`POST /api/kitchen-tickets/{id}/mark-served/` · **Who:** Business admin, branch staff
+`POST /api/kitchen-tickets/{id}/mark-served/` · **Who:** Business admin, manager, kitchen
 
 **Request:**
 
@@ -8221,9 +8255,9 @@ Sets the ticket `IN_PROGRESS` and its pending items `PREPARING`.
   "success": true,
   "message": "Kitchen ticket updated successfully",
   "data": {
-    "id": "8418aaf6-0bce-4f01-bcd3-53fe4d6424b8",
+    "id": "5af63c11-95a4-40af-a180-e8a9812398d9",
     "status": "SERVED",
-    "served_at": "2026-10-21T22:20:02.762774Z",
+    "served_at": "2026-10-21T22:46:39.618072Z",
     "…": "same fields as the List Kitchen Tickets response"
   }
 }
@@ -8231,7 +8265,7 @@ Sets the ticket `IN_PROGRESS` and its pending items `PREPARING`.
 
 ### Cancel Kitchen Ticket
 
-`POST /api/kitchen-tickets/{id}/cancel/` · **Who:** Business admin, branch staff
+`POST /api/kitchen-tickets/{id}/cancel/` · **Who:** Business admin, manager, kitchen
 
 **Request:**
 
@@ -8246,7 +8280,7 @@ Sets the ticket `IN_PROGRESS` and its pending items `PREPARING`.
   "success": true,
   "message": "Kitchen ticket updated successfully",
   "data": {
-    "id": "58b2918a-1977-4e71-9c7b-5f49d928bd74",
+    "id": "13d31838-0330-47f9-8bed-93b4306c6486",
     "status": "CANCELLED",
     "…": "same fields as the List Kitchen Tickets response"
   }
@@ -8255,14 +8289,14 @@ Sets the ticket `IN_PROGRESS` and its pending items `PREPARING`.
 
 ### Assign Staff to Ticket
 
-`POST /api/kitchen-tickets/{id}/assign-staff/` · **Who:** Business admin, branch staff
+`POST /api/kitchen-tickets/{id}/assign-staff/` · **Who:** Business admin, manager, kitchen
 
 `staff_id`: an active `KITCHEN` or `MANAGER` staff member of the branch.
 
 **Request:**
 
 ```json
-{"staff_id": "21a5edf7-2179-4110-8eb9-ed96263f9d04", "note": "Grill station"}
+{"staff_id": "5ef78219-4a62-422c-80e3-4f2d592ca7cc", "note": "Grill station"}
 ```
 
 **Response** `200`:
@@ -8272,18 +8306,18 @@ Sets the ticket `IN_PROGRESS` and its pending items `PREPARING`.
   "success": true,
   "message": "Kitchen staff assigned successfully",
   "data": {
-    "id": "8418aaf6-0bce-4f01-bcd3-53fe4d6424b8",
+    "id": "5af63c11-95a4-40af-a180-e8a9812398d9",
     "assignments": [
       {
-        "id": "a00edffd-ae63-4af5-a811-533aba8263c3",
-        "staff": {"id": "21a5edf7-2179-4110-8eb9-ed96263f9d04", "full_name": "Kamal Cook", "…": "Staff object"},
-        "assigned_by_id": "bc48dac9-95e2-4699-bb3c-93ad41808672",
-        "assigned_at": "2026-10-21T22:20:02.586505Z",
+        "id": "86945127-fe11-4f96-8864-2cb803bbadb3",
+        "staff": {"id": "5ef78219-4a62-422c-80e3-4f2d592ca7cc", "full_name": "Kamal Cook", "…": "Staff object"},
+        "assigned_by_id": "0fbfc1e6-679d-4e10-bfdb-4cc227fd0e7e",
+        "assigned_at": "2026-10-21T22:46:39.431708Z",
         "unassigned_at": null,
         "is_active": true,
         "note": "Grill station",
-        "created_at": "2026-10-21T22:20:02.586614Z",
-        "updated_at": "2026-10-21T22:20:02.586626Z"
+        "created_at": "2026-10-21T22:46:39.431817Z",
+        "updated_at": "2026-10-21T22:46:39.431828Z"
       }
     ],
     "…": "same fields as the List Kitchen Tickets response"
@@ -8293,12 +8327,12 @@ Sets the ticket `IN_PROGRESS` and its pending items `PREPARING`.
 
 ### Unassign Staff from Ticket
 
-`POST /api/kitchen-tickets/{id}/unassign-staff/` · **Who:** Business admin, branch staff
+`POST /api/kitchen-tickets/{id}/unassign-staff/` · **Who:** Business admin, manager, kitchen
 
 **Request:**
 
 ```json
-{"staff_id": "21a5edf7-2179-4110-8eb9-ed96263f9d04"}
+{"staff_id": "5ef78219-4a62-422c-80e3-4f2d592ca7cc"}
 ```
 
 **Response** `200`:
@@ -8308,18 +8342,18 @@ Sets the ticket `IN_PROGRESS` and its pending items `PREPARING`.
   "success": true,
   "message": "Kitchen staff unassigned successfully",
   "data": {
-    "id": "8418aaf6-0bce-4f01-bcd3-53fe4d6424b8",
+    "id": "5af63c11-95a4-40af-a180-e8a9812398d9",
     "assignments": [
       {
-        "id": "a00edffd-ae63-4af5-a811-533aba8263c3",
-        "staff": {"id": "21a5edf7-2179-4110-8eb9-ed96263f9d04", "full_name": "Kamal Cook", "…": "Staff object"},
-        "assigned_by_id": "bc48dac9-95e2-4699-bb3c-93ad41808672",
-        "assigned_at": "2026-10-21T22:20:02.586505Z",
-        "unassigned_at": "2026-10-21T22:20:02.793010Z",
+        "id": "86945127-fe11-4f96-8864-2cb803bbadb3",
+        "staff": {"id": "5ef78219-4a62-422c-80e3-4f2d592ca7cc", "full_name": "Kamal Cook", "…": "Staff object"},
+        "assigned_by_id": "0fbfc1e6-679d-4e10-bfdb-4cc227fd0e7e",
+        "assigned_at": "2026-10-21T22:46:39.431708Z",
+        "unassigned_at": "2026-10-21T22:46:39.649436Z",
         "is_active": false,
         "note": "Grill station",
-        "created_at": "2026-10-21T22:20:02.586614Z",
-        "updated_at": "2026-10-21T22:20:02.586626Z"
+        "created_at": "2026-10-21T22:46:39.431817Z",
+        "updated_at": "2026-10-21T22:46:39.431828Z"
       }
     ],
     "…": "same fields as the List Kitchen Tickets response"
@@ -8329,7 +8363,7 @@ Sets the ticket `IN_PROGRESS` and its pending items `PREPARING`.
 
 ### List Kitchen Ticket Items
 
-`GET /api/kitchen-ticket-items/?ticket_id=8418aaf6-0bce-4f01-bcd3-53fe4d6424b8` · **Who:** Business admin, branch staff, super admin
+`GET /api/kitchen-ticket-items/?ticket_id=5af63c11-95a4-40af-a180-e8a9812398d9` · **Who:** Business admin, manager, kitchen, super admin
 
 Query parameters:
 
@@ -8350,31 +8384,31 @@ Query parameters:
   "previous": null,
   "data": [
     {
-      "id": "de5a0941-0ce5-45cb-92e6-4656a3c6d001",
-      "order_item_id": "60dc6ffd-b0cb-4e9f-bf5b-96aec76135f7",
+      "id": "cf86895a-225e-4994-ac1a-e0e3013d92b5",
+      "order_item_id": "488197b2-7975-4b8d-9906-c3b7f5cf413b",
       "item_name": "Classic Beef Burger - Regular",
       "quantity": 2,
       "status": "PREPARING",
-      "addons": [{"id": "2a543eff-8e85-4eae-98e2-0ea2806d95a9", "name": "Extra Cheese"}],
-      "modifiers": [{"id": "25fc39b3-fccc-4a7a-b513-d0b4425532bc", "group_name": "Spice level", "name": "Hot"}],
-      "started_at": "2026-10-21T22:20:02.605678Z",
+      "addons": [{"id": "e9505183-066f-4a44-947e-fff68d2e992e", "name": "Extra Cheese"}],
+      "modifiers": [{"id": "13cbab84-fa84-467f-8d20-84cdb8ef2b8b", "group_name": "Spice level", "name": "Hot"}],
+      "started_at": "2026-10-21T22:46:39.451230Z",
       "ready_at": null,
       "served_at": null,
       "note": "Well done",
       "assignments": [],
       "status_logs": [
         {
-          "id": "dcbc6620-6b38-4e62-bd59-b6a835e9d223",
+          "id": "dd91d135-1a31-4d8d-96a2-93b0e2133441",
           "previous_status": "PENDING",
           "new_status": "PREPARING",
-          "changed_by_id": "4e9f6070-dc42-41e9-9b23-41f234a60bc1",
+          "changed_by_id": "f8eb1a9c-3db9-4fed-aa67-85170c757487",
           "changed_by_email": "cook@example.com",
           "note": "Started",
-          "created_at": "2026-10-21T22:20:02.607030Z"
+          "created_at": "2026-10-21T22:46:39.452769Z"
         }
       ],
-      "created_at": "2026-10-21T22:20:02.384014Z",
-      "updated_at": "2026-10-21T22:20:02.606031Z"
+      "created_at": "2026-10-21T22:46:39.229872Z",
+      "updated_at": "2026-10-21T22:46:39.451672Z"
     }
   ]
 }
@@ -8382,7 +8416,7 @@ Query parameters:
 
 ### Get Kitchen Ticket Item
 
-`GET /api/kitchen-ticket-items/{id}/` · **Who:** Business admin, branch staff, super admin
+`GET /api/kitchen-ticket-items/{id}/` · **Who:** Business admin, manager, kitchen, super admin
 
 **Response** `200`:
 
@@ -8390,13 +8424,13 @@ Query parameters:
 {
   "success": true,
   "message": "Data retrieved successfully",
-  "data": {"id": "de5a0941-0ce5-45cb-92e6-4656a3c6d001", "…": "same fields as the List Kitchen Ticket Items response"}
+  "data": {"id": "cf86895a-225e-4994-ac1a-e0e3013d92b5", "…": "same fields as the List Kitchen Ticket Items response"}
 }
 ```
 
 ### Update Kitchen Ticket Item (PATCH)
 
-`PATCH /api/kitchen-ticket-items/{id}/` · **Who:** Business admin, branch staff
+`PATCH /api/kitchen-ticket-items/{id}/` · **Who:** Business admin, manager, kitchen
 
 Only `note`.
 
@@ -8413,7 +8447,7 @@ Only `note`.
   "success": true,
   "message": "Updated successfully",
   "data": {
-    "id": "de5a0941-0ce5-45cb-92e6-4656a3c6d001",
+    "id": "cf86895a-225e-4994-ac1a-e0e3013d92b5",
     "note": "Medium well",
     "…": "same fields as the List Kitchen Ticket Items response"
   }
@@ -8422,7 +8456,7 @@ Only `note`.
 
 ### Create Kitchen Ticket Item (Not Allowed)
 
-`POST /api/kitchen-ticket-items/` · **Who:** Business admin, branch staff
+`POST /api/kitchen-ticket-items/` · **Who:** Business admin, manager, kitchen
 
 No request body.
 
@@ -8434,7 +8468,7 @@ No request body.
 
 ### Start Kitchen Ticket Item
 
-`POST /api/kitchen-ticket-items/{id}/start/` · **Who:** Business admin, branch staff
+`POST /api/kitchen-ticket-items/{id}/start/` · **Who:** Business admin, manager, kitchen
 
 **Request:**
 
@@ -8449,9 +8483,9 @@ No request body.
   "success": true,
   "message": "Kitchen item updated successfully",
   "data": {
-    "id": "de5a0941-0ce5-45cb-92e6-4656a3c6d001",
+    "id": "cf86895a-225e-4994-ac1a-e0e3013d92b5",
     "status": "PREPARING",
-    "started_at": "2026-10-21T22:20:02.605678Z",
+    "started_at": "2026-10-21T22:46:39.451230Z",
     "…": "same fields as the List Kitchen Ticket Items response"
   }
 }
@@ -8459,7 +8493,7 @@ No request body.
 
 ### Mark Kitchen Ticket Item Ready
 
-`POST /api/kitchen-ticket-items/{id}/mark-ready/` · **Who:** Business admin, branch staff
+`POST /api/kitchen-ticket-items/{id}/mark-ready/` · **Who:** Business admin, manager, kitchen
 
 **Request:**
 
@@ -8474,18 +8508,18 @@ No request body.
   "success": true,
   "message": "Kitchen item updated successfully",
   "data": {
-    "id": "de5a0941-0ce5-45cb-92e6-4656a3c6d001",
+    "id": "cf86895a-225e-4994-ac1a-e0e3013d92b5",
     "status": "READY",
-    "ready_at": "2026-10-21T22:20:02.688868Z",
+    "ready_at": "2026-10-21T22:46:39.539045Z",
     "status_logs": [
       {
-        "id": "068cfe3b-c811-44f3-a630-28486bf64f72",
+        "id": "3211d631-bcbb-413a-b85c-c178a210669d",
         "previous_status": "PREPARING",
         "new_status": "READY",
-        "changed_by_id": "4e9f6070-dc42-41e9-9b23-41f234a60bc1",
+        "changed_by_id": "f8eb1a9c-3db9-4fed-aa67-85170c757487",
         "changed_by_email": "cook@example.com",
         "note": "Ready for pickup",
-        "created_at": "2026-10-21T22:20:02.690182Z"
+        "created_at": "2026-10-21T22:46:39.540459Z"
       }
     ],
     "…": "same fields as the List Kitchen Ticket Items response"
@@ -8495,7 +8529,7 @@ No request body.
 
 ### Mark Kitchen Ticket Item Served
 
-`POST /api/kitchen-ticket-items/{id}/mark-served/` · **Who:** Business admin, branch staff
+`POST /api/kitchen-ticket-items/{id}/mark-served/` · **Who:** Business admin, manager, kitchen
 
 **Request:**
 
@@ -8510,9 +8544,9 @@ No request body.
   "success": true,
   "message": "Kitchen item updated successfully",
   "data": {
-    "id": "de5a0941-0ce5-45cb-92e6-4656a3c6d001",
+    "id": "cf86895a-225e-4994-ac1a-e0e3013d92b5",
     "status": "SERVED",
-    "served_at": "2026-10-21T22:20:02.704084Z",
+    "served_at": "2026-10-21T22:46:39.558085Z",
     "…": "same fields as the List Kitchen Ticket Items response"
   }
 }
@@ -8520,7 +8554,7 @@ No request body.
 
 ### Cancel Kitchen Ticket Item
 
-`POST /api/kitchen-ticket-items/{id}/cancel/` · **Who:** Business admin, branch staff
+`POST /api/kitchen-ticket-items/{id}/cancel/` · **Who:** Business admin, manager, kitchen
 
 **Request:**
 
@@ -8535,7 +8569,7 @@ No request body.
   "success": true,
   "message": "Kitchen item updated successfully",
   "data": {
-    "id": "9937c6b1-9e3d-4952-a17b-c5cd41e464b4",
+    "id": "fe976edd-3b3a-4d2a-9c75-8e426fea997c",
     "status": "CANCELLED",
     "…": "same fields as the List Kitchen Ticket Items response"
   }
@@ -8544,12 +8578,12 @@ No request body.
 
 ### Assign Staff to Ticket Item
 
-`POST /api/kitchen-ticket-items/{id}/assign-staff/` · **Who:** Business admin, branch staff
+`POST /api/kitchen-ticket-items/{id}/assign-staff/` · **Who:** Business admin, manager, kitchen
 
 **Request:**
 
 ```json
-{"staff_id": "21a5edf7-2179-4110-8eb9-ed96263f9d04", "note": "Patties"}
+{"staff_id": "5ef78219-4a62-422c-80e3-4f2d592ca7cc", "note": "Patties"}
 ```
 
 **Response** `200`:
@@ -8559,19 +8593,19 @@ No request body.
   "success": true,
   "message": "Kitchen staff assigned successfully",
   "data": {
-    "id": "de5a0941-0ce5-45cb-92e6-4656a3c6d001",
+    "id": "cf86895a-225e-4994-ac1a-e0e3013d92b5",
     "assignments": [
       {
-        "id": "399956e8-50ae-4b8d-81ef-dc67a1cebdbe",
-        "staff": {"id": "21a5edf7-2179-4110-8eb9-ed96263f9d04", "full_name": "Kamal Cook", "…": "Staff object"},
-        "assigned_by_id": "bc48dac9-95e2-4699-bb3c-93ad41808672",
-        "assigned_at": "2026-10-21T22:20:02.659093Z",
+        "id": "3697f4cf-02fa-4bc7-9f39-a920f3755856",
+        "staff": {"id": "5ef78219-4a62-422c-80e3-4f2d592ca7cc", "full_name": "Kamal Cook", "…": "Staff object"},
+        "assigned_by_id": "0fbfc1e6-679d-4e10-bfdb-4cc227fd0e7e",
+        "assigned_at": "2026-10-21T22:46:39.507310Z",
         "started_at": null,
         "completed_at": null,
         "is_active": true,
         "note": "Patties",
-        "created_at": "2026-10-21T22:20:02.659205Z",
-        "updated_at": "2026-10-21T22:20:02.659218Z"
+        "created_at": "2026-10-21T22:46:39.507428Z",
+        "updated_at": "2026-10-21T22:46:39.507440Z"
       }
     ],
     "…": "same fields as the List Kitchen Ticket Items response"
@@ -8581,12 +8615,12 @@ No request body.
 
 ### Unassign Staff from Ticket Item
 
-`POST /api/kitchen-ticket-items/{id}/unassign-staff/` · **Who:** Business admin, branch staff
+`POST /api/kitchen-ticket-items/{id}/unassign-staff/` · **Who:** Business admin, manager, kitchen
 
 **Request:**
 
 ```json
-{"staff_id": "21a5edf7-2179-4110-8eb9-ed96263f9d04"}
+{"staff_id": "5ef78219-4a62-422c-80e3-4f2d592ca7cc"}
 ```
 
 **Response** `200`:
@@ -8596,19 +8630,19 @@ No request body.
   "success": true,
   "message": "Kitchen staff unassigned successfully",
   "data": {
-    "id": "de5a0941-0ce5-45cb-92e6-4656a3c6d001",
+    "id": "cf86895a-225e-4994-ac1a-e0e3013d92b5",
     "assignments": [
       {
-        "id": "399956e8-50ae-4b8d-81ef-dc67a1cebdbe",
-        "staff": {"id": "21a5edf7-2179-4110-8eb9-ed96263f9d04", "full_name": "Kamal Cook", "…": "Staff object"},
-        "assigned_by_id": "bc48dac9-95e2-4699-bb3c-93ad41808672",
-        "assigned_at": "2026-10-21T22:20:02.659093Z",
-        "started_at": "2026-10-21T22:20:02.672026Z",
-        "completed_at": "2026-10-21T22:20:02.688868Z",
+        "id": "3697f4cf-02fa-4bc7-9f39-a920f3755856",
+        "staff": {"id": "5ef78219-4a62-422c-80e3-4f2d592ca7cc", "full_name": "Kamal Cook", "…": "Staff object"},
+        "assigned_by_id": "0fbfc1e6-679d-4e10-bfdb-4cc227fd0e7e",
+        "assigned_at": "2026-10-21T22:46:39.507310Z",
+        "started_at": "2026-10-21T22:46:39.522958Z",
+        "completed_at": "2026-10-21T22:46:39.539045Z",
         "is_active": false,
         "note": "Patties",
-        "created_at": "2026-10-21T22:20:02.659205Z",
-        "updated_at": "2026-10-21T22:20:02.659218Z"
+        "created_at": "2026-10-21T22:46:39.507428Z",
+        "updated_at": "2026-10-21T22:46:39.507440Z"
       }
     ],
     "…": "same fields as the List Kitchen Ticket Items response"
@@ -8618,7 +8652,7 @@ No request body.
 
 ### Kitchen Dashboard
 
-`GET /api/kitchen-dashboard/?branch_id=06cc46af-bd32-44d0-8abb-f1a3d0a0353c` · **Who:** Business admin, branch staff, super admin
+`GET /api/kitchen-dashboard/?branch_id=165e207a-a417-4943-8137-1660d4a8c85c` · **Who:** Business admin, manager, kitchen, super admin
 
 Ticket counts by status and priority. Read-only (`POST` returns `405`).
 
@@ -8644,7 +8678,7 @@ Ticket counts by status and priority. Read-only (`POST` returns `405`).
 
 ## Reports
 
-Read-only reports. Business admins see all branches (or one with `branch_id`); managers and other allowed staff see their own branch. Super admins must pass `business_id` or `branch_id`. Every report includes the business `currency`.
+Read-only reports. Business admins see all branches (or one with `branch_id`); managers, inventory managers and warehouse incharges see their own branches. Super admins must pass `business_id` or `branch_id`. Every report includes the business `currency`.
 
 Common query parameters: `branch_id`; `date_from` + `date_to` (`YYYY-MM-DD`, both or neither, max 366 days, default the last 30 days, branch local dates).
 
@@ -8663,7 +8697,7 @@ Today's snapshot (branch local "today"). `sales_today.collected` = payments rece
   "data": {
     "date_from": "2026-10-22",
     "date_to": "2026-10-22",
-    "branches": [{"id": "4d22f47f-d9a3-4887-ad3a-9e47003e67ce", "name": "Airport Branch", "time_zone": "Asia/Dhaka"}],
+    "branches": [{"id": "14b9da8b-eb92-48f6-a7a2-7c04c9cf8f4a", "name": "Airport Branch", "time_zone": "Asia/Dhaka"}],
     "sales_today": {
       "orders": 2,
       "gross_sales": "1240.00",
@@ -8686,7 +8720,7 @@ Today's snapshot (branch local "today"). `sales_today.collected` = payments rece
     "top_items_today": [
       {
         "item_name": "Classic Beef Burger - Regular",
-        "menu_item_id": "8ea57832-f55c-49bd-8037-0f04478fa085",
+        "menu_item_id": "24ffede7-44d0-47a4-b91b-bb8e6e5446a5",
         "combo_id": null,
         "quantity": 2,
         "revenue": "800.00",
@@ -8730,7 +8764,7 @@ Today's snapshot (branch local "today"). `sales_today.collected` = payments rece
     "by_payment_status": [{"payment_status": "PAID", "orders": 1}],
     "by_branch": [
       {
-        "branch_id": "06cc46af-bd32-44d0-8abb-f1a3d0a0353c",
+        "branch_id": "165e207a-a417-4943-8137-1660d4a8c85c",
         "branch_name": "Gulshan Branch",
         "orders": 2,
         "net_sales": "1218.00"
@@ -8790,7 +8824,7 @@ Money by payment method and status (`LOYALTY_POINTS` is its own method).
     "items": [
       {
         "item_name": "Classic Beef Burger - Regular",
-        "menu_item_id": "8ea57832-f55c-49bd-8037-0f04478fa085",
+        "menu_item_id": "24ffede7-44d0-47a4-b91b-bb8e6e5446a5",
         "combo_id": null,
         "quantity": 2,
         "revenue": "800.00",
@@ -8804,7 +8838,7 @@ Money by payment method and status (`LOYALTY_POINTS` is its own method).
 
 ### Inventory Report
 
-`GET /api/reports/inventory/?branch_id=06cc46af-bd32-44d0-8abb-f1a3d0a0353c` · **Who:** Business admin, manager, inventory manager, warehouse incharge
+`GET /api/reports/inventory/?branch_id=165e207a-a417-4943-8137-1660d4a8c85c` · **Who:** Business admin, manager, inventory manager, warehouse incharge
 
 `stock_value`, `by_warehouse` and `low_stock` are current; `movements` and `top_wastage` cover the dates. `limit` applies to wastage.
 
@@ -8820,9 +8854,9 @@ Money by payment method and status (`LOYALTY_POINTS` is its own method).
     "stock_value": "5570.00",
     "by_warehouse": [
       {
-        "warehouse_id": "b40c47c1-efe0-40cd-a252-7b0c004f72bc",
+        "warehouse_id": "298d716c-c469-4b43-a898-ee57bb55664a",
         "warehouse_name": "Gulshan Main Store",
-        "branch_id": "06cc46af-bd32-44d0-8abb-f1a3d0a0353c",
+        "branch_id": "165e207a-a417-4943-8137-1660d4a8c85c",
         "branch_name": "Gulshan Branch",
         "items": 2,
         "stock_value": "5570.00"
@@ -8830,10 +8864,10 @@ Money by payment method and status (`LOYALTY_POINTS` is its own method).
     ],
     "low_stock": [
       {
-        "ingredient_id": "2c2adc95-c7ad-4c7e-9921-f15aeb334d51",
+        "ingredient_id": "9bc0f57c-8338-4219-a7e5-95d2f7ec4f91",
         "ingredient_name": "Burger bun",
         "unit": "pc",
-        "warehouse_id": "b40c47c1-efe0-40cd-a252-7b0c004f72bc",
+        "warehouse_id": "298d716c-c469-4b43-a898-ee57bb55664a",
         "warehouse_name": "Gulshan Main Store",
         "branch_name": "Gulshan Branch",
         "quantity": "22.000",
@@ -8843,7 +8877,7 @@ Money by payment method and status (`LOYALTY_POINTS` is its own method).
     "movements": [{"movement_type": "ADJUSTMENT_OUT", "count": 1, "value": "-1125.00"}],
     "top_wastage": [
       {
-        "ingredient_id": "ac394742-8bfa-4041-bfed-39cf0ef692f6",
+        "ingredient_id": "39198fba-b11e-45c0-862b-b3edfe80285f",
         "ingredient_name": "Beef mince",
         "unit": "kg",
         "quantity": "0.500",
@@ -8857,7 +8891,7 @@ Money by payment method and status (`LOYALTY_POINTS` is its own method).
 
 ### Purchases Report
 
-`GET /api/reports/purchases/` · **Who:** Business admin, manager, inventory manager, warehouse incharge
+`GET /api/reports/purchases/` · **Who:** Business admin, manager, inventory manager
 
 Purchase totals by supplier and status, by `purchase_date`. Cancelled orders are left out.
 
@@ -8873,7 +8907,7 @@ Purchase totals by supplier and status, by `purchase_date`. Cancelled orders are
     "summary": {"purchase_orders": 1, "total": "9600.00", "paid": "5000.00", "due": "4600.00"},
     "by_supplier": [
       {
-        "supplier_id": "2e3e6ac1-82d6-4b05-a559-776102374163",
+        "supplier_id": "2dd4fdf8-4ea8-473a-a43d-a761ad198589",
         "supplier_name": "Fresh Meat Co.",
         "purchase_orders": 1,
         "total": "9600.00",
@@ -8901,7 +8935,7 @@ The access token goes in the query string (browsers cannot set headers on a WebS
 | User | Receives |
 | --- | --- |
 | Business admin | All branches of the business, or only `branch_id`. |
-| Branch staff | Their own branch. |
+| Manager, cashier, kitchen | Their own branches. Other roles are refused (`4403`). |
 | Super admin | Must pass `branch_id`. |
 
 Close codes: `4401` not signed in / bad token, `4403` no access to the branch. (Before the socket opens, a refused upgrade shows as HTTP `403`.)

@@ -1,11 +1,12 @@
 from django.db import transaction
-from django.db.models import F, Q
+from django.db.models import F
 from rest_framework.decorators import action
 from rest_framework import filters, serializers, status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from branches.models import BranchModel
+from core.access import INVENTORY, WAREHOUSE, RoleAccess, branch_q, has_role_access, scope_to_user
 from core.utils.api_response import api_response
 from core.utils.pagination import BasePagination
 from core.utils.plan_limits import check_plan_limit
@@ -49,8 +50,6 @@ from inventory_purchasing_management.serializers import (
 from inventory_purchasing_management.supplier_ledger import supplier_statement, sync_supplier_balance
 from users_auth.models import User
 
-ADJUSTMENT_ROLES = (User.Role.BUSINESS_ADMIN, User.Role.MANAGER, User.Role.INVENTORY_MANAGER, User.Role.WAREHOUSE_INCHARGE)
-PAYMENT_ROLES = (User.Role.BUSINESS_ADMIN, User.Role.MANAGER, User.Role.INVENTORY_MANAGER)
 
 
 def low_stock(queryset):
@@ -58,30 +57,15 @@ def low_stock(queryset):
 
 
 class InventoryAccessMixin:
-    permission_classes = (IsAuthenticated,)
+    """Purchasing and stock. Each viewset sets its roles; the defaults are the purchasing roles."""
+    permission_classes = (IsAuthenticated, RoleAccess)
     pagination_class = BasePagination
     filter_backends = (filters.SearchFilter, filters.OrderingFilter)
+    read_roles = INVENTORY
+    write_roles = INVENTORY
 
     def _user_can_write(self):
-        user = self.request.user
-        if user.role == User.Role.SUPER_ADMIN:
-            return False
-        return get_user_business(user) is not None
-
-    def create(self, request, *args, **kwargs):
-        if not self._user_can_write():
-            return Response({"detail": "Only business admins and active branch staff can create this resource."}, status=status.HTTP_403_FORBIDDEN)
-        return super().create(request, *args, **kwargs)
-
-    def update(self, request, *args, **kwargs):
-        if not self._user_can_write():
-            return Response({"detail": "Only business admins and active branch staff can update this resource."}, status=status.HTTP_403_FORBIDDEN)
-        return super().update(request, *args, **kwargs)
-
-    def destroy(self, request, *args, **kwargs):
-        if not self._user_can_write():
-            return Response({"detail": "Only business admins and active branch staff can delete this resource."}, status=status.HTTP_403_FORBIDDEN)
-        return super().destroy(request, *args, **kwargs)
+        return has_role_access(self.request.user, self.write_roles)
 
     def scope_business(self, queryset, field="business"):
         user = self.request.user
@@ -93,21 +77,12 @@ class InventoryAccessMixin:
         return queryset.filter(**{field: business})
 
     def scope_branch(self, queryset, branch_path="branch__"):
-        user = self.request.user
-        if user.role == User.Role.SUPER_ADMIN:
-            return queryset
-        business = get_user_business(user)
-        if not business:
-            return queryset.none()
-        if user.role == User.Role.BUSINESS_ADMIN:
-            return queryset.filter(**{f"{branch_path}business": business})
-        staff = getattr(user, "staff_profile", None)
-        if staff and staff.status == "active" and staff.branch_id:
-            return queryset.filter(**{f"{branch_path}id": staff.branch_id})
-        return queryset.none()
+        return scope_to_user(queryset, self.request.user, branch_path)
 
 
 class UnitViewSet(InventoryAccessMixin, BaseModelViewSet):
+    read_roles = WAREHOUSE
+    write_roles = INVENTORY
     serializer_class = UnitSerializer
     search_fields = ("name", "short_name")
     ordering_fields = ("name", "short_name", "status", "created_at")
@@ -118,6 +93,8 @@ class UnitViewSet(InventoryAccessMixin, BaseModelViewSet):
 
 
 class SupplierViewSet(InventoryAccessMixin, BaseModelViewSet):
+    read_roles = INVENTORY
+    write_roles = INVENTORY
     serializer_class = SupplierSerializer
     search_fields = ("name", "contact_person", "email", "phone", "tax_number")
     ordering_fields = ("name", "status", "current_balance", "created_at")
@@ -133,8 +110,6 @@ class SupplierViewSet(InventoryAccessMixin, BaseModelViewSet):
 
     @action(detail=True, methods=("get",), url_path="statement")
     def statement(self, request, *args, **kwargs):
-        if request.user.role not in PAYMENT_ROLES + (User.Role.SUPER_ADMIN,):
-            return Response({"detail": "You do not have access to supplier statements."}, status=status.HTTP_403_FORBIDDEN)
         query = SupplierStatementQuerySerializer(data=request.query_params)
         query.is_valid(raise_exception=True)
         data = supplier_statement(self.get_object(), query.validated_data.get("date_from"), query.validated_data.get("date_to"))
@@ -142,6 +117,8 @@ class SupplierViewSet(InventoryAccessMixin, BaseModelViewSet):
 
 
 class IngredientCategoryViewSet(InventoryAccessMixin, BaseModelViewSet):
+    read_roles = WAREHOUSE
+    write_roles = INVENTORY
     serializer_class = IngredientCategorySerializer
     search_fields = ("name", "description")
     ordering_fields = ("name", "status", "created_at")
@@ -152,6 +129,8 @@ class IngredientCategoryViewSet(InventoryAccessMixin, BaseModelViewSet):
 
 
 class IngredientViewSet(InventoryAccessMixin, BaseModelViewSet):
+    read_roles = WAREHOUSE
+    write_roles = INVENTORY
     serializer_class = IngredientSerializer
     search_fields = ("name", "sku", "category__name", "unit__name")
     ordering_fields = ("name", "sku", "cost_per_unit", "reorder_level", "status", "created_at")
@@ -167,6 +146,8 @@ class IngredientViewSet(InventoryAccessMixin, BaseModelViewSet):
 
 
 class RecipeIngredientViewSet(InventoryAccessMixin, BaseModelViewSet):
+    read_roles = INVENTORY
+    write_roles = INVENTORY
     serializer_class = RecipeIngredientSerializer
     search_fields = ("menu_item__name", "variant__name", "ingredient__name", "ingredient__sku")
     ordering_fields = ("quantity", "created_at", "menu_item__name", "ingredient__name")
@@ -187,6 +168,8 @@ class RecipeIngredientViewSet(InventoryAccessMixin, BaseModelViewSet):
 
 
 class IngredientStockViewSet(InventoryAccessMixin, BaseModelViewSet):
+    read_roles = WAREHOUSE
+    write_roles = WAREHOUSE
     serializer_class = IngredientStockSerializer
     http_method_names = ("get", "head", "options")
     search_fields = ("ingredient__name", "ingredient__sku", "branch__name", "warehouse__name")
@@ -213,6 +196,8 @@ class IngredientStockViewSet(InventoryAccessMixin, BaseModelViewSet):
 
 class StockMovementViewSet(InventoryAccessMixin, BaseModelViewSet):
     """Every stock change: purchases, sales, returns, consumption, wastage, transfers and adjustments."""
+    read_roles = WAREHOUSE
+    write_roles = WAREHOUSE
     serializer_class = StockMovementSerializer
     http_method_names = ("get", "head", "options")
     search_fields = ("ingredient__name", "ingredient__sku", "note", "reference_type")
@@ -240,6 +225,8 @@ class StockMovementViewSet(InventoryAccessMixin, BaseModelViewSet):
 
 class StockAdjustmentViewSet(InventoryAccessMixin, BaseModelViewSet):
     """Create and read only, so the adjustment history cannot be rewritten."""
+    read_roles = WAREHOUSE
+    write_roles = WAREHOUSE
     serializer_class = StockAdjustmentSerializer
     http_method_names = ("get", "post", "head", "options")
     search_fields = ("ingredient__name", "ingredient__sku", "note")
@@ -257,16 +244,10 @@ class StockAdjustmentViewSet(InventoryAccessMixin, BaseModelViewSet):
                 queryset = queryset.filter(**{param: params[param]})
         return self.scope_branch(queryset)
 
-    def create(self, request, *args, **kwargs):
-        if request.user.role not in ADJUSTMENT_ROLES:
-            return Response(
-                {"detail": "Only business admins, managers, inventory managers and warehouse incharges can adjust stock."},
-                status=status.HTTP_403_FORBIDDEN,
-            )
-        return super().create(request, *args, **kwargs)
-
 
 class PurchaseOrderViewSet(InventoryAccessMixin, BaseModelViewSet):
+    read_roles = WAREHOUSE
+    write_roles = INVENTORY
     serializer_class = PurchaseOrderSerializer
     search_fields = ("purchase_number", "supplier__name", "notes", "branch__name", "warehouse__name")
     ordering_fields = ("purchase_date", "created_at", "subtotal", "status", "payment_status")
@@ -299,6 +280,8 @@ class PurchaseOrderViewSet(InventoryAccessMixin, BaseModelViewSet):
 
 class SupplierPaymentViewSet(InventoryAccessMixin, BaseModelViewSet):
     """Create and read only; a wrong payment is voided, never edited or deleted."""
+    read_roles = INVENTORY
+    write_roles = INVENTORY
     serializer_class = SupplierPaymentSerializer
     http_method_names = ("get", "post", "head", "options")
     search_fields = ("payment_number", "supplier__name", "purchase_order__purchase_number", "transaction_reference", "note")
@@ -323,22 +306,8 @@ class SupplierPaymentViewSet(InventoryAccessMixin, BaseModelViewSet):
         # Branch staff only see payments for their branch's purchase orders.
         return self.scope_branch(queryset, branch_path="purchase_order__branch__")
 
-    def _check_role(self):
-        if self.request.user.role not in PAYMENT_ROLES:
-            return Response(
-                {"detail": "Only business admins, managers and inventory managers can manage supplier payments."},
-                status=status.HTTP_403_FORBIDDEN,
-            )
-        return None
-
-    def create(self, request, *args, **kwargs):
-        return self._check_role() or super().create(request, *args, **kwargs)
-
     @action(detail=True, methods=("post",), url_path="void")
     def void(self, request, *args, **kwargs):
-        denied = self._check_role()
-        if denied:
-            return denied
         payment = self.get_object()
         if not payment.purchase_order_id and request.user.role != User.Role.BUSINESS_ADMIN:
             return Response({"detail": "Only business admins can void on-account payments."}, status=status.HTTP_403_FORBIDDEN)
@@ -349,6 +318,8 @@ class SupplierPaymentViewSet(InventoryAccessMixin, BaseModelViewSet):
 
 
 class GoodsReceivedViewSet(InventoryAccessMixin, BaseModelViewSet):
+    read_roles = WAREHOUSE
+    write_roles = WAREHOUSE
     serializer_class = GoodsReceivedSerializer
     # Stock was already received; corrections go through stock adjustments.
     http_method_names = ("get", "post", "head", "options")
@@ -366,6 +337,8 @@ class GoodsReceivedViewSet(InventoryAccessMixin, BaseModelViewSet):
 
 
 class InventoryConsumptionViewSet(InventoryAccessMixin, BaseModelViewSet):
+    read_roles = WAREHOUSE
+    write_roles = WAREHOUSE
     serializer_class = InventoryConsumptionSerializer
     http_method_names = ("get", "post", "head", "options")
     search_fields = ("ingredient__name", "note", "branch__name", "warehouse__name")
@@ -377,6 +350,8 @@ class InventoryConsumptionViewSet(InventoryAccessMixin, BaseModelViewSet):
 
 
 class KitchenWastageViewSet(InventoryAccessMixin, BaseModelViewSet):
+    read_roles = WAREHOUSE
+    write_roles = WAREHOUSE
     serializer_class = KitchenWastageSerializer
     http_method_names = ("get", "post", "head", "options")
     search_fields = ("ingredient__name", "reason", "note", "branch__name", "warehouse__name")
@@ -388,6 +363,8 @@ class KitchenWastageViewSet(InventoryAccessMixin, BaseModelViewSet):
 
 
 class BranchTransferViewSet(InventoryAccessMixin, BaseModelViewSet):
+    read_roles = WAREHOUSE
+    write_roles = WAREHOUSE
     serializer_class = BranchTransferSerializer
     search_fields = ("transfer_no", "notes", "from_branch__name", "to_branch__name")
     ordering_fields = ("transfer_date", "status", "created_at")
@@ -396,10 +373,8 @@ class BranchTransferViewSet(InventoryAccessMixin, BaseModelViewSet):
     def get_queryset(self):
         queryset = BranchTransferModel.objects.select_related("business", "from_branch", "from_warehouse", "to_branch", "to_warehouse", "created_by").prefetch_related("items")
         queryset = self.scope_business(queryset)
-        user = self.request.user
-        staff = getattr(user, "staff_profile", None)
-        if user.role != User.Role.SUPER_ADMIN and staff and staff.status == "active" and staff.branch_id:
-            queryset = queryset.filter(Q(from_branch_id=staff.branch_id) | Q(to_branch_id=staff.branch_id))
+        if self.request.user.role not in (User.Role.SUPER_ADMIN, User.Role.BUSINESS_ADMIN):
+            queryset = queryset.filter(branch_q(self.request.user, "from_branch", "to_branch"))
         return queryset
 
     def perform_destroy(self, instance):

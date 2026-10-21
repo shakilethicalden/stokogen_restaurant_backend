@@ -174,10 +174,15 @@ class BranchAndTableAPITests(APITestCase):
         TableModel.objects.create(branch=branch, table_number="T1", capacity=4)
         TableModel.objects.create(branch=second, table_number="S1", capacity=4)
         TableModel.objects.create(branch=self.other_branch, table_number="O1", capacity=4)
+        cashier = User.objects.create_user(username="cashier@example.com", email="cashier@example.com", role=User.Role.CASHIER)
+        staff = StaffModel.objects.create(user=cashier, business=self.business, branch=branch, full_name="Cashier",
+                                          email=cashier.email, join_date="2026-10-01", role="CASHIER")
         waiter = User.objects.create_user(username="waiter@example.com", email="waiter@example.com", role=User.Role.WAITER)
-        staff = StaffModel.objects.create(user=waiter, business=self.business, branch=branch, full_name="Waiter",
-                                          email=waiter.email, join_date="2026-10-01", role="WAITER")
+        StaffModel.objects.create(user=waiter, business=self.business, branch=branch, full_name="Waiter",
+                                  email=waiter.email, join_date="2026-10-01", role="WAITER")
         self.client.force_authenticate(waiter)
+        self.assertEqual(self.client.get("/api/tables/").status_code, status.HTTP_403_FORBIDDEN, "Waiters have no access.")
+        self.client.force_authenticate(cashier)
         self.assertEqual([row["name"] for row in self.client.get("/api/branches/").data["data"]], ["Main"])
         self.assertEqual([row["table_number"] for row in self.client.get("/api/tables/").data["data"]], ["T1"])
         self.assertEqual(self.client.get(f"/api/branches/{second.pk}/").status_code, status.HTTP_404_NOT_FOUND)
@@ -186,4 +191,4 @@ class BranchAndTableAPITests(APITestCase):
         self.assertEqual(self.client.patch(f"/api/branches/{branch.pk}/", {"name": "Renamed"}).status_code, status.HTTP_403_FORBIDDEN)
         staff.status = "inactive"
         staff.save()
-        self.assertEqual(self.client.get("/api/tables/").data["count"], 0)
+        self.assertEqual(self.client.get("/api/tables/").status_code, status.HTTP_403_FORBIDDEN)

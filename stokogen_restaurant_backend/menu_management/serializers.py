@@ -2,6 +2,7 @@ from rest_framework import serializers
 
 from branches.models import BranchModel
 from branches.serializers import BranchSerializer
+from core.access import can_use_branch
 from menu_management.models import (
     ComboItem,
     ComboMeal,
@@ -14,7 +15,7 @@ from menu_management.models import (
     Offer,
 )
 from menu_management.rules import check_unique_name, check_unique_offer_code, check_unique_sku
-from users_auth.models import BusinessModel, User
+from users_auth.models import BusinessModel
 
 
 class ActiveListSerializer(serializers.ListSerializer):
@@ -52,12 +53,7 @@ def get_branch_for_menu_object(obj):
 class BusinessBranchValidationMixin:
     def validate_owned_branch(self, branch):
         request = self.context.get("request")
-        if not request or request.user.role != User.Role.BUSINESS_ADMIN:
-            return branch
-        business = get_user_business(request.user)
-        if not business:
-            raise serializers.ValidationError("Business admin has no business.")
-        if branch.business_id != business.id:
+        if request and not can_use_branch(request.user, branch):
             raise serializers.ValidationError("This branch does not belong to your business.")
         return branch
 

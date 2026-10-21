@@ -24,13 +24,13 @@ class MenuAvailabilityAndSoftDeleteTests(APITestCase):
     def setUpTestData(cls):
         cls.owner = User.objects.create_user(username="owner@example.com", email="owner@example.com", role=User.Role.BUSINESS_ADMIN)
         cls.other_owner = User.objects.create_user(username="other@example.com", email="other@example.com", role=User.Role.BUSINESS_ADMIN)
-        cls.waiter = User.objects.create_user(username="waiter@example.com", email="waiter@example.com", role=User.Role.WAITER)
+        cls.cashier = User.objects.create_user(username="cashier@example.com", email="cashier@example.com", role=User.Role.CASHIER)
         cls.business = BusinessModel.objects.create(owner=cls.owner, name="Restaurant")
         cls.other_business = BusinessModel.objects.create(owner=cls.other_owner, name="Other")
         cls.branch = BranchModel.objects.create(name="Main", business=cls.business)
         cls.other_branch = BranchModel.objects.create(name="Other Main", business=cls.other_business)
-        StaffModel.objects.create(user=cls.waiter, business=cls.business, branch=cls.branch, full_name="Waiter",
-                                  email="waiter@example.com", join_date="2026-01-01", role="WAITER")
+        StaffModel.objects.create(user=cls.cashier, business=cls.business, branch=cls.branch, full_name="Cashier",
+                                  email="cashier@example.com", join_date="2026-01-01", role="CASHIER")
 
     def setUp(self):
         self.client.force_authenticate(self.owner)
@@ -192,7 +192,7 @@ class MenuAvailabilityAndSoftDeleteTests(APITestCase):
     def test_staff_can_read_menu_but_not_change_or_restore(self):
         self.client.delete(f"/api/menu-items/{self.burger.pk}/")
         MenuItem.objects.create(category=self.category, name="Fries", sku="FRIES", preparation_time=5)
-        self.client.force_authenticate(self.waiter)
+        self.client.force_authenticate(self.cashier)
         menu = self.client.get("/api/menu-items/")
         self.assertEqual([row["name"] for row in menu.data["data"]], ["Fries"])
         self.assertEqual([row["name"] for row in self.client.get("/api/menu-items/?deleted=true").data["data"]], ["Fries"])

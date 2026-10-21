@@ -1,10 +1,10 @@
 from rest_framework import serializers
 
 from branches.models import BranchModel, TableModel, WarehouseModel
+from core.access import business_of, can_use_branch
 from core.utils.timezones import branch_tz, validate_time_zone
 from staff_management.models import StaffModel
 from staff_management.serializers import StaffSerializer
-from users_auth.models import BusinessModel, User
 from users_auth.serializers import BusinessLiteSerializer
 
 
@@ -61,8 +61,8 @@ class BranchSerializer(serializers.ModelSerializer):
 
     def validate_branch_manager_id(self, value):
         if value:
-            business = self.context["request"].user.business_owner
-            if value.business_id != business.pk:
+            business = business_of(self.context["request"].user)
+            if not business or value.business_id != business.pk:
                 raise serializers.ValidationError("Branch manager must belong to your business.")
             if value.role != StaffModel.Role.MANAGER or value.status != "active":
                 raise serializers.ValidationError("Select an active staff member with the MANAGER role.")
@@ -121,13 +121,8 @@ class TableSerializer(TableStatusMixin, serializers.ModelSerializer):
 
     def validate_branch_id(self, value):
         request = self.context.get("request")
-        if request and request.user.role == User.Role.BUSINESS_ADMIN:
-            try:
-                business = request.user.business_owner
-            except BusinessModel.DoesNotExist:
-                raise serializers.ValidationError("Business admin has no business.")
-            if value.business_id != business.id:
-                raise serializers.ValidationError("Branch does not belong to your business.")
+        if request and not can_use_branch(request.user, value):
+            raise serializers.ValidationError("Select a branch that you manage.")
         return value
 
     def validate_status(self, value):
@@ -187,9 +182,10 @@ class WarehouseSerializer(serializers.ModelSerializer):
 
     def validate(self, attrs):
         branch = attrs.get("branch", getattr(self.instance, "branch", None))
-        business = self.context["request"].user.business_owner
-        if not branch or branch.business_id != business.pk:
-            raise serializers.ValidationError({"branch_id": "Select a branch in your business."})
+        user = self.context["request"].user
+        if not branch or not can_use_branch(user, branch):
+            raise serializers.ValidationError({"branch_id": "Select a branch that you manage."})
+        business = branch.business
         incharge = attrs.get("warehouse_incharge", getattr(self.instance, "warehouse_incharge", None))
         if incharge and (
             incharge.business_id != business.pk or incharge.branch_id != branch.pk

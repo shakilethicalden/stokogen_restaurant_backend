@@ -6,6 +6,7 @@ from channels.db import database_sync_to_async
 from channels.generic.websocket import AsyncJsonWebsocketConsumer
 
 from branches.models import BranchModel
+from core.access import LIVE_UPDATES, has_role_access, staff_branch_ids
 from realtime.events import branch_group
 from users_auth.models import User
 
@@ -21,11 +22,10 @@ def branch_ids_for(user, branch_id=None):
         branches = branches.filter(pk=branch_id) if branch_id else branches.none()
     elif user.role == User.Role.BUSINESS_ADMIN:
         branches = branches.filter(business__owner=user)
+    elif has_role_access(user, LIVE_UPDATES):
+        branches = branches.filter(pk__in=staff_branch_ids(user))
     else:
-        staff = getattr(user, "staff_profile", None)
-        if not staff or staff.status != "active" or not staff.branch_id:
-            return []
-        branches = branches.filter(pk=staff.branch_id)
+        return []
     if branch_id:
         branches = branches.filter(pk=branch_id)
     return [str(pk) for pk in branches.values_list("pk", flat=True)]

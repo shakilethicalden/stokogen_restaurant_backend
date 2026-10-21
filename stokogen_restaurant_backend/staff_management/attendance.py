@@ -6,6 +6,7 @@ from django.db.models import Q
 from django.utils import timezone
 
 from branches.models import BranchModel
+from core.access import staff_branch_ids
 from core.utils.periods import LocalPeriod
 from core.utils.timezones import branch_localdate
 from staff_management.models import AttendanceModel, ShiftModel, StaffModel
@@ -18,7 +19,7 @@ def managed_branches(user):
     if user.role == User.Role.BUSINESS_ADMIN:
         return branches.filter(business__owner=user)
     if user.role == User.Role.MANAGER:
-        return branches.filter(branch_manager__user=user, branch_manager__role="MANAGER", branch_manager__status="active")
+        return branches.filter(pk__in=staff_branch_ids(user))
     return branches.none()
 
 

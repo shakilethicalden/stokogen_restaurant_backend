@@ -25,14 +25,17 @@ class UpdatesSocketTests(TransactionTestCase):
         self.owner = User.objects.create_user(username="owner", email="owner@example.com", role=User.Role.BUSINESS_ADMIN)
         self.other_owner = User.objects.create_user(username="other", email="other@example.com", role=User.Role.BUSINESS_ADMIN)
         self.super_admin = User.objects.create_user(username="super", email="super@example.com", role=User.Role.SUPER_ADMIN)
+        self.cashier = User.objects.create_user(username="cashier", email="cashier@example.com", role=User.Role.CASHIER)
         self.waiter = User.objects.create_user(username="waiter", email="waiter@example.com", role=User.Role.WAITER)
         business = BusinessModel.objects.create(owner=self.owner, name="Restaurant")
         other_business = BusinessModel.objects.create(owner=self.other_owner, name="Other")
         self.branch = BranchModel.objects.create(name="Main", business=business)
         self.second_branch = BranchModel.objects.create(name="Second", business=business)
         self.other_branch = BranchModel.objects.create(name="Other", business=other_business)
+        StaffModel.objects.create(user=self.cashier, business=business, branch=self.branch, full_name="Cashier",
+                                  email=self.cashier.email, join_date="2026-10-01", role="CASHIER")
         StaffModel.objects.create(user=self.waiter, business=business, branch=self.branch, full_name="Waiter",
-                                  email=self.waiter.email, join_date="2026-10-01")
+                                  email=self.waiter.email, join_date="2026-10-01", role="WAITER")
         category = MenuCategory.objects.create(branch=self.branch, name="Main")
         self.item = MenuItem.objects.create(category=category, name="Burger", sku="B-1", preparation_time=10)
         self.variant = MenuItemVariant.objects.create(food_item=self.item, name="Regular", sku="B-R", base_price="100.00", is_default=True)
@@ -56,23 +59,25 @@ class UpdatesSocketTests(TransactionTestCase):
         self.assertEqual((hello["type"], set(hello["branch_ids"])), ("connected", {str(self.branch.pk), str(self.second_branch.pk)}))
         await owner.disconnect()
 
-        _, connected, code = await self.connect(self.waiter, f"&branch_id={self.second_branch.pk}")
+        _, connected, code = await self.connect(self.cashier, f"&branch_id={self.second_branch.pk}")
         self.assertEqual((connected, code), (False, 4403), "Staff only receive their own branch.")
+        _, connected, code = await self.connect(self.waiter)
+        self.assertEqual((connected, code), (False, 4403), "Waiters have no access to live updates.")
         _, connected, code = await self.connect(self.super_admin)
         self.assertEqual((connected, code), (False, 4403), "Super admins must choose a branch.")
         admin, connected, _ = await self.connect(self.super_admin, f"&branch_id={self.other_branch.pk}")
         self.assertTrue(connected)
         await admin.disconnect()
 
-        self.waiter.must_change_password = True
-        await sync_to_async(self.waiter.save)()
-        _, connected, code = await self.connect(self.waiter)
+        self.cashier.must_change_password = True
+        await sync_to_async(self.cashier.save)()
+        _, connected, code = await self.connect(self.cashier)
         self.assertEqual((connected, code), (False, 4401))
 
     async def test_order_events_reach_the_branch_only(self):
-        waiter, _, _ = await self.connect(self.waiter)
+        cashier, _, _ = await self.connect(self.cashier)
         other, _, _ = await self.connect(self.other_owner)
-        await waiter.receive_json_from()
+        await cashier.receive_json_from()
         await other.receive_json_from()
 
         client = APIClient()
@@ -83,22 +88,22 @@ class UpdatesSocketTests(TransactionTestCase):
         self.assertEqual(created.status_code, 201, created.data)
         order_id = created.data["data"]["id"]
 
-        event = await waiter.receive_json_from()
+        event = await cashier.receive_json_from()
         self.assertEqual((event["type"], event["id"], event["payment_status"]), ("order.created", order_id, "UNPAID"))
         self.assertEqual(event["branch_id"], str(self.branch.pk))
-        kitchen = await waiter.receive_json_from()
+        kitchen = await cashier.receive_json_from()
         self.assertEqual(kitchen["type"], "kitchen_ticket.created")
-        self.assertTrue(await waiter.receive_nothing(), "Several saves in one request are sent as one event per record.")
+        self.assertTrue(await cashier.receive_nothing(), "Several saves in one request are sent as one event per record.")
 
         paid = await sync_to_async(client.post)("/api/payments/", {"order_id": order_id, "amount": "100.00", "payment_method": "CASH"}, format="json")
         self.assertEqual(paid.status_code, 201, paid.data)
-        event = await waiter.receive_json_from()
+        event = await cashier.receive_json_from()
         self.assertEqual((event["type"], event["payment_status"]), ("order.updated", "PAID"))
 
         self.assertTrue(await other.receive_nothing())
-        await waiter.send_json_to({"type": "ping"})
-        self.assertEqual(await waiter.receive_json_from(), {"type": "pong"})
-        await waiter.disconnect()
+        await cashier.send_json_to({"type": "ping"})
+        self.assertEqual(await cashier.receive_json_from(), {"type": "pong"})
+        await cashier.disconnect()
         await other.disconnect()
 
 
