@@ -180,6 +180,8 @@ TRIAL_MAX_DAYS = int(os.getenv("TRIAL_MAX_DAYS", "90"))
 SUBSCRIPTION_GRACE_DAYS = int(os.getenv("SUBSCRIPTION_GRACE_DAYS", "3"))
 # Days before the end date when send_subscription_reminders emails the owner.
 SUBSCRIPTION_REMINDER_DAYS = [int(day) for day in os.getenv("SUBSCRIPTION_REMINDER_DAYS", "7,3,1").split(",")]
+# Local hour (0-23) in each business's own time zone when its reminder is sent. Run the command every hour.
+SUBSCRIPTION_REMINDER_HOUR = int(os.getenv("SUBSCRIPTION_REMINDER_HOUR", "9"))
 
 # Reservations hold their tables from this many minutes before the start time until the end.
 RESERVATION_HOLD_MINUTES = int(os.getenv("RESERVATION_HOLD_MINUTES", "30"))

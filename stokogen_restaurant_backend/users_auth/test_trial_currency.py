@@ -97,7 +97,7 @@ class FreeTrialTests(APITestCase):
     def test_trial_reminder_email(self):
         self.grant(days=3)
         out = StringIO()
-        call_command("send_subscription_reminders", "--dry-run", stdout=out)
+        call_command("send_subscription_reminders", "--dry-run", "--any-hour", stdout=out)
         self.assertIn("Your free trial ends in 3 days", out.getvalue())
 
 

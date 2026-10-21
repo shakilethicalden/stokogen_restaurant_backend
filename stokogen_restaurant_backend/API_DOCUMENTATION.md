@@ -1208,13 +1208,18 @@ Account endpoints under `/api/auth/` (login, logout, `/me`, change and reset pas
 
 ### Expiry Reminder Emails
 
-`python manage.py send_subscription_reminders` emails the business owner when the subscription ends in `SUBSCRIPTION_REMINDER_DAYS` days (default `7,3,1`), on the end date, and when the grace period ends. Run it once a day, for example with cron:
+`python manage.py send_subscription_reminders` emails the business owner when the subscription ends in `SUBSCRIPTION_REMINDER_DAYS` days (default `7,3,1`), on the end date, and when the grace period ends.
+
+Run it **every hour** from cron:
 
 ```
-0 9 * * * cd /path/to/project && python manage.py send_subscription_reminders
+0 * * * * cd /path/to/project && /path/to/venv/bin/python manage.py send_subscription_reminders
 ```
 
-Use `--dry-run` to list the emails without sending them. Days are counted in each business's time zone.
+- Each business gets its email at `SUBSCRIPTION_REMINDER_HOUR` (default `9`, so 9:00) in its own time zone, so a business in Dhaka and one in London both get it at 9 in the morning. The server's own time zone does not matter.
+- Days are counted in each business's time zone.
+- A business gets at most one reminder per local day (the date is saved in `reminder_sent_on`), so an extra run never sends duplicates.
+- `--dry-run` lists the emails without sending them. `--any-hour` ignores the reminder hour, for a manual run.
 
 For a free trial the emails say "Your free trial ends in N days" and "Your free trial ends today"; there is no grace-ended email because trials have no grace period.
 

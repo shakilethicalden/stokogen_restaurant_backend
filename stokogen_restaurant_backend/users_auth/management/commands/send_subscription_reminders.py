@@ -1,13 +1,16 @@
-"""Email business owners before and when their subscription ends. Run once a day, e.g. from cron:
+"""Email business owners before and when their subscription ends.
 
-    0 9 * * *  cd /path/to/project && python manage.py send_subscription_reminders
+Run it every hour from cron. Each business gets its email at SUBSCRIPTION_REMINDER_HOUR (default 9:00)
+in its own time zone, and at most once per local day:
+
+    0 * * * *  cd /path/to/project && python manage.py send_subscription_reminders
 """
 from django.conf import settings
 from django.core.mail import send_mail
 from django.core.management.base import BaseCommand
 from django.utils import timezone
 
-from core.utils.timezones import business_localdate, business_tz
+from core.utils.timezones import business_tz
 from users_auth.models import BusinessModel
 
 
@@ -53,18 +56,27 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument("--dry-run", action="store_true", help="List the emails without sending them.")
+        parser.add_argument("--any-hour", action="store_true",
+                            help="Do not wait for the reminder hour in each business's time zone (for a manual run).")
 
     def handle(self, *args, **options):
         send_on = set(settings.SUBSCRIPTION_REMINDER_DAYS) | {0, -settings.SUBSCRIPTION_GRACE_DAYS}
         # Trials have no grace period, so there is no "grace ended" email.
         trial_send_on = set(settings.SUBSCRIPTION_REMINDER_DAYS) | {0}
+        now = timezone.now()
         businesses = BusinessModel.objects.select_related("owner", "subscription__plan").filter(
             is_active=True, subscription__is_active=True, subscription__end_date__isnull=False, owner__isnull=False,
         )
         sent = 0
         for business in businesses:
-            end_date = timezone.localtime(business.subscription.end_date, business_tz(business)).date()
-            days_left = (end_date - business_localdate(business)).days
+            tz = business_tz(business)
+            local_now = timezone.localtime(now, tz)
+            if not options["any_hour"] and local_now.hour != settings.SUBSCRIPTION_REMINDER_HOUR:
+                continue
+            today = local_now.date()
+            if business.reminder_sent_on == today:
+                continue
+            days_left = (timezone.localtime(business.subscription.end_date, tz).date() - today).days
             days = trial_send_on if business.subscription.is_trial else send_on
             if days_left not in days or not business.owner.email:
                 continue
@@ -73,5 +85,6 @@ class Command(BaseCommand):
                 self.stdout.write(f"[dry run] {business.owner.email}: {subject}")
             else:
                 send_mail(subject, message, settings.DEFAULT_FROM_EMAIL, [business.owner.email])
+                BusinessModel.objects.filter(pk=business.pk).update(reminder_sent_on=today)
             sent += 1
         self.stdout.write(self.style.SUCCESS(f"{sent} subscription reminder(s) {'found' if options['dry_run'] else 'sent'}."))

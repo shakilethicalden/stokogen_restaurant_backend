@@ -180,6 +180,8 @@ class BusinessModel(models.Model):
     time_zone = models.CharField(max_length=64, default="UTC", db_default="UTC")
     # ISO 4217 code for every amount in this business (menu prices, orders, reports, receipts).
     currency = models.CharField(max_length=3, default="USD", db_default="USD")
+    # Local date of the last subscription reminder email, so one is sent at most once a day.
+    reminder_sent_on = models.DateField(null=True, blank=True)
     plan = models.ForeignKey('PlanModel', on_delete=models.SET_NULL, null=True, related_name='businesses')
     subscription = models.ForeignKey('SubscriptionModel', on_delete=models.SET_NULL, null=True, related_name='businesses')
     joined_date = models.DateTimeField(auto_now_add=True)

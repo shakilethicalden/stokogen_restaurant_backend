@@ -1,4 +1,6 @@
-from datetime import timedelta
+from datetime import datetime, timedelta
+from datetime import timezone as dt_timezone
+from unittest import mock
 from io import StringIO
 
 from django.core import mail
@@ -133,12 +135,32 @@ class SubscriptionExpiryTests(APITestCase):
             owners.append(owner.email)
         self.end_in(days=20)
         out = StringIO()
-        call_command("send_subscription_reminders", "--dry-run", stdout=out)
+        call_command("send_subscription_reminders", "--dry-run", "--any-hour", stdout=out)
         self.assertIn("3 subscription reminder(s) found", out.getvalue())
         self.assertEqual(len(mail.outbox), 0)
-        call_command("send_subscription_reminders", stdout=StringIO())
+        call_command("send_subscription_reminders", "--any-hour", stdout=StringIO())
         self.assertEqual(sorted(message.to[0] for message in mail.outbox), sorted(owners[:3]))
         subjects = {message.to[0]: message.subject for message in mail.outbox}
         self.assertIn("ends in 7 days", subjects["7@example.com"])
         self.assertIn("ends today", subjects["0@example.com"])
         self.assertIn("expired", subjects["-3@example.com"])
+
+    def test_reminders_follow_each_business_time_zone(self):
+        # 03:00 UTC is 09:00 in Dhaka (UTC+6) and 04:00 in London (UTC+1 in October).
+        at_three_utc = datetime(2026, 10, 22, 3, 0, tzinfo=dt_timezone.utc)
+        self.end_in(days=30)
+        emails = {}
+        for name, zone in (("Dhaka Cafe", "Asia/Dhaka"), ("London Cafe", "Europe/London")):
+            owner = User.objects.create_user(username=name, email=f"{zone}@example.com", role=User.Role.BUSINESS_ADMIN)
+            subscription = SubscriptionModel.objects.create(user=owner, plan=self.plan, end_date=at_three_utc + timedelta(days=3))
+            BusinessModel.objects.create(owner=owner, name=name, time_zone=zone, subscription=subscription)
+            emails[zone] = owner.email
+
+        def run(at):
+            with mock.patch("django.utils.timezone.now", return_value=at):
+                call_command("send_subscription_reminders", stdout=StringIO())
+            return [message.to[0] for message in mail.outbox]
+
+        self.assertEqual(run(at_three_utc), [emails["Asia/Dhaka"]])
+        self.assertEqual(run(at_three_utc), [emails["Asia/Dhaka"]], "Not sent twice on the same local day.")
+        self.assertEqual(run(at_three_utc + timedelta(hours=5)), [emails["Asia/Dhaka"], emails["Europe/London"]])
