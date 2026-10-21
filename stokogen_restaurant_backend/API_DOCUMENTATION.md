@@ -4265,6 +4265,160 @@ Response:
 }
 ```
 
+## Reports & Dashboard
+
+Read-only reports for owners and managers. All endpoints use `GET`, need `Authorization: Bearer <access_token>`, and return the usual `{"success", "message", "data"}` wrapper. The examples below show the `data` object.
+
+### Endpoint Summary
+
+| Endpoint | Who can use it | Shows |
+| -------- | -------------- | ----- |
+| `/api/reports/dashboard/` | Business admin, manager | Today's snapshot for the owner. |
+| `/api/reports/sales/` | Business admin, manager | Sales totals, a chart series, and splits by order type, payment status and branch. |
+| `/api/reports/payments/` | Business admin, manager | Money by payment method and payment status. |
+| `/api/reports/top-items/` | Business admin, manager | Best-selling items. |
+| `/api/reports/inventory/` | Business admin, manager, inventory manager, warehouse incharge | Stock value, low stock, stock movements and wastage. |
+| `/api/reports/purchases/` | Business admin, manager, inventory manager, warehouse incharge | Purchase totals by supplier and status. |
+
+### Common Query Parameters
+
+| Name | Notes |
+| ---- | ----- |
+| `branch_id` | Optional. Limit the report to one branch. |
+| `business_id` | Super admins only, and required for them (or `branch_id`). |
+| `date_from`, `date_to` | Optional, `YYYY-MM-DD`, both or neither, at most 366 days. Default: the last 30 days up to today. The dashboard always uses today. |
+| `group_by` | Sales only: `day` (default), `week` or `month`. |
+| `limit` | Top items, wastage and suppliers: 1–50, default 10. |
+| `sort` | Top items only: `quantity` (default) or `revenue`. |
+
+Scope and rules:
+
+- Business admins see all branches of their business. Managers and other staff roles see only their own branch; asking for another `branch_id` returns `400`. Roles not listed above get `403`.
+- Dates are local to each branch: "today" and `date_from`/`date_to` follow each branch's `effective_time_zone` (see [Time Zones](#time-zones)).
+- Money values are strings with 2 decimals, quantities with 3 decimals. Amounts from branches with different currencies are added together as they are.
+- Orders count by `created_at`, payments by their own `created_at`, purchases by `purchase_date`. Cancelled purchase orders and cancelled order items (in top items) are left out.
+
+### Dashboard
+
+`GET /api/reports/dashboard/?branch_id=branch-uuid`
+
+```json
+{
+  "date_from": "2026-10-21",
+  "date_to": "2026-10-21",
+  "branches": [{"id": "branch-uuid", "name": "Main", "time_zone": "Asia/Dhaka"}],
+  "sales_today": {
+    "orders": 3, "gross_sales": "350.00", "discount": "20.00", "tax": "9.00", "service_charge": "0.00",
+    "delivery_charge": "0.00", "net_sales": "339.00", "paid": "239.00", "outstanding": "100.00",
+    "average_order_value": "113.00", "collected": "239.00"
+  },
+  "sales_yesterday": {"orders": 1, "net_sales": "80.00"},
+  "open_orders": {"count": 3, "due": "220.00"},
+  "tables": {"total": 3, "occupied": 1, "reserved": 1, "available": 1},
+  "reservations_today": {"total": 1, "upcoming": 1, "seated": 0, "no_show": 0},
+  "kitchen": {"new": 2, "accepted": 0, "in_progress": 1, "ready": 0},
+  "low_stock_count": 1,
+  "top_items_today": [{"item_name": "Tea", "menu_item_id": "menu-item-uuid", "combo_id": null, "quantity": 5, "revenue": "100.00", "orders": 1}]
+}
+```
+
+- `sales_today.collected`: completed payments received today, for any order. `paid`: what today's orders have paid so far.
+- `open_orders`: all `UNPAID`/`PARTIAL` orders of any date and what they still owe.
+- `tables.reserved`: tables held by a reservation right now (see [Table Status and the Hold Window](#table-status-and-the-hold-window)).
+- `kitchen`: tickets still in progress, by status.
+
+### Sales Report
+
+`GET /api/reports/sales/?date_from=2026-10-01&date_to=2026-10-21&group_by=day`
+
+```json
+{
+  "date_from": "2026-10-01",
+  "date_to": "2026-10-21",
+  "summary": {
+    "orders": 4, "gross_sales": "430.00", "discount": "20.00", "tax": "9.00", "service_charge": "0.00",
+    "delivery_charge": "0.00", "net_sales": "419.00", "paid": "239.00", "outstanding": "180.00",
+    "average_order_value": "104.75"
+  },
+  "series": [
+    {"period": "2026-10-20", "orders": 1, "net_sales": "80.00"},
+    {"period": "2026-10-21", "orders": 3, "net_sales": "339.00"}
+  ],
+  "by_order_type": [{"order_type": "DINE_IN", "orders": 3, "net_sales": "319.00"}],
+  "by_payment_status": [{"payment_status": "PAID", "orders": 2}],
+  "by_branch": [{"branch_id": "branch-uuid", "branch_name": "Main", "orders": 3, "net_sales": "369.00"}]
+}
+```
+
+`gross_sales` is the sum of `subtotal`. `net_sales` is the sum of `payable_amount` (`subtotal - discount + tax + service charge + delivery charge`). `outstanding` is what `UNPAID`/`PARTIAL` orders still owe. `series` only lists periods that have orders; `period` is the first day of the day, week or month.
+
+### Payments Report
+
+`GET /api/reports/payments/`
+
+```json
+{
+  "date_from": "2026-09-22",
+  "date_to": "2026-10-21",
+  "totals": {"payments": 4, "completed": "239.00", "pending": "30.00", "refunded": "10.00", "failed": "0.00"},
+  "by_method": [
+    {"payment_method": "CARD", "count": 2, "completed": "50.00", "pending": "30.00", "refunded": "0.00", "failed": "0.00"},
+    {"payment_method": "CASH", "count": 1, "completed": "189.00", "pending": "0.00", "refunded": "0.00", "failed": "0.00"}
+  ]
+}
+```
+
+### Top Items
+
+`GET /api/reports/top-items/?sort=revenue&limit=5`
+
+```json
+{
+  "date_from": "2026-09-22",
+  "date_to": "2026-10-21",
+  "items": [
+    {"item_name": "Burger - Regular", "menu_item_id": "menu-item-uuid", "combo_id": null, "quantity": 3, "revenue": "250.00", "orders": 2}
+  ]
+}
+```
+
+Items are grouped by the name saved on the order line, so each variant (for example `Burger - Regular` and `Burger - Large`) is listed separately. `revenue` includes addons and modifiers.
+
+### Inventory Report
+
+`GET /api/reports/inventory/?branch_id=branch-uuid`
+
+```json
+{
+  "date_from": "2026-09-22",
+  "date_to": "2026-10-21",
+  "stock_value": "56.00",
+  "by_warehouse": [{"warehouse_id": "warehouse-uuid", "warehouse_name": "Store", "branch_id": "branch-uuid", "branch_name": "Main", "items": 2, "stock_value": "56.00"}],
+  "low_stock": [{"ingredient_id": "ingredient-uuid", "ingredient_name": "Bun", "unit": "pc", "warehouse_id": "warehouse-uuid", "warehouse_name": "Store", "branch_name": "Main", "quantity": "3.000", "reorder_level": "5.000"}],
+  "movements": [{"movement_type": "PURCHASE", "count": 1, "value": "20.00"}, {"movement_type": "WASTAGE", "count": 1, "value": "-10.00"}],
+  "top_wastage": [{"ingredient_id": "ingredient-uuid", "ingredient_name": "Patty", "unit": "pc", "quantity": "2.000", "value": "10.00"}]
+}
+```
+
+- `stock_value`, `by_warehouse` and `low_stock` are current values, not limited by the dates. Stock value is `quantity × avg_cost`. Low stock means `quantity <= reorder_level` for ingredients with a reorder level above zero.
+- `movements` and `top_wastage` cover the date range. Stock leaving a warehouse (`SALE`, `WASTAGE`, `CONSUMPTION`, `TRANSFER_OUT`) has a negative value; incoming stock is positive.
+
+### Purchases Report
+
+`GET /api/reports/purchases/`
+
+```json
+{
+  "date_from": "2026-09-22",
+  "date_to": "2026-10-21",
+  "summary": {"purchase_orders": 1, "total": "100.00", "paid": "40.00", "due": "60.00"},
+  "by_supplier": [{"supplier_id": "supplier-uuid", "supplier_name": "Fresh Farm", "purchase_orders": 1, "total": "100.00", "paid": "40.00", "due": "60.00"}],
+  "by_status": [{"status": "ORDERED", "purchase_orders": 1, "total": "100.00"}]
+}
+```
+
+`total` is the purchase payable amount (`subtotal - discount + tax + shipping`).
+
 ## Tested Coverage
 
 The API test files cover:
@@ -4287,4 +4441,5 @@ The API test files cover:
 | Kitchen Management     | Auto kitchen ticket creation from orders, ticket queue, ticket/item status actions, staff assignment tracking, status logs, dashboard counts, and super admin write denial.                                                   |
 | Inventory & Purchasing | Unit, supplier, category, ingredient creation, purchase order totals, GRN stock receiving, consumption, wastage, completed branch transfer, insufficient stock rejection, super admin write denial, recipe CRUD/validation, and order stock deduction/return (variants, combos, edits, kitchen cancel, delete). |
 | Menu Management        | Category, item, variant, addon, modifier, combo, offer creation and ownership validation.                                                                                                                                     |
+| Reports                | Dashboard (today vs yesterday, collected, open orders, tables, reservations, low stock, top items), sales totals and day/month series, payments by method/status, top items by quantity/revenue without cancelled lines, inventory value/low stock/movements/wastage, purchases without cancelled orders, role and branch scope, date validation. |
 | Permissions            | Business admin is denied super-admin plan writes; super admin is denied branch/table writes.                                                                                                                                  |
