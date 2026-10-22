@@ -166,6 +166,19 @@ EMAIL_USE_SSL = os.getenv("EMAIL_USE_SSL", "False") == "True"
 DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", EMAIL_HOST_USER or "no-reply@stokogen.com")
 ANNOUNCEMENT_EMAIL_BATCH_SIZE = int(os.getenv("ANNOUNCEMENT_EMAIL_BATCH_SIZE", "50"))
 
+# Errors and warnings go to the console, so on the server `journalctl -u <service>` shows full tracebacks
+# (without this, Django only emails 500 errors to ADMINS when DEBUG is off).
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {"simple": {"format": "{asctime} {levelname} {name}: {message}", "style": "{"}},
+    "handlers": {"console": {"class": "logging.StreamHandler", "formatter": "simple"}},
+    "root": {"handlers": ["console"], "level": os.getenv("LOG_LEVEL", "WARNING")},
+    "loggers": {
+        "django": {"handlers": ["console"], "level": os.getenv("DJANGO_LOG_LEVEL", "WARNING"), "propagate": False},
+    },
+}
+
 # Optional sign-in page link added to the login-details email sent to new accounts.
 FRONTEND_LOGIN_URL = os.getenv("FRONTEND_LOGIN_URL", "")
 

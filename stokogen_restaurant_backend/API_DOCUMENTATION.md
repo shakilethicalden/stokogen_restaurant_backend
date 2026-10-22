@@ -21,7 +21,7 @@ Interactive docs generated from the code: Swagger UI at `/api/docs/`, ReDoc at `
 - [Businesses](#businesses)
 - [Subscriptions](#subscriptions)
 - [Branches](#branches)
-- [Tables](#tables)
+- [Tabcrles](#tables)
 - [Warehouses](#warehouses)
 - [Staff](#staff)
 - [Shifts](#shifts)
@@ -71,7 +71,6 @@ List endpoints are paginated:
   "previous": null,
   "data": []
 }
-
 ```
 
 Pagination query parameters: `page` (default 1) and `page_size` (default 10, max 100). Most lists also accept `search` and `ordering` (a field name, `-` prefix for descending).
@@ -86,50 +85,50 @@ The authentication endpoints (`/api/auth/…`) return plain objects without the 
 
 ### Errors
 
-| Status | When | Body |
-| --- | --- | --- |
-| `400` | Validation failed | Field errors: `{"email": ["A user with this email already exists."]}`, or `{"detail": "…"}` |
-| `401` | Missing, invalid or expired token | `{"detail": "Authentication credentials were not provided."}` |
+| Status  | When                                                                                   | Body                                                                                                  |
+| ------- | -------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `400` | Validation failed                                                                      | Field errors: `{"email": ["A user with this email already exists."]}`, or `{"detail": "…"}`      |
+| `401` | Missing, invalid or expired token                                                      | `{"detail": "Authentication credentials were not provided."}`                                       |
 | `402` | The business subscription has expired or the business is suspended; only `GET` works | `{"detail": "Your subscription has expired. Data is read-only until the subscription is renewed."}` |
-| `403` | Not allowed for this role, or the user must still change their temporary password | `{"detail": "You must change your temporary password before using the API."}` |
-| `404` | Not found, or belongs to another business or branch | `{"detail": "No BranchModel matches the given query."}` |
-| `405` | Method not allowed for this endpoint | `{"detail": "…"}` |
-| `429` | Too many OTP requests | `{"detail": "Request was throttled. Expected available in 3599 seconds."}` |
+| `403` | Not allowed for this role, or the user must still change their temporary password      | `{"detail": "You must change your temporary password before using the API."}`                       |
+| `404` | Not found, or belongs to another business or branch                                    | `{"detail": "No BranchModel matches the given query."}`                                             |
+| `405` | Method not allowed for this endpoint                                                   | `{"detail": "…"}`                                                                                  |
+| `429` | Too many OTP requests                                                                  | `{"detail": "Request was throttled. Expected available in 3599 seconds."}`                          |
 
 ### Roles and permissions
 
-| Role | Value | Can use |
-| --- | --- | --- |
-| Super admin | `SUPER_ADMIN` | The platform: plans, plan limits, coupons, businesses, subscriptions, trials. Can read restaurant data but not change it. |
-| Business admin | `BUSINESS_ADMIN` | Everything in their business, in every branch. |
-| Manager | `MANAGER` | Everything in their branches (branch settings, tables, warehouses, menu, staff, shifts, attendance, orders, kitchen, inventory, reports). Not: creating or deleting branches, business profile, subscription, loyalty settings, or business admin accounts. |
-| Cashier | `CASHIER` | Orders, payments, customers, reservations, receipts of their branch. Reads tables, menu and loyalty settings. |
-| Waiter | `WAITER` | No restaurant data. Only their own account, shifts and clock-in/out. |
-| Kitchen | `KITCHEN` | Kitchen tickets and dashboard of their branch. Reads the menu. |
-| Inventory manager | `INVENTORY_MANAGER` | All inventory and purchasing of their branch: suppliers, ingredients, recipes, purchase orders, supplier payments, stock, goods received, adjustments, consumption, wastage, transfers, inventory and purchase reports. Reads menu and warehouses. |
-| Warehouse incharge | `WAREHOUSE_INCHARGE` | Warehouse work in their branch: stock, low stock, movements, goods received, stock adjustments, consumption, wastage, transfers, inventory report. Reads warehouses, ingredients and purchase orders. |
+| Role               | Value                  | Can use                                                                                                                                                                                                                                                     |
+| ------------------ | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Super admin        | `SUPER_ADMIN`        | The platform: plans, plan limits, coupons, businesses, subscriptions, trials. Can read restaurant data but not change it.                                                                                                                                   |
+| Business admin     | `BUSINESS_ADMIN`     | Everything in their business, in every branch.                                                                                                                                                                                                              |
+| Manager            | `MANAGER`            | Everything in their branches (branch settings, tables, warehouses, menu, staff, shifts, attendance, orders, kitchen, inventory, reports). Not: creating or deleting branches, business profile, subscription, loyalty settings, or business admin accounts. |
+| Cashier            | `CASHIER`            | Orders, payments, customers, reservations, receipts of their branch. Reads tables, menu and loyalty settings.                                                                                                                                               |
+| Waiter             | `WAITER`             | No restaurant data. Only their own account, shifts and clock-in/out.                                                                                                                                                                                        |
+| Kitchen            | `KITCHEN`            | Kitchen tickets and dashboard of their branch. Reads the menu.                                                                                                                                                                                              |
+| Inventory manager  | `INVENTORY_MANAGER`  | All inventory and purchasing of their branch: suppliers, ingredients, recipes, purchase orders, supplier payments, stock, goods received, adjustments, consumption, wastage, transfers, inventory and purchase reports. Reads menu and warehouses.          |
+| Warehouse incharge | `WAREHOUSE_INCHARGE` | Warehouse work in their branch: stock, low stock, movements, goods received, stock adjustments, consumption, wastage, transfers, inventory report. Reads warehouses, ingredients and purchase orders.                                                       |
 
 A manager's branches are the branch they are assigned to plus any branch where they are the `branch_manager`; other staff work in their assigned branch. Staff only ever see their own branches. Inactive staff have no access. A role without access to an endpoint gets `403` `{"detail": "Your role does not have access to this."}`.
 
 Quick matrix (R = read, W = read and write, own branches for staff):
 
-| Area | Business admin | Manager | Cashier | Kitchen | Inventory mgr | Warehouse incharge | Waiter |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| Business profile, subscription, loyalty settings | W | – | R (loyalty) | – | – | – | – |
-| Branches | W | W (edit own) | R | R | R | R | – |
-| Tables | W | W | R | – | – | – | – |
-| Warehouses | W | W | – | – | R | R | – |
-| Menu | W | W | R | R | R | – | – |
-| Staff, shifts, attendance | W | W | own | own | own | own | own |
-| Customers, reservations, orders, payments, receipts | W | W | W | – | – | – | – |
-| Kitchen | W | W | – | W | – | – | – |
-| Suppliers, supplier payments, recipes | W | W | – | – | W | – | – |
-| Ingredients, units, purchase orders | W | W | – | – | W | R | – |
-| Stock, goods received, adjustments, consumption, wastage, transfers | W | W | – | – | W | W | – |
-| Sales reports | R | R | – | – | – | – | – |
-| Inventory report | R | R | – | – | R | R | – |
-| Purchases report | R | R | – | – | R | – | – |
-| Live updates (WebSocket) | yes | yes | yes | yes | – | – | – |
+| Area                                                                | Business admin | Manager      | Cashier     | Kitchen | Inventory mgr | Warehouse incharge | Waiter |
+| ------------------------------------------------------------------- | -------------- | ------------ | ----------- | ------- | ------------- | ------------------ | ------ |
+| Business profile, subscription, loyalty settings                    | W              | –           | R (loyalty) | –      | –            | –                 | –     |
+| Branches                                                            | W              | W (edit own) | R           | R       | R             | R                  | –     |
+| Tables                                                              | W              | W            | R           | –      | –            | –                 | –     |
+| Warehouses                                                          | W              | W            | –          | –      | R             | R                  | –     |
+| Menu                                                                | W              | W            | R           | R       | R             | –                 | –     |
+| Staff, shifts, attendance                                           | W              | W            | own         | own     | own           | own                | own    |
+| Customers, reservations, orders, payments, receipts                 | W              | W            | W           | –      | –            | –                 | –     |
+| Kitchen                                                             | W              | W            | –          | W       | –            | –                 | –     |
+| Suppliers, supplier payments, recipes                               | W              | W            | –          | –      | W             | –                 | –     |
+| Ingredients, units, purchase orders                                 | W              | W            | –          | –      | W             | R                  | –     |
+| Stock, goods received, adjustments, consumption, wastage, transfers | W              | W            | –          | –      | W             | W                  | –     |
+| Sales reports                                                       | R              | R            | –          | –      | –            | –                 | –     |
+| Inventory report                                                    | R              | R            | –          | –      | R             | R                  | –     |
+| Purchases report                                                    | R              | R            | –          | –      | R             | –                 | –     |
+| Live updates (WebSocket)                                            | yes            | yes          | yes         | yes     | –            | –                 | –     |
 
 "own" = only their own shifts, attendance and clock-in/out.
 
@@ -425,10 +424,10 @@ Error `400`: `{"non_field_errors": ["Invalid email or password."]}` or `["This a
 {"email": "admin@stokogen.com", "password": "Str0ng-Pass!2026"}
 ```
 
-| Field | Required | Notes |
-| --- | --- | --- |
-| `email` | Yes | Login email. |
-| `password` | Yes |  |
+| Field        | Required | Notes        |
+| ------------ | -------- | ------------ |
+| `email`    | Yes      | Login email. |
+| `password` | Yes      |              |
 
 **Response** `200`:
 
@@ -475,13 +474,13 @@ Returns a new access token and a new refresh token. The old refresh token stops 
 
 `subscription` is `null` for super admins. For everyone else it describes the business subscription:
 
-| `status` | Meaning | Access |
-| --- | --- | --- |
-| `active` | Before `end_date` (or no end date). `days_left` counts whole days left. | Full |
-| `grace` | Up to 3 days after `end_date` (paid plans only). Show a renew warning. | Full |
-| `expired` | Grace over, a free trial ended, or the subscription was deactivated. | Read-only (`402` on writes) |
-| `suspended` | A super admin suspended the business. | Read-only |
-| `none` | No subscription yet. | Full |
+| `status`    | Meaning                                                                     | Access                        |
+| ------------- | --------------------------------------------------------------------------- | ----------------------------- |
+| `active`    | Before `end_date` (or no end date). `days_left` counts whole days left. | Full                          |
+| `grace`     | Up to 3 days after `end_date` (paid plans only). Show a renew warning.    | Full                          |
+| `expired`   | Grace over, a free trial ended, or the subscription was deactivated.        | Read-only (`402` on writes) |
+| `suspended` | A super admin suspended the business.                                       | Read-only                     |
+| `none`      | No subscription yet.                                                        | Full                          |
 
 `read_only: true` means `POST`, `PUT`, `PATCH` and `DELETE` return `402`, except the `/api/auth/` endpoints.
 
@@ -582,19 +581,19 @@ Errors `400`: duplicate email, business name, business email or phone; unknown p
 }
 ```
 
-| Field | Required | Notes |
-| --- | --- | --- |
-| `email` | Yes | Login email of the business admin. Unique. |
-| `business_name` | Yes | Unique (case-insensitive). |
-| `contact_person` | Yes |  |
-| `business_address` | Yes |  |
-| `business_phone_number` | Yes | Unique. |
-| `business_email` | Yes | Business contact email. Unique. |
-| `business_website` | No | URL or `null`. |
-| `time_zone` | No | IANA name from [List Time Zones](#list-time-zones). Default `UTC`. |
-| `currency` | No | ISO code from [List Currencies](#list-currencies), case-insensitive. Default `USD`. |
-| `plan_id` | No | Starts a subscription to this plan. |
-| `coupon_code` | No | Needs `plan_id`. Must be active and valid for the plan. |
+| Field                     | Required | Notes                                                                                |
+| ------------------------- | -------- | ------------------------------------------------------------------------------------ |
+| `email`                 | Yes      | Login email of the business admin. Unique.                                           |
+| `business_name`         | Yes      | Unique (case-insensitive).                                                           |
+| `contact_person`        | Yes      |                                                                                      |
+| `business_address`      | Yes      |                                                                                      |
+| `business_phone_number` | Yes      | Unique.                                                                              |
+| `business_email`        | Yes      | Business contact email. Unique.                                                      |
+| `business_website`      | No       | URL or `null`.                                                                     |
+| `time_zone`             | No       | IANA name from [List Time Zones](#list-time-zones). Default `UTC`.                  |
+| `currency`              | No       | ISO code from [List Currencies](#list-currencies), case-insensitive. Default `USD`. |
+| `plan_id`               | No       | Starts a subscription to this plan.                                                  |
+| `coupon_code`           | No       | Needs `plan_id`. Must be active and valid for the plan.                            |
 
 **Response** `201`:
 
@@ -683,13 +682,13 @@ Example: any endpoint other than `/api/auth/me/`, `/api/auth/logout/` and the ch
 
 Change password and forgot password both work in three steps: request a 6-digit OTP by email → verify it to get a `verification_token` → set the new password with the token.
 
-| Rule | Behaviour |
-| --- | --- |
-| OTP lifetime | 10 minutes. Requesting a new OTP cancels the previous one. |
-| Wrong codes | After 5 wrong codes the OTP stops working; request a new one. |
-| Verification token | Valid 10 minutes, single use, only for the flow that issued it. |
-| Rate limits | 5 OTP requests and 20 verifications per hour (`429` after that). |
-| After success | All sessions are signed out (old tokens return `401`) and `must_change_password` becomes `false`. |
+| Rule               | Behaviour                                                                                               |
+| ------------------ | ------------------------------------------------------------------------------------------------------- |
+| OTP lifetime       | 10 minutes. Requesting a new OTP cancels the previous one.                                              |
+| Wrong codes        | After 5 wrong codes the OTP stops working; request a new one.                                           |
+| Verification token | Valid 10 minutes, single use, only for the flow that issued it.                                         |
+| Rate limits        | 5 OTP requests and 20 verifications per hour (`429` after that).                                      |
+| After success      | All sessions are signed out (old tokens return `401`) and `must_change_password` becomes `false`. |
 
 ### Change Password: Request OTP
 
@@ -873,16 +872,16 @@ Subscription plans, managed by super admins. Everyone signed in can read them.
 
 Plan limit codes and what they count:
 
-| Code | Counts | Checked on |
-| --- | --- | --- |
-| `products` | Menu items not deleted | `POST /api/menu-items/` |
-| `branches` | Branches | `POST /api/branches/` |
-| `tables` | Tables in all branches | `POST /api/tables/` |
-| `staffs` | Staff members | `POST /api/staff/` |
-| `customers` | Customers in all branches | `POST /api/customers/` |
-| `suppliers` | Suppliers | `POST /api/suppliers/` |
+| Code                | Counts                                      | Checked on                     |
+| ------------------- | ------------------------------------------- | ------------------------------ |
+| `products`        | Menu items not deleted                      | `POST /api/menu-items/`      |
+| `branches`        | Branches                                    | `POST /api/branches/`        |
+| `tables`          | Tables in all branches                      | `POST /api/tables/`          |
+| `staffs`          | Staff members                               | `POST /api/staff/`           |
+| `customers`       | Customers in all branches                   | `POST /api/customers/`       |
+| `suppliers`       | Suppliers                                   | `POST /api/suppliers/`       |
 | `purchase_orders` | Purchase orders created this calendar month | `POST /api/purchase-orders/` |
-| `sales` | Orders created this calendar month | `POST /api/orders/` |
+| `sales`           | Orders created this calendar month          | `POST /api/orders/`          |
 
 A missing limit, `limit_value: null`, or a business without a plan means unlimited. At the limit the create request returns `400`, e.g. `{"sales": ["Monthly sales limit reached for the current plan."]}`. Monthly limits reset on the 1st in the business time zone.
 
@@ -915,14 +914,14 @@ Allowed plan `name` values. Returned without the wrapper.
 }
 ```
 
-| Field | Required | Notes |
-| --- | --- | --- |
-| `name` | Yes | One of `Trail`, `Starter`, `Business`, `Enterprise`. Unique together with `billing_cycle`. |
-| `billing_cycle` | No | `monthly` (30 days, default) or `yearly` (365 days). |
-| `description` | Yes |  |
-| `price` | Yes |  |
-| `plan_order_id` | Yes | Display order; unique. |
-| `limits` | No | List of `{code, limit_value}`; `label` is set automatically. On update, sending `limits` replaces them. |
+| Field             | Required | Notes                                                                                                         |
+| ----------------- | -------- | ------------------------------------------------------------------------------------------------------------- |
+| `name`          | Yes      | One of `Trail`, `Starter`, `Business`, `Enterprise`. Unique together with `billing_cycle`.          |
+| `billing_cycle` | No       | `monthly` (30 days, default) or `yearly` (365 days).                                                      |
+| `description`   | Yes      |                                                                                                               |
+| `price`         | Yes      |                                                                                                               |
+| `plan_order_id` | Yes      | Display order; unique.                                                                                        |
+| `limits`        | No       | List of `{code, limit_value}`; `label` is set automatically. On update, sending `limits` replaces them. |
 
 **Response** `201`:
 
@@ -1110,10 +1109,10 @@ Allowed limit `code` values. Returned without the wrapper.
 
 Query parameters:
 
-| Name | Notes |
-| --- | --- |
-| `plan_id` | Filter by plan. |
-| `search` | Code, label, plan name. |
+| Name         | Notes                                                                 |
+| ------------ | --------------------------------------------------------------------- |
+| `plan_id`  | Filter by plan.                                                       |
+| `search`   | Code, label, plan name.                                               |
 | `ordering` | `code`, `label`, `limit_value`, `created_at`, `updated_at`. |
 
 **Response** `200`:
@@ -1230,16 +1229,16 @@ Discount coupons for subscriptions. Super admins only.
 }
 ```
 
-| Field | Required | Notes |
-| --- | --- | --- |
-| `code` | Yes | Unique. |
-| `description` | No |  |
-| `discount_type` | Yes | `percentage` (max 100) or `fixed`. |
-| `discount_value` | Yes | Greater than 0. |
-| `plan_ids` | No | Plans it applies to. Empty means all plans. |
-| `valid_from`, `valid_until` | No | `valid_from` cannot be after `valid_until`. |
-| `usage_limit` | No | `null` means unlimited. `used_count` counts uses. |
-| `is_active` | No | Default `true`. |
+| Field                           | Required | Notes                                                 |
+| ------------------------------- | -------- | ----------------------------------------------------- |
+| `code`                        | Yes      | Unique.                                               |
+| `description`                 | No       |                                                       |
+| `discount_type`               | Yes      | `percentage` (max 100) or `fixed`.                |
+| `discount_value`              | Yes      | Greater than 0.                                       |
+| `plan_ids`                    | No       | Plans it applies to. Empty means all plans.           |
+| `valid_from`, `valid_until` | No       | `valid_from` cannot be after `valid_until`.       |
+| `usage_limit`                 | No       | `null` means unlimited. `used_count` counts uses. |
+| `is_active`                   | No       | Default `true`.                                     |
 
 **Response** `201`:
 
@@ -1273,9 +1272,9 @@ Discount coupons for subscriptions. Super admins only.
 
 Query parameters:
 
-| Name | Notes |
-| --- | --- |
-| `search` | Code, description, plan name. |
+| Name         | Notes                                                                                            |
+| ------------ | ------------------------------------------------------------------------------------------------ |
+| `search`   | Code, description, plan name.                                                                    |
 | `ordering` | `code`, `discount_type`, `discount_value`, `used_count`, `created_at`, `updated_at`. |
 
 **Response** `200`:
@@ -1473,8 +1472,8 @@ A business admin owns one business. Super admins see and manage all of them.
 
 Query parameters:
 
-| Name | Notes |
-| --- | --- |
+| Name                    | Notes                                                                        |
+| ----------------------- | ---------------------------------------------------------------------------- |
 | `subscription_status` | Super admins: `active`, `grace`, `expired`, `suspended` or `none`. |
 
 **Response** `200`:
@@ -1539,18 +1538,18 @@ Staff get `403`. Plan and subscription are changed only by super admins ([Change
 {"contact_person": "Rahim Uddin", "website": "https://demo-restaurant.example.com"}
 ```
 
-| Field | Required | Notes |
-| --- | --- | --- |
-| `name` | On PUT | Unique (case-insensitive). |
-| `contact_person` | On PUT |  |
-| `address` | On PUT | Max 200 characters. |
-| `phone_number` | On PUT | Unique. |
-| `email` | On PUT | Business contact email, unique. Not the login email. |
-| `website` | No | URL or `null`. |
-| `time_zone` | On PUT | IANA name. Branches without their own zone follow it. |
-| `currency` | No | ISO code. Changing it does not convert existing amounts. |
-| `logo` | No | Image, max 2 MB, sent as `multipart/form-data`. Send `null` (JSON) to remove it. |
-| `is_active` | No | Super admins only: `false` suspends the business (read-only), `true` reactivates it. |
+| Field              | Required | Notes                                                                                    |
+| ------------------ | -------- | ---------------------------------------------------------------------------------------- |
+| `name`           | On PUT   | Unique (case-insensitive).                                                               |
+| `contact_person` | On PUT   |                                                                                          |
+| `address`        | On PUT   | Max 200 characters.                                                                      |
+| `phone_number`   | On PUT   | Unique.                                                                                  |
+| `email`          | On PUT   | Business contact email, unique. Not the login email.                                     |
+| `website`        | No       | URL or `null`.                                                                         |
+| `time_zone`      | On PUT   | IANA name. Branches without their own zone follow it.                                    |
+| `currency`       | No       | ISO code. Changing it does not convert existing amounts.                                 |
+| `logo`           | No       | Image, max 2 MB, sent as `multipart/form-data`. Send `null` (JSON) to remove it.     |
+| `is_active`      | No       | Super admins only: `false` suspends the business (read-only), `true` reactivates it. |
 
 **Response** `200`:
 
@@ -2083,15 +2082,15 @@ Blocked by the plan `branches` limit.
 }
 ```
 
-| Field | Required | Notes |
-| --- | --- | --- |
-| `name` | Yes |  |
-| `address`, `phone_number`, `map_url` | No |  |
-| `opening_time`, `closing_time` | No | Branch local time. Reservations must fit inside (a branch open past midnight, e.g. 18:00–02:00, only checks the start). |
-| `vat_tax_percentage` | No | When set, order VAT is calculated by the server. |
-| `time_zone` | No | IANA name; `""` uses the business zone. |
-| `branch_manager` | No | Staff ID of an active `MANAGER` of the same business (`branch_manager_id` also works). `null` removes it. |
-| `status` | No | `active` (default) or `inactive`. |
+| Field                                      | Required | Notes                                                                                                                    |
+| ------------------------------------------ | -------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `name`                                   | Yes      |                                                                                                                          |
+| `address`, `phone_number`, `map_url` | No       |                                                                                                                          |
+| `opening_time`, `closing_time`         | No       | Branch local time. Reservations must fit inside (a branch open past midnight, e.g. 18:00–02:00, only checks the start). |
+| `vat_tax_percentage`                     | No       | When set, order VAT is calculated by the server.                                                                         |
+| `time_zone`                              | No       | IANA name; `""` uses the business zone.                                                                                |
+| `branch_manager`                         | No       | Staff ID of an active `MANAGER` of the same business (`branch_manager_id` also works). `null` removes it.          |
+| `status`                                 | No       | `active` (default) or `inactive`.                                                                                    |
 
 **Response** `201`:
 
@@ -2126,9 +2125,9 @@ Blocked by the plan `branches` limit.
 
 Query parameters:
 
-| Name | Notes |
-| --- | --- |
-| `search` | Name, address, phone, business name. |
+| Name         | Notes                                                 |
+| ------------ | ----------------------------------------------------- |
+| `search`   | Name, address, phone, business name.                  |
 | `ordering` | `name`, `status`, `created_at`, `updated_at`. |
 
 **Response** `200`:
@@ -2264,13 +2263,13 @@ Blocked by the plan `tables` limit.
 }
 ```
 
-| Field | Required | Notes |
-| --- | --- | --- |
-| `branch_id` | Yes | A branch of your business. |
-| `table_number` | Yes | Unique in the branch. |
-| `capacity` | Yes |  |
-| `status` | No | `AVAILABLE` (default) or `OCCUPIED`. |
-| `table_location` | No | `Indoor` (default), `outdoor` or `VIP`. |
+| Field              | Required | Notes                                         |
+| ------------------ | -------- | --------------------------------------------- |
+| `branch_id`      | Yes      | A branch of your business.                    |
+| `table_number`   | Yes      | Unique in the branch.                         |
+| `capacity`       | Yes      |                                               |
+| `status`         | No       | `AVAILABLE` (default) or `OCCUPIED`.      |
+| `table_location` | No       | `Indoor` (default), `outdoor` or `VIP`. |
 
 **Response** `201`:
 
@@ -2298,11 +2297,11 @@ Blocked by the plan `tables` limit.
 
 Query parameters:
 
-| Name | Notes |
-| --- | --- |
-| `branch_id` | Filter by branch. |
-| `search` | Table number, branch, business. |
-| `ordering` | `table_number`, `capacity`, `status`, `created_at`, `updated_at`. |
+| Name          | Notes                                                                       |
+| ------------- | --------------------------------------------------------------------------- |
+| `branch_id` | Filter by branch.                                                           |
+| `search`    | Table number, branch, business.                                             |
+| `ordering`  | `table_number`, `capacity`, `status`, `created_at`, `updated_at`. |
 
 **Response** `200`:
 
@@ -2421,14 +2420,14 @@ Stores of a branch. Recipe stock for orders is taken from the branch's default s
 }
 ```
 
-| Field | Required | Notes |
-| --- | --- | --- |
-| `name` | Yes |  |
-| `branch_id` | Yes | A branch of your business. |
-| `warehouse_incharge_id` | No | An active `WAREHOUSE_INCHARGE` staff member of the same branch, or `null`. |
-| `is_default_sale_warehouse` | No | Only one per branch. |
-| `address`, `phone_number`, `map_url` | No |  |
-| `status` | No | `active` (default) or `inactive`. |
+| Field                                      | Required | Notes                                                                          |
+| ------------------------------------------ | -------- | ------------------------------------------------------------------------------ |
+| `name`                                   | Yes      |                                                                                |
+| `branch_id`                              | Yes      | A branch of your business.                                                     |
+| `warehouse_incharge_id`                  | No       | An active `WAREHOUSE_INCHARGE` staff member of the same branch, or `null`. |
+| `is_default_sale_warehouse`              | No       | Only one per branch.                                                           |
+| `address`, `phone_number`, `map_url` | No       |                                                                                |
+| `status`                                 | No       | `active` (default) or `inactive`.                                          |
 
 **Response** `201`:
 
@@ -2459,13 +2458,13 @@ Stores of a branch. Recipe stock for orders is taken from the branch's default s
 
 Query parameters:
 
-| Name | Notes |
-| --- | --- |
-| `branch_id`, `business_id` | Filters. |
-| `status` | `active` or `inactive`. |
-| `is_default_sale_warehouse` | `true` or `false`. |
-| `search` | Name, address, phone, branch, incharge. |
-| `ordering` | `name`, `status`, `is_default_sale_warehouse`, `created_at`, `updated_at`. |
+| Name                           | Notes                                                                                |
+| ------------------------------ | ------------------------------------------------------------------------------------ |
+| `branch_id`, `business_id` | Filters.                                                                             |
+| `status`                     | `active` or `inactive`.                                                          |
+| `is_default_sale_warehouse`  | `true` or `false`.                                                               |
+| `search`                     | Name, address, phone, branch, incharge.                                              |
+| `ordering`                   | `name`, `status`, `is_default_sale_warehouse`, `created_at`, `updated_at`. |
 
 **Response** `200`:
 
@@ -2594,15 +2593,15 @@ Blocked by the plan `staffs` limit.
 }
 ```
 
-| Field | Required | Notes |
-| --- | --- | --- |
-| `full_name` | Yes |  |
-| `email` | Yes | Unique; becomes the login. |
-| `branch_id` | Managers: yes | Must be a branch you manage. |
-| `phone` | No |  |
-| `join_date` | Yes | `YYYY-MM-DD`. |
-| `role` | No | `MANAGER`, `CASHIER`, `WAITER` (default), `KITCHEN`, `INVENTORY_MANAGER`, `WAREHOUSE_INCHARGE`, `BUSINESS_ADMIN`. |
-| `status` | No | `active` (default) or `inactive`. Inactive staff cannot log in. |
+| Field         | Required      | Notes                                                                                                                           |
+| ------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `full_name` | Yes           |                                                                                                                                 |
+| `email`     | Yes           | Unique; becomes the login.                                                                                                      |
+| `branch_id` | Managers: yes | Must be a branch you manage.                                                                                                    |
+| `phone`     | No            |                                                                                                                                 |
+| `join_date` | Yes           | `YYYY-MM-DD`.                                                                                                                 |
+| `role`      | No            | `MANAGER`, `CASHIER`, `WAITER` (default), `KITCHEN`, `INVENTORY_MANAGER`, `WAREHOUSE_INCHARGE`, `BUSINESS_ADMIN`. |
+| `status`    | No            | `active` (default) or `inactive`. Inactive staff cannot log in.                                                             |
 
 **Response** `201`:
 
@@ -2633,12 +2632,12 @@ Blocked by the plan `staffs` limit.
 
 Query parameters:
 
-| Name | Notes |
-| --- | --- |
-| `branch_id`, `business_id` | Filters. |
-| `role`, `status` | Filters. |
-| `search` | Name, email, phone, branch. |
-| `ordering` | `full_name`, `join_date`, `role`, `status`, `created_at`, `updated_at`. |
+| Name                           | Notes                                                                               |
+| ------------------------------ | ----------------------------------------------------------------------------------- |
+| `branch_id`, `business_id` | Filters.                                                                            |
+| `role`, `status`           | Filters.                                                                            |
+| `search`                     | Name, email, phone, branch.                                                         |
+| `ordering`                   | `full_name`, `join_date`, `role`, `status`, `created_at`, `updated_at`. |
 
 **Response** `200`:
 
@@ -2785,14 +2784,14 @@ A staff member's shifts cannot overlap: `400` `{"start_time": ["Wasim Waiter alr
 }
 ```
 
-| Field | Required | Notes |
-| --- | --- | --- |
-| `staff_id` | Yes | An active staff member you manage. |
-| `branch_id` | No | Defaults to the staff member's branch. |
-| `date` | Yes | Local date. |
-| `start_time`, `end_time` | Yes | `HH:MM`. |
-| `break_minutes` | No | Shorter than the shift. |
-| `note` | No |  |
+| Field                        | Required | Notes                                  |
+| ---------------------------- | -------- | -------------------------------------- |
+| `staff_id`                 | Yes      | An active staff member you manage.     |
+| `branch_id`                | No       | Defaults to the staff member's branch. |
+| `date`                     | Yes      | Local date.                            |
+| `start_time`, `end_time` | Yes      | `HH:MM`.                             |
+| `break_minutes`            | No       | Shorter than the shift.                |
+| `note`                     | No       |                                        |
 
 **Response** `201`:
 
@@ -2862,11 +2861,11 @@ The same shift for each staff member on each date (up to 100 staff and 31 dates)
 
 Query parameters:
 
-| Name | Notes |
-| --- | --- |
-| `date_from`, `date_to` | Local dates. |
-| `branch_id`, `staff_id` | Filters. |
-| `mine=true` | Only my shifts. |
+| Name                        | Notes           |
+| --------------------------- | --------------- |
+| `date_from`, `date_to`  | Local dates.    |
+| `branch_id`, `staff_id` | Filters.        |
+| `mine=true`               | Only my shifts. |
 
 **Response** `200`:
 
@@ -3113,14 +3112,14 @@ Records of one staff member cannot overlap. `source` is `MANUAL` (clock-in/out r
 }
 ```
 
-| Field | Required | Notes |
-| --- | --- | --- |
-| `staff_id` | Yes | A staff member you manage. |
-| `clock_in` | Yes | Not in the future. |
-| `clock_out` | No | After `clock_in`. Empty = still on duty. |
-| `shift_id` | No | A shift of the same staff member. |
-| `branch_id` | No | Defaults to the shift's or staff member's branch. |
-| `note` | Yes | Reason for the manual entry. |
+| Field         | Required | Notes                                             |
+| ------------- | -------- | ------------------------------------------------- |
+| `staff_id`  | Yes      | A staff member you manage.                        |
+| `clock_in`  | Yes      | Not in the future.                                |
+| `clock_out` | No       | After `clock_in`. Empty = still on duty.        |
+| `shift_id`  | No       | A shift of the same staff member.                 |
+| `branch_id` | No       | Defaults to the shift's or staff member's branch. |
+| `note`      | Yes      | Reason for the manual entry.                      |
 
 **Response** `201`:
 
@@ -3147,12 +3146,12 @@ Records of one staff member cannot overlap. `source` is `MANUAL` (clock-in/out r
 
 Query parameters:
 
-| Name | Notes |
-| --- | --- |
+| Name                        | Notes                                |
+| --------------------------- | ------------------------------------ |
 | `date_from` + `date_to` | Local clock-in dates, both together. |
-| `branch_id`, `staff_id` | Filters. |
-| `open=true` | Only records still on duty. |
-| `mine=true` | Only my records. |
+| `branch_id`, `staff_id` | Filters.                             |
+| `open=true`               | Only records still on duty.          |
+| `mine=true`               | Only my records.                     |
 
 **Response** `200`:
 
@@ -3312,14 +3311,14 @@ Business admins and managers manage the menu; cashiers, kitchen staff and invent
 }
 ```
 
-| Field | Required | Notes |
-| --- | --- | --- |
-| `branch_id` | Yes |  |
-| `name` | Yes |  |
-| `description`, `image` | No |  |
-| `sort_order` | No |  |
-| `is_active` | No | Inactive categories cannot be ordered from. |
-| `available_from`, `available_to` | No | `HH:MM:SS`. |
+| Field                                | Required | Notes                                       |
+| ------------------------------------ | -------- | ------------------------------------------- |
+| `branch_id`                        | Yes      |                                             |
+| `name`                             | Yes      |                                             |
+| `description`, `image`           | No       |                                             |
+| `sort_order`                       | No       |                                             |
+| `is_active`                        | No       | Inactive categories cannot be ordered from. |
+| `available_from`, `available_to` | No       | `HH:MM:SS`.                               |
 
 **Response** `201`:
 
@@ -3350,9 +3349,9 @@ Business admins and managers manage the menu; cashiers, kitchen staff and invent
 
 Query parameters:
 
-| Name | Notes |
-| --- | --- |
-| `branch_id` | Filter. |
+| Name             | Notes                                                     |
+| ---------------- | --------------------------------------------------------- |
+| `branch_id`    | Filter.                                                   |
 | `deleted=true` | Business admins and managers: deleted categories (trash). |
 
 **Response** `200`:
@@ -3495,17 +3494,17 @@ Blocked by the plan `products` limit. Add prices with [variants](#create-variant
 }
 ```
 
-| Field | Required | Notes |
-| --- | --- | --- |
-| `category_id` | Yes |  |
-| `name` | Yes |  |
-| `sku` | Yes | Unique in the business. |
-| `preparation_time` | No | Minutes. |
-| `description`, `image`, `sort_order` | No |  |
-| `is_available` | No | `false` = sold out today. |
-| `is_active` | No | `false` = hidden from ordering. |
-| `is_featured` | No |  |
-| `available_from`, `available_to` | No | Ordering time window. |
+| Field                                      | Required | Notes                             |
+| ------------------------------------------ | -------- | --------------------------------- |
+| `category_id`                            | Yes      |                                   |
+| `name`                                   | Yes      |                                   |
+| `sku`                                    | Yes      | Unique in the business.           |
+| `preparation_time`                       | No       | Minutes.                          |
+| `description`, `image`, `sort_order` | No       |                                   |
+| `is_available`                           | No       | `false` = sold out today.       |
+| `is_active`                              | No       | `false` = hidden from ordering. |
+| `is_featured`                            | No       |                                   |
+| `available_from`, `available_to`       | No       | Ordering time window.             |
 
 **Response** `201`:
 
@@ -3543,11 +3542,11 @@ Blocked by the plan `products` limit. Add prices with [variants](#create-variant
 
 Query parameters:
 
-| Name | Notes |
-| --- | --- |
-| `branch_id`, `category_id` | Filters. |
-| `search` | Name, SKU, description. |
-| `deleted=true` | Business admins: trash. |
+| Name                           | Notes                   |
+| ------------------------------ | ----------------------- |
+| `branch_id`, `category_id` | Filters.                |
+| `search`                     | Name, SKU, description. |
+| `deleted=true`               | Business admins: trash. |
 
 **Response** `200`:
 
@@ -3719,15 +3718,15 @@ A menu item is ordered as one of its variants (size, portion).
 }
 ```
 
-| Field | Required | Notes |
-| --- | --- | --- |
-| `food_item_id` | Yes | Menu item. |
-| `name` | Yes |  |
-| `sku` | Yes | Unique in the business. |
-| `base_price` | Yes |  |
-| `discount_price` | No | `final_price` is `discount_price` when set, else `base_price`. |
-| `is_default` | No | Used when an order line has no `variant_id`. |
-| `is_available`, `sort_order` | No |  |
+| Field                            | Required | Notes                                                                |
+| -------------------------------- | -------- | -------------------------------------------------------------------- |
+| `food_item_id`                 | Yes      | Menu item.                                                           |
+| `name`                         | Yes      |                                                                      |
+| `sku`                          | Yes      | Unique in the business.                                              |
+| `base_price`                   | Yes      |                                                                      |
+| `discount_price`               | No       | `final_price` is `discount_price` when set, else `base_price`. |
+| `is_default`                   | No       | Used when an order line has no `variant_id`.                       |
+| `is_available`, `sort_order` | No       |                                                                      |
 
 **Response** `201`:
 
@@ -3757,8 +3756,8 @@ A menu item is ordered as one of its variants (size, portion).
 
 Query parameters:
 
-| Name | Notes |
-| --- | --- |
+| Name             | Notes                |
+| ---------------- | -------------------- |
 | `food_item_id` | Filter by menu item. |
 
 **Response** `200`:
@@ -3881,12 +3880,12 @@ No request body.
 }
 ```
 
-| Field | Required | Notes |
-| --- | --- | --- |
-| `food_item_id` | Yes |  |
-| `name` | Yes |  |
-| `price` | Yes |  |
-| `max_quantity`, `is_available`, `sort_order` | No |  |
+| Field                                              | Required | Notes |
+| -------------------------------------------------- | -------- | ----- |
+| `food_item_id`                                   | Yes      |       |
+| `name`                                           | Yes      |       |
+| `price`                                          | Yes      |       |
+| `max_quantity`, `is_available`, `sort_order` | No       |       |
 
 **Response** `201`:
 
@@ -3913,8 +3912,8 @@ No request body.
 
 Query parameters:
 
-| Name | Notes |
-| --- | --- |
+| Name             | Notes                |
+| ---------------- | -------------------- |
 | `food_item_id` | Filter by menu item. |
 
 **Response** `200`:
@@ -4032,13 +4031,13 @@ Choices for an item, e.g. spice level.
 }
 ```
 
-| Field | Required | Notes |
-| --- | --- | --- |
-| `food_item_id` | Yes |  |
-| `name` | Yes |  |
-| `is_required` | No | At least one option must be chosen (defaults are used if none is sent). |
-| `min_select`, `max_select` | No | `max_select: 0` = no limit. `min_select` ≤ `max_select`. |
-| `sort_order` | No |  |
+| Field                          | Required | Notes                                                                   |
+| ------------------------------ | -------- | ----------------------------------------------------------------------- |
+| `food_item_id`               | Yes      |                                                                         |
+| `name`                       | Yes      |                                                                         |
+| `is_required`                | No       | At least one option must be chosen (defaults are used if none is sent). |
+| `min_select`, `max_select` | No       | `max_select: 0` = no limit. `min_select` ≤ `max_select`.         |
+| `sort_order`                 | No       |                                                                         |
 
 **Response** `201`:
 
@@ -4066,8 +4065,8 @@ Choices for an item, e.g. spice level.
 
 Query parameters:
 
-| Name | Notes |
-| --- | --- |
+| Name             | Notes   |
+| ---------------- | ------- |
 | `food_item_id` | Filter. |
 
 **Response** `200`:
@@ -4186,13 +4185,13 @@ No request body.
 }
 ```
 
-| Field | Required | Notes |
-| --- | --- | --- |
-| `group_id` | Yes |  |
-| `name` | Yes |  |
-| `extra_price` | No | Added to the line price. |
-| `is_default` | No | Chosen automatically when the group is required and nothing is sent. |
-| `is_available`, `sort_order` | No |  |
+| Field                            | Required | Notes                                                                |
+| -------------------------------- | -------- | -------------------------------------------------------------------- |
+| `group_id`                     | Yes      |                                                                      |
+| `name`                         | Yes      |                                                                      |
+| `extra_price`                  | No       | Added to the line price.                                             |
+| `is_default`                   | No       | Chosen automatically when the group is required and nothing is sent. |
+| `is_available`, `sort_order` | No       |                                                                      |
 
 **Response** `201`:
 
@@ -4219,8 +4218,8 @@ No request body.
 
 Query parameters:
 
-| Name | Notes |
-| --- | --- |
+| Name         | Notes   |
+| ------------ | ------- |
 | `group_id` | Filter. |
 
 **Response** `200`:
@@ -4346,13 +4345,13 @@ A set of items sold for `combo_price`. Add the items with [Create Combo Item](#c
 }
 ```
 
-| Field | Required | Notes |
-| --- | --- | --- |
-| `branch_id` | Yes |  |
-| `name` | Yes |  |
-| `combo_price` | Yes |  |
-| `valid_from`, `valid_to` | No | Orderable only inside this window. |
-| `is_available`, `is_active`, `is_featured`, `description`, `image`, `sort_order` | No |  |
+| Field                                                                                        | Required | Notes                              |
+| -------------------------------------------------------------------------------------------- | -------- | ---------------------------------- |
+| `branch_id`                                                                                | Yes      |                                    |
+| `name`                                                                                     | Yes      |                                    |
+| `combo_price`                                                                              | Yes      |                                    |
+| `valid_from`, `valid_to`                                                                 | No       | Orderable only inside this window. |
+| `is_available`, `is_active`, `is_featured`, `description`, `image`, `sort_order` | No       |                                    |
 
 **Response** `201`:
 
@@ -4387,9 +4386,9 @@ A set of items sold for `combo_price`. Add the items with [Create Combo Item](#c
 
 Query parameters:
 
-| Name | Notes |
-| --- | --- |
-| `branch_id` | Filter. |
+| Name             | Notes                   |
+| ---------------- | ----------------------- |
+| `branch_id`    | Filter.                 |
 | `deleted=true` | Business admins: trash. |
 
 **Response** `200`:
@@ -4531,12 +4530,12 @@ No request body.
 }
 ```
 
-| Field | Required | Notes |
-| --- | --- | --- |
-| `combo_id` | Yes |  |
-| `menu_item_id` | Yes | Same branch as the combo. |
-| `variant_id` | No | A variant of that item. |
-| `quantity` | No | Default 1. |
+| Field            | Required | Notes                     |
+| ---------------- | -------- | ------------------------- |
+| `combo_id`     | Yes      |                           |
+| `menu_item_id` | Yes      | Same branch as the combo. |
+| `variant_id`   | No       | A variant of that item.   |
+| `quantity`     | No       | Default 1.                |
 
 **Response** `201`:
 
@@ -4561,8 +4560,8 @@ No request body.
 
 Query parameters:
 
-| Name | Notes |
-| --- | --- |
+| Name         | Notes   |
+| ------------ | ------- |
 | `combo_id` | Filter. |
 
 **Response** `200`:
@@ -4699,18 +4698,18 @@ Applied to an order with `offer_code` or `offer_id` (see [Create Order](#create-
 }
 ```
 
-| Field | Required | Notes |
-| --- | --- | --- |
-| `branch_id` | Yes |  |
-| `title` | Yes |  |
-| `code` | No | Unique in the business. |
-| `discount_type` | Yes | `percent` or `flat`. |
-| `discount_value` | Yes |  |
-| `min_order_amount` | No | Checked against the order subtotal. |
-| `max_discount` | No | Cap for `percent` offers. |
-| `applies_to_item_ids`, `applies_to_category_ids` | No | Restrict to these items/categories. Empty = whole order. |
-| `start_at`, `end_at` | Yes |  |
-| `is_active` | No |  |
+| Field                                                | Required | Notes                                                    |
+| ---------------------------------------------------- | -------- | -------------------------------------------------------- |
+| `branch_id`                                        | Yes      |                                                          |
+| `title`                                            | Yes      |                                                          |
+| `code`                                             | No       | Unique in the business.                                  |
+| `discount_type`                                    | Yes      | `percent` or `flat`.                                 |
+| `discount_value`                                   | Yes      |                                                          |
+| `min_order_amount`                                 | No       | Checked against the order subtotal.                      |
+| `max_discount`                                     | No       | Cap for `percent` offers.                              |
+| `applies_to_item_ids`, `applies_to_category_ids` | No       | Restrict to these items/categories. Empty = whole order. |
+| `start_at`, `end_at`                             | Yes      |                                                          |
+| `is_active`                                        | No       |                                                          |
 
 **Response** `201`:
 
@@ -4744,8 +4743,8 @@ Applied to an order with `offer_code` or `offer_id` (see [Create Order](#create-
 
 Query parameters:
 
-| Name | Notes |
-| --- | --- |
+| Name          | Notes   |
+| ------------- | ------- |
 | `branch_id` | Filter. |
 
 **Response** `200`:
@@ -5322,14 +5321,14 @@ No request body.
 }
 ```
 
-| Field | Required | Notes |
-| --- | --- | --- |
-| `category_id`, `unit_id` | Yes |  |
-| `name` | Yes |  |
-| `sku` | Yes | Unique in the business. |
-| `cost_per_unit` | No | Used when stock is added without a price. |
-| `reorder_level` | No | Low-stock threshold; `0` = never low. |
-| `is_perishable`, `status` | No |  |
+| Field                         | Required | Notes                                     |
+| ----------------------------- | -------- | ----------------------------------------- |
+| `category_id`, `unit_id`  | Yes      |                                           |
+| `name`                      | Yes      |                                           |
+| `sku`                       | Yes      | Unique in the business.                   |
+| `cost_per_unit`             | No       | Used when stock is added without a price. |
+| `reorder_level`             | No       | Low-stock threshold; `0` = never low.   |
+| `is_perishable`, `status` | No       |                                           |
 
 **Response** `201`:
 
@@ -5490,13 +5489,13 @@ How much of an ingredient one unit of a menu item uses.
 }
 ```
 
-| Field | Required | Notes |
-| --- | --- | --- |
-| `menu_item_id` | Yes |  |
-| `variant_id` | No | Empty = all variants; set = only that variant (added to the shared lines). |
-| `ingredient_id` | Yes | Once per item/variant. |
-| `quantity` | Yes | Greater than 0, in the ingredient's unit. |
-| `note` | No |  |
+| Field             | Required | Notes                                                                      |
+| ----------------- | -------- | -------------------------------------------------------------------------- |
+| `menu_item_id`  | Yes      |                                                                            |
+| `variant_id`    | No       | Empty = all variants; set = only that variant (added to the shared lines). |
+| `ingredient_id` | Yes      | Once per item/variant.                                                     |
+| `quantity`      | Yes      | Greater than 0, in the ingredient's unit.                                  |
+| `note`          | No       |                                                                            |
 
 **Response** `201`:
 
@@ -5527,8 +5526,8 @@ How much of an ingredient one unit of a menu item uses.
 
 Query parameters:
 
-| Name | Notes |
-| --- | --- |
+| Name                                                               | Notes    |
+| ------------------------------------------------------------------ | -------- |
 | `menu_item_id`, `variant_id`, `ingredient_id`, `branch_id` | Filters. |
 
 **Response** `200`:
@@ -5670,14 +5669,14 @@ Blocked by the monthly `purchase_orders` limit.
 }
 ```
 
-| Field | Required | Notes |
-| --- | --- | --- |
-| `branch_id`, `warehouse_id`, `supplier_id` | Yes | The warehouse must be in the branch. |
-| `status` | No | `DRAFT`, `ORDERED`, `PARTIAL_RECEIVED`, `RECEIVED`, `CANCELLED`. Only `ORDERED`/`PARTIAL_RECEIVED`/`RECEIVED` count as owed. |
-| `purchase_date`, `expected_delivery_date` | No | Default today (business time zone). |
-| `discount_amount`, `tax_amount`, `shipping_charge` | No | `payable_amount` = subtotal − discount + tax + shipping. |
-| `paid_amount` | No | Create only: recorded as an `OTHER` supplier payment. Later payments use [supplier payments](#create-supplier-payment). |
-| `items[]` | Yes | `ingredient_id`, `quantity`, `unit_price`, `note`. |
+| Field                                                    | Required | Notes                                                                                                                                        |
+| -------------------------------------------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `branch_id`, `warehouse_id`, `supplier_id`         | Yes      | The warehouse must be in the branch.                                                                                                         |
+| `status`                                               | No       | `DRAFT`, `ORDERED`, `PARTIAL_RECEIVED`, `RECEIVED`, `CANCELLED`. Only `ORDERED`/`PARTIAL_RECEIVED`/`RECEIVED` count as owed. |
+| `purchase_date`, `expected_delivery_date`            | No       | Default today (business time zone).                                                                                                          |
+| `discount_amount`, `tax_amount`, `shipping_charge` | No       | `payable_amount` = subtotal − discount + tax + shipping.                                                                                  |
+| `paid_amount`                                          | No       | Create only: recorded as an `OTHER` supplier payment. Later payments use [supplier payments](#create-supplier-payment).                     |
+| `items[]`                                              | Yes      | `ingredient_id`, `quantity`, `unit_price`, `note`.                                                                                   |
 
 **Response** `201`:
 
@@ -5760,8 +5759,8 @@ Blocked by the monthly `purchase_orders` limit.
 
 Query parameters:
 
-| Name | Notes |
-| --- | --- |
+| Name                                                         | Notes    |
+| ------------------------------------------------------------ | -------- |
 | `branch_id`, `warehouse_id`, `supplier_id`, `status` | Filters. |
 
 **Response** `200`:
@@ -5971,8 +5970,8 @@ Adds the received quantity to the purchase order's warehouse stock and updates t
 
 Query parameters:
 
-| Name | Notes |
-| --- | --- |
+| Name                               | Notes    |
+| ---------------------------------- | -------- |
 | `purchase_ref_id`, `branch_id` | Filters. |
 
 **Response** `200`:
@@ -6055,10 +6054,10 @@ Pays a purchase order, or the supplier's balance on account (`supplier_id` witho
 
 Query parameters:
 
-| Name | Notes |
-| --- | --- |
-| `supplier_id`, `purchase_order_id`, `status`, `payment_method` | Filters. |
-| `date_from`, `date_to` | On `payment_date`. |
+| Name                                                                   | Notes                |
+| ---------------------------------------------------------------------- | -------------------- |
+| `supplier_id`, `purchase_order_id`, `status`, `payment_method` | Filters.             |
+| `date_from`, `date_to`                                             | On `payment_date`. |
 
 **Response** `200`:
 
@@ -6126,10 +6125,10 @@ Read-only; changed by purchases, sales, adjustments etc.
 
 Query parameters:
 
-| Name | Notes |
-| --- | --- |
-| `branch_id`, `warehouse_id`, `ingredient_id` | Filters. |
-| `low_stock=true` | Only rows at or below the reorder level. |
+| Name                                               | Notes                                    |
+| -------------------------------------------------- | ---------------------------------------- |
+| `branch_id`, `warehouse_id`, `ingredient_id` | Filters.                                 |
+| `low_stock=true`                                 | Only rows at or below the reorder level. |
 
 **Response** `200`:
 
@@ -6252,14 +6251,14 @@ Errors `400`: removing more than in stock; a `SET` equal to the current quantity
 }
 ```
 
-| Field | Required | Notes |
-| --- | --- | --- |
-| `branch_id`, `warehouse_id`, `ingredient_id` | Yes |  |
-| `adjustment_type` | Yes | `ADD`, `REMOVE`, or `SET` (the counted quantity). |
-| `quantity` | Yes | > 0 for `ADD`/`REMOVE`; ≥ 0 for `SET`. |
-| `reason` | Yes | `COUNT_CORRECTION`, `OPENING_STOCK`, `DAMAGED`, `EXPIRED`, `LOST`, `FOUND`, `OTHER`. |
-| `unit_cost` | No | Only for added stock; defaults to the average cost. |
-| `note` | No |  |
+| Field                                              | Required | Notes                                                                                              |
+| -------------------------------------------------- | -------- | -------------------------------------------------------------------------------------------------- |
+| `branch_id`, `warehouse_id`, `ingredient_id` | Yes      |                                                                                                    |
+| `adjustment_type`                                | Yes      | `ADD`, `REMOVE`, or `SET` (the counted quantity).                                            |
+| `quantity`                                       | Yes      | > 0 for `ADD`/`REMOVE`; ≥ 0 for `SET`.                                                      |
+| `reason`                                         | Yes      | `COUNT_CORRECTION`, `OPENING_STOCK`, `DAMAGED`, `EXPIRED`, `LOST`, `FOUND`, `OTHER`. |
+| `unit_cost`                                      | No       | Only for added stock; defaults to the average cost.                                                |
+| `note`                                           | No       |                                                                                                    |
 
 **Response** `201`:
 
@@ -6292,8 +6291,8 @@ Errors `400`: removing more than in stock; a `SET` equal to the current quantity
 
 Query parameters:
 
-| Name | Notes |
-| --- | --- |
+| Name                                                                                | Notes    |
+| ----------------------------------------------------------------------------------- | -------- |
 | `branch_id`, `warehouse_id`, `ingredient_id`, `adjustment_type`, `reason` | Filters. |
 
 **Response** `200`:
@@ -6664,11 +6663,11 @@ Read-only history. `movement_type`: `PURCHASE`, `SALE`, `SALE_RETURN`, `CONSUMPT
 
 Query parameters:
 
-| Name | Notes |
-| --- | --- |
-| `branch_id`, `warehouse_id`, `ingredient_id`, `movement_type` | Filters. |
-| `reference_type`, `reference_id` | e.g. `OrderModel` and an order ID. |
-| `date_from` + `date_to` | Branch local dates. |
+| Name                                                                  | Notes                                |
+| --------------------------------------------------------------------- | ------------------------------------ |
+| `branch_id`, `warehouse_id`, `ingredient_id`, `movement_type` | Filters.                             |
+| `reference_type`, `reference_id`                                  | e.g. `OrderModel` and an order ID. |
+| `date_from` + `date_to`                                           | Branch local dates.                  |
 
 **Response** `200`:
 
@@ -6754,13 +6753,13 @@ Loyalty is off until a business admin enables it. Customers earn points when an 
 {"is_enabled": true}
 ```
 
-| Field | Required | Notes |
-| --- | --- | --- |
-| `is_enabled` | No | Default `false`. |
-| `earn_points`, `earn_per_amount` | No | Earn `earn_points` for every full `earn_per_amount` paid (default 1 per 100.00). |
-| `point_value` | No | Money value of one point (default 1.00). |
-| `min_redeem_points` | No | Fewest points per redemption. |
-| `max_redeem_percent` | No | Points can pay at most this % of an order (1–100). |
+| Field                                | Required | Notes                                                                                |
+| ------------------------------------ | -------- | ------------------------------------------------------------------------------------ |
+| `is_enabled`                       | No       | Default `false`.                                                                   |
+| `earn_points`, `earn_per_amount` | No       | Earn `earn_points` for every full `earn_per_amount` paid (default 1 per 100.00). |
+| `point_value`                      | No       | Money value of one point (default 1.00).                                             |
+| `min_redeem_points`                | No       | Fewest points per redemption.                                                        |
+| `max_redeem_percent`               | No       | Points can pay at most this % of an order (1–100).                                  |
 
 **Response** `200`:
 
@@ -6851,11 +6850,11 @@ Blocked by the plan `customers` limit. `email` and `phone` are unique in the bra
 
 Query parameters:
 
-| Name | Notes |
-| --- | --- |
-| `branch_id` | Filter. |
-| `search` | Name, email, phone, address. |
-| `ordering` | `full_name`, `loyalty_points`, `created_at`, `updated_at`. |
+| Name          | Notes                                                              |
+| ------------- | ------------------------------------------------------------------ |
+| `branch_id` | Filter.                                                            |
+| `search`    | Name, email, phone, address.                                       |
+| `ordering`  | `full_name`, `loyalty_points`, `created_at`, `updated_at`. |
 
 **Response** `200`:
 
@@ -7073,17 +7072,17 @@ Which tables are free for a time slot. `duration_minutes` and `guests` are optio
 }
 ```
 
-| Field | Required | Notes |
-| --- | --- | --- |
-| `branch_id` | Yes |  |
-| `customer_id` | No | Or send `guest_name` and `guest_phone`. |
-| `table_ids` | No | Can be assigned later. |
-| `reservation_date`, `reservation_time` | Yes | Branch local. |
-| `duration_minutes` | No | Default 90. |
-| `number_of_guests` | Yes |  |
-| `status` | No | `PENDING` (default), `CONFIRMED`, `CANCELLED`, `COMPLETED`, `NO_SHOW`. |
-| `source` | No | `phone`, `web`, `app`, `walk_in`. |
-| `note` | No |  |
+| Field                                      | Required | Notes                                                                            |
+| ------------------------------------------ | -------- | -------------------------------------------------------------------------------- |
+| `branch_id`                              | Yes      |                                                                                  |
+| `customer_id`                            | No       | Or send `guest_name` and `guest_phone`.                                      |
+| `table_ids`                              | No       | Can be assigned later.                                                           |
+| `reservation_date`, `reservation_time` | Yes      | Branch local.                                                                    |
+| `duration_minutes`                       | No       | Default 90.                                                                      |
+| `number_of_guests`                       | Yes      |                                                                                  |
+| `status`                                 | No       | `PENDING` (default), `CONFIRMED`, `CANCELLED`, `COMPLETED`, `NO_SHOW`. |
+| `source`                                 | No       | `phone`, `web`, `app`, `walk_in`.                                        |
+| `note`                                   | No       |                                                                                  |
 
 **Response** `201`:
 
@@ -7146,8 +7145,8 @@ Which tables are free for a time slot. `duration_minutes` and `guests` are optio
 
 Query parameters:
 
-| Name | Notes |
-| --- | --- |
+| Name                                                                         | Notes    |
+| ---------------------------------------------------------------------------- | -------- |
 | `branch_id`, `customer_id`, `reservation_date`, `status`, `source` | Filters. |
 
 **Response** `200`:
@@ -7284,6 +7283,7 @@ No request body.
 Business admins, managers and cashiers create and manage orders; super admins can read. Each new order also creates a [kitchen ticket](#kitchen) and takes recipe stock.
 
 Pricing (calculated by the server):
+
 - Line total = (variant price + addons + modifier extras) × quantity. `subtotal` = sum of lines.
 - `discount_amount` comes from the offer (`offer_code` or `offer_id`); without an offer a manual discount can be sent.
 - `tax_amount` = (subtotal − discount) × branch VAT %, when the branch has VAT.
@@ -7329,22 +7329,22 @@ Blocked by the monthly `sales` limit.
 }
 ```
 
-| Field | Required | Notes |
-| --- | --- | --- |
-| `branch_id` | Yes |  |
-| `order_type` | No | `DINE_IN` (default), `TAKEAWAY`, `DELIVERY`, `ONLINE`. |
-| `table_ids` | Dine-in | Available tables of the branch. |
-| `customer_id` | No | Customer of the branch. |
-| `waiter_id` | No | Active `WAITER` of the branch. |
-| `guest_count` | No |  |
-| `offer_code` / `offer_id` | No | Active offer of the branch, within its dates and minimum amount. |
-| `discount_amount` | No | Only without an offer; not more than the subtotal. |
-| `tax_amount` | No | Used only when the branch has no VAT. |
-| `service_charge`, `delivery_charge` | No |  |
-| `paid_amount` | No | Create only: recorded as an `OTHER` payment. |
-| `reservation_id` | No | Seats a reservation; see [Seat a Reservation](#seat-a-reservation). |
-| `notes` | No |  |
-| `items[]` | Yes | Each: `menu_item_id` (+ `variant_id`, else the default variant) or `combo_id`; `quantity`; `note`; `addons: [{addon_id}]`; `modifiers: [{modifier_option_id}]`. |
+| Field                                   | Required | Notes                                                                                                                                                                         |
+| --------------------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `branch_id`                           | Yes      |                                                                                                                                                                               |
+| `order_type`                          | No       | `DINE_IN` (default), `TAKEAWAY`, `DELIVERY`, `ONLINE`.                                                                                                                |
+| `table_ids`                           | Dine-in  | Available tables of the branch.                                                                                                                                               |
+| `customer_id`                         | No       | Customer of the branch.                                                                                                                                                       |
+| `waiter_id`                           | No       | Active `WAITER` of the branch.                                                                                                                                              |
+| `guest_count`                         | No       |                                                                                                                                                                               |
+| `offer_code` / `offer_id`           | No       | Active offer of the branch, within its dates and minimum amount.                                                                                                              |
+| `discount_amount`                     | No       | Only without an offer; not more than the subtotal.                                                                                                                            |
+| `tax_amount`                          | No       | Used only when the branch has no VAT.                                                                                                                                         |
+| `service_charge`, `delivery_charge` | No       |                                                                                                                                                                               |
+| `paid_amount`                         | No       | Create only: recorded as an `OTHER` payment.                                                                                                                                |
+| `reservation_id`                      | No       | Seats a reservation; see [Seat a Reservation](#seat-a-reservation).                                                                                                            |
+| `notes`                               | No       |                                                                                                                                                                               |
+| `items[]`                             | Yes      | Each: `menu_item_id` (+ `variant_id`, else the default variant) or `combo_id`; `quantity`; `note`; `addons: [{addon_id}]`; `modifiers: [{modifier_option_id}]`. |
 
 **Response** `201`:
 
@@ -7460,12 +7460,12 @@ Blocked by the monthly `sales` limit.
 
 Query parameters:
 
-| Name | Notes |
-| --- | --- |
-| `branch_id`, `customer_id`, `table_id`, `waiter_id`, `order_by_id` | Filters. |
-| `order_type`, `payment_status` | Filters. |
-| `search` | Order number, customer, table, waiter, notes, item name. |
-| `ordering` | `order_number`, `created_at`, `updated_at`, `subtotal`, `paid_amount`, `payment_status`, `order_type`. |
+| Name                                                                         | Notes                                                                                                                |
+| ---------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `branch_id`, `customer_id`, `table_id`, `waiter_id`, `order_by_id` | Filters.                                                                                                             |
+| `order_type`, `payment_status`                                           | Filters.                                                                                                             |
+| `search`                                                                   | Order number, customer, table, waiter, notes, item name.                                                             |
+| `ordering`                                                                 | `order_number`, `created_at`, `updated_at`, `subtotal`, `paid_amount`, `payment_status`, `order_type`. |
 
 **Response** `200`:
 
@@ -7823,13 +7823,13 @@ Money received for an order; one order can have several (split payments). Busine
 }
 ```
 
-| Field | Required | Notes |
-| --- | --- | --- |
-| `order_id` | Yes | Cannot change later. |
-| `amount` | Yes | ≥ 0.01. |
-| `payment_method` | Yes | `CASH`, `CARD`, `MOBILE_BANKING`, `BANK_TRANSFER`, `LOYALTY_POINTS`, `OTHER`. |
-| `status` | No | `COMPLETED` (default), `PENDING`, `FAILED`, `REFUNDED`. |
-| `transaction_reference`, `notes` | No |  |
+| Field                                | Required | Notes                                                                                     |
+| ------------------------------------ | -------- | ----------------------------------------------------------------------------------------- |
+| `order_id`                         | Yes      | Cannot change later.                                                                      |
+| `amount`                           | Yes      | ≥ 0.01.                                                                                  |
+| `payment_method`                   | Yes      | `CASH`, `CARD`, `MOBILE_BANKING`, `BANK_TRANSFER`, `LOYALTY_POINTS`, `OTHER`. |
+| `status`                           | No       | `COMPLETED` (default), `PENDING`, `FAILED`, `REFUNDED`.                           |
+| `transaction_reference`, `notes` | No       |                                                                                           |
 
 **Response** `201`:
 
@@ -7890,10 +7890,10 @@ Money received for an order; one order can have several (split payments). Busine
 
 Query parameters:
 
-| Name | Notes |
-| --- | --- |
-| `order_id`, `branch_id`, `status`, `payment_method` | Filters. |
-| `search` | Order number, reference, notes. |
+| Name                                                        | Notes                           |
+| ----------------------------------------------------------- | ------------------------------- |
+| `order_id`, `branch_id`, `status`, `payment_method` | Filters.                        |
+| `search`                                                  | Order number, reference, notes. |
 
 **Response** `200`:
 
@@ -8012,10 +8012,10 @@ Ticket status: `NEW` → `ACCEPTED` → `IN_PROGRESS` → `READY` → `SERVED` (
 
 Query parameters:
 
-| Name | Notes |
-| --- | --- |
-| `branch_id`, `status`, `priority`, `order_id`, `date` | Filters. |
-| `ordering` | `ticket_number`, `priority`, `status`, `received_at`, `created_at`. |
+| Name                                                            | Notes                                                                         |
+| --------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `branch_id`, `status`, `priority`, `order_id`, `date` | Filters.                                                                      |
+| `ordering`                                                    | `ticket_number`, `priority`, `status`, `received_at`, `created_at`. |
 
 **Response** `200`:
 
@@ -8367,8 +8367,8 @@ Sets the ticket `IN_PROGRESS` and its pending items `PREPARING`.
 
 Query parameters:
 
-| Name | Notes |
-| --- | --- |
+| Name                                     | Notes    |
+| ---------------------------------------- | -------- |
 | `ticket_id`, `status`, `branch_id` | Filters. |
 
 **Response** `200`:
@@ -8932,11 +8932,11 @@ wss://stokogenrestuapi.mrshakil.com/ws/updates/?token=<access_token>&branch_id=<
 
 The access token goes in the query string (browsers cannot set headers on a WebSocket). An expired token, a token from before a password change, an inactive user or a user who must change their temporary password is refused.
 
-| User | Receives |
-| --- | --- |
-| Business admin | All branches of the business, or only `branch_id`. |
+| User                      | Receives                                                |
+| ------------------------- | ------------------------------------------------------- |
+| Business admin            | All branches of the business, or only `branch_id`.    |
 | Manager, cashier, kitchen | Their own branches. Other roles are refused (`4403`). |
-| Super admin | Must pass `branch_id`. |
+| Super admin               | Must pass `branch_id`.                                |
 
 Close codes: `4401` not signed in / bad token, `4403` no access to the branch. (Before the socket opens, a refused upgrade shows as HTTP `403`.)
 
@@ -8953,13 +8953,13 @@ Events tell what changed; fetch details over REST:
  "order_number": "ORD-20261022-0001", "order_type": "DINE_IN", "payment_status": "PAID"}
 ```
 
-| `type` | When | Extra fields |
-| --- | --- | --- |
-| `order.created`, `order.updated` | An order is created or changed, including payments added, refunded or deleted. | `order_number`, `order_type`, `payment_status` |
-| `order.deleted` | An order is deleted. | `order_number` |
-| `kitchen_ticket.created`, `kitchen_ticket.updated` | A ticket is created, or it or one of its items changes. | `ticket_number`, `order_id`, `status`, `priority` |
-| `kitchen_ticket.deleted` | A ticket is deleted. | `ticket_number` |
-| `reservation.created`, `reservation.updated`, `reservation.deleted` | A reservation changes (table `RESERVED` status may change). | `status`, `reservation_date`, `reservation_time` |
+| `type`                                                                  | When                                                                           | Extra fields                                              |
+| ------------------------------------------------------------------------- | ------------------------------------------------------------------------------ | --------------------------------------------------------- |
+| `order.created`, `order.updated`                                      | An order is created or changed, including payments added, refunded or deleted. | `order_number`, `order_type`, `payment_status`      |
+| `order.deleted`                                                         | An order is deleted.                                                           | `order_number`                                          |
+| `kitchen_ticket.created`, `kitchen_ticket.updated`                    | A ticket is created, or it or one of its items changes.                        | `ticket_number`, `order_id`, `status`, `priority` |
+| `kitchen_ticket.deleted`                                                | A ticket is deleted.                                                           | `ticket_number`                                         |
+| `reservation.created`, `reservation.updated`, `reservation.deleted` | A reservation changes (table `RESERVED` status may change).                  | `status`, `reservation_date`, `reservation_time`    |
 
 - Events are sent after the change is saved, at most one per record per request.
 - Send `{"type": "ping"}` every 30–60 seconds; the server answers `{"type": "pong"}`.
@@ -8967,10 +8967,10 @@ Events tell what changed; fetch details over REST:
 
 ## OpenAPI and Swagger
 
-| URL | What |
-| --- | --- |
-| `/api/docs/` | Swagger UI. Click **Authorize** and paste an access token to try endpoints. |
-| `/api/redoc/` | ReDoc reference. |
+| URL              | What                                                                               |
+| ---------------- | ---------------------------------------------------------------------------------- |
+| `/api/docs/`   | Swagger UI. Click **Authorize** and paste an access token to try endpoints.  |
+| `/api/redoc/`  | ReDoc reference.                                                                   |
 | `/api/schema/` | OpenAPI 3 spec (YAML; `?format=json` for JSON), e.g. to generate a typed client. |
 
 The spec is generated from the code and lists every endpoint, parameter and field. Business rules and examples are in this document. On production these URLs need `API_DOCS_PUBLIC=True` on the server; otherwise they return `404`.
