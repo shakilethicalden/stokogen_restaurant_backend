@@ -4,14 +4,14 @@ How the production server is set up and how to run it: PostgreSQL, migrations, R
 
 ## Server Overview
 
-| Item | Value |
-| ---- | ----- |
-| OS | Ubuntu VPS |
-| Domain | `stokogenrestuapi.mrshakil.com` (HTTPS through Cloudflare) |
-| Project root | `/var/www/stokogen_restaurant_backend` |
-| Django project (`manage.py`, `.env`) | `/var/www/stokogen_restaurant_backend/stokogen_restaurant_backend` |
-| Virtualenv | `/var/www/stokogen_restaurant_backend/venv` |
-| Database | PostgreSQL, database `stokogen_restaurant_backend_db`, user `stokogen_restaurant_backend_user` |
+| Item                                     | Value                                                                                              |
+| ---------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| OS                                       | Ubuntu VPS                                                                                         |
+| Domain                                   | `stokogenrestuapi.mrshakil.com` (HTTPS through Cloudflare)                                       |
+| Project root                             | `/var/www/stokogen_restaurant_backend`                                                           |
+| Django project (`manage.py`, `.env`) | `/var/www/stokogen_restaurant_backend/stokogen_restaurant_backend`                               |
+| Virtualenv                               | `/var/www/stokogen_restaurant_backend/venv`                                                      |
+| Database                                 | PostgreSQL, database `stokogen_restaurant_backend_db`, user `stokogen_restaurant_backend_user` |
 
 ```
 Browser / App
@@ -202,15 +202,15 @@ python manage.py showmigrations                                    # every line 
 
 Expected files (8):
 
-| App | Files |
-| --- | ----- |
-| users_auth | `0001_initial.py` |
-| branches | `0001_initial.py`, `0002_initial.py` |
-| staff_management | `0001_initial.py` |
-| menu_management | `0001_initial.py` |
-| order_management | `0001_initial.py` |
-| inventory_purchasing_management | `0001_initial.py` |
-| kitchen_management | `0001_initial.py` |
+| App                             | Files                                    |
+| ------------------------------- | ---------------------------------------- |
+| users_auth                      | `0001_initial.py`                      |
+| branches                        | `0001_initial.py`, `0002_initial.py` |
+| staff_management                | `0001_initial.py`                      |
+| menu_management                 | `0001_initial.py`                      |
+| order_management                | `0001_initial.py`                      |
+| inventory_purchasing_management | `0001_initial.py`                      |
+| kitchen_management              | `0001_initial.py`                      |
 
 `reports` and `realtime` have no models, so they have no migrations.
 
@@ -475,28 +475,28 @@ cat /var/log/stokogen_reminders.log
 
 ### Common problems
 
-| Symptom | Cause / fix |
-| ------- | ----------- |
-| `nginx -t`: `unexpected end of file` | A stray `EOF` line in the config; see the note in section 8. |
-| `502 Bad Gateway` on `/api/` | Gunicorn is down. Check `journalctl -u stokogen_restaurant_backend`. |
-| `502` on `/ws/` | Daphne is down. Check `journalctl -u stokogen_restaurant_ws`. |
-| WebSocket closes with `4401` | Missing or expired token, or the user still has to change their temporary password. |
-| WebSocket closes with `4403` | No access to that branch, the business has no branch, or a super admin did not pass `branch_id`. |
+| Symptom                                   | Cause / fix                                                                                                                                           |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `nginx -t`: `unexpected end of file`  | A stray `EOF` line in the config; see the note in section 8.                                                                                        |
+| `502 Bad Gateway` on `/api/`          | Gunicorn is down. Check `journalctl -u stokogen_restaurant_backend`.                                                                                |
+| `502` on `/ws/`                       | Daphne is down. Check `journalctl -u stokogen_restaurant_ws`.                                                                                       |
+| WebSocket closes with `4401`            | Missing or expired token, or the user still has to change their temporary password.                                                                   |
+| WebSocket closes with `4403`            | No access to that branch, the business has no branch, or a super admin did not pass `branch_id`.                                                    |
 | `connected` arrives but no order events | Gunicorn cannot reach Redis. Check `REDIS_URL` in `.env` and `redis-cli ping`, restart Gunicorn, and look for `Could not publish` in its log. |
-| WebSocket drops after about 60 s | The Nginx timeout is missing, or the client does not ping. |
-| New users get no password email | SMTP settings in `.env`; look for mail errors in the Gunicorn log. |
-| `InconsistentMigrationHistory` | Old `django_migrations` records remain; see section 5.1. |
-| `permission denied for schema public` | The schema was recreated without `AUTHORIZATION stokogen_restaurant_backend_user`; see section 4.3. |
-| `/api/docs/` returns 404 | Set `API_DOCS_PUBLIC=True` in `.env` and restart Gunicorn. |
+| WebSocket drops after about 60 s          | The Nginx timeout is missing, or the client does not ping.                                                                                            |
+| New users get no password email           | SMTP settings in `.env`; look for mail errors in the Gunicorn log.                                                                                  |
+| `InconsistentMigrationHistory`          | Old `django_migrations` records remain; see section 5.1.                                                                                            |
+| `permission denied for schema public`   | The schema was recreated without `AUTHORIZATION stokogen_restaurant_backend_user`; see section 4.3.                                                 |
+| `/api/docs/` returns 404                | Set `API_DOCS_PUBLIC=True` in `.env` and restart Gunicorn.                                                                                        |
 
 ### Backup files from the setup
 
-| File | What |
-| ---- | ---- |
-| `/root/stokogen_backup_<date>.dump` | Database dump |
-| `/root/env_backup_<date>` | `.env` before changes |
+| File                                              | What                          |
+| ------------------------------------------------- | ----------------------------- |
+| `/root/stokogen_backup_<date>.dump`             | Database dump                 |
+| `/root/env_backup_<date>`                       | `.env` before changes       |
 | `/root/stokogen_restaurant_backend.service.bak` | Old Gunicorn service (gevent) |
-| `/root/nginx_stokogen.bak` | Old Nginx config |
+| `/root/nginx_stokogen.bak`                      | Old Nginx config              |
 
 ---
 

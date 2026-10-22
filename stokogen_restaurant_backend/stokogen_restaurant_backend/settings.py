@@ -91,7 +91,11 @@ CHANNEL_LAYERS = {
 # Database
 # https://docs.djangoproject.com/en/6.1/ref/settings/#databases
 
-if DEBUG:
+# DB_ENGINE=postgresql or sqlite. By default SQLite in DEBUG and PostgreSQL otherwise, as before; set
+# DB_ENGINE=postgresql locally to develop and run tests on the same database as the server.
+DB_ENGINE = (os.getenv("DB_ENGINE") or ("sqlite" if DEBUG else "postgresql")).strip().lower()
+
+if DB_ENGINE == "sqlite":
     DATABASES = {
         "default": {
             "ENGINE": "django.db.backends.sqlite3",
