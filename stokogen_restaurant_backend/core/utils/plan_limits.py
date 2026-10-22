@@ -85,7 +85,8 @@ def check_plan_limit(business, code):
     from users_auth.models import BusinessModel
 
     if transaction.get_connection().in_atomic_block:
-        business = BusinessModel.objects.select_for_update().select_related("plan").get(pk=business.pk)
+        # Lock only the business row: PostgreSQL cannot lock the nullable side of the plan outer join.
+        business = BusinessModel.objects.select_for_update(of=("self",)).select_related("plan").get(pk=business.pk)
     limit = get_plan_limit(business.plan, code)
     if limit is not None and plan_usage(business, code) >= limit:
         raise serializers.ValidationError({code: f"{LIMIT_NAMES[code]} limit reached for the current plan."})
