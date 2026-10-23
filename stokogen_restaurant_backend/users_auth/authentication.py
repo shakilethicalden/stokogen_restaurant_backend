@@ -4,6 +4,8 @@ from rest_framework.permissions import SAFE_METHODS
 from rest_framework_simplejwt.authentication import JWTAuthentication
 from rest_framework_simplejwt.exceptions import InvalidToken
 
+from core.utils.timezones import adopt_client_time_zone
+
 from users_auth.subscription_status import SUSPENDED, business_for_user, subscription_state
 
 
@@ -48,6 +50,8 @@ class AccountJWTAuthentication(JWTAuthentication):
         if user.must_change_password and request.path not in PASSWORD_CHANGE_ALLOWED_PATHS:
             raise PasswordChangeRequired()
         self.check_subscription(request, user)
+        if user.role != user.Role.SUPER_ADMIN:
+            adopt_client_time_zone(request, business_for_user(user))
         return result
 
     def check_subscription(self, request, user):

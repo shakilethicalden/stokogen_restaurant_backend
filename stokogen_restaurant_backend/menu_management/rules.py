@@ -12,12 +12,16 @@ LIVE_VARIANT = Q(is_deleted=False, food_item__is_deleted=False, food_item__categ
 
 
 def in_time_window(now, start, end):
-    """True when `now` is inside start..end. A window like 22:00-02:00 crosses midnight."""
-    if not start or not end:
-        return True
-    if start <= end:
-        return start <= now <= end
-    return now >= start or now <= end
+    """True when `now` is inside start..end. A window like 22:00-02:00 crosses midnight; a missing end is midnight."""
+    if start and end and start > end:
+        return now >= start or now <= end
+    return (not start or start <= now) and (not end or now <= end)
+
+
+def window_text(start, end):
+    if start and end:
+        return f"{start:%H:%M}-{end:%H:%M}"
+    return f"from {start:%H:%M}" if start else f"until {end:%H:%M}"
 
 
 def branch_now(branch):
@@ -33,10 +37,12 @@ def menu_item_problem(item, local_now):
     if not item.is_available:
         return f"{item.name} is not available right now."
     now = local_now.time()
-    if not in_time_window(now, category.available_from, category.available_to) or not in_time_window(
-        now, item.available_from, item.available_to
-    ):
-        return f"{item.name} is not served at this time."
+    for start, end in ((category.available_from, category.available_to), (item.available_from, item.available_to)):
+        if not in_time_window(now, start, end):
+            return (
+                f"{item.name} is not served at this time. Serving hours {window_text(start, end)}, "
+                f"branch time now {local_now:%H:%M} ({local_now.tzinfo})."
+            )
     return None
 
 

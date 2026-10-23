@@ -7,6 +7,7 @@ from branches.serializers import BranchSerializer, TableSerializer, WarehouseSer
 from core.access import BRANCH_READ, MANAGE, NOBODY, TABLES_READ, WAREHOUSE_READ, RoleAccess, business_of, scope_to_user
 from core.utils.pagination import BasePagination
 from core.utils.plan_limits import check_plan_limit
+from core.utils.timezones import business_tz, request_time_zone
 from core.utils.viewsets import BaseModelViewSet
 
 
@@ -39,7 +40,12 @@ class BranchViewSet(BranchAccessMixin, BaseModelViewSet):
     def perform_create(self, serializer):
         business = self._get_user_business()
         check_plan_limit(business, "branches")
-        serializer.save(business=business)
+        extra = {}
+        # A branch created from a device in another zone gets that zone, unless the request set one.
+        zone = request_time_zone(self.request)
+        if "time_zone" not in serializer.validated_data and zone and zone != str(business_tz(business)):
+            extra["time_zone"] = zone
+        serializer.save(business=business, **extra)
 
 
 class TableViewSet(BranchAccessMixin, BaseModelViewSet):

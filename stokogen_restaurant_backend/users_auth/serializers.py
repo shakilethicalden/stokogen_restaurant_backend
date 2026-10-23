@@ -15,7 +15,7 @@ from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, Ou
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from core.utils.currencies import DEFAULT_CURRENCY, currency_info, validate_currency
-from core.utils.timezones import business_tz, validate_time_zone
+from core.utils.timezones import UNSET_BUSINESS_ZONE, business_tz, request_time_zone, validate_time_zone
 from core.utils.plan_limits import (
     PLAN_LIMIT_LABELS,
     PLAN_LIMIT_TYPES
@@ -150,7 +150,8 @@ class BusinessAdminRegisterSerializer(serializers.Serializer):
     business_phone_number = serializers.CharField(max_length=15)
     business_email = serializers.EmailField()
     business_website = serializers.URLField(required=False, allow_blank=True, allow_null=True)
-    time_zone = serializers.CharField(required=False, default="UTC", validators=[validate_time_zone])
+    # Omitted: the X-Timezone header of the registering device, otherwise UTC.
+    time_zone = serializers.CharField(required=False, validators=[validate_time_zone])
     currency = serializers.CharField(required=False, default=DEFAULT_CURRENCY)
     plan_id = serializers.PrimaryKeyRelatedField(
         queryset=PlanModel.objects.all(),
@@ -213,7 +214,9 @@ class BusinessAdminRegisterSerializer(serializers.Serializer):
             "phone_number": validated_data.pop("business_phone_number"),
             "email": validated_data.pop("business_email"),
             "website": validated_data.pop("business_website", None) or None,
-            "time_zone": validated_data.pop("time_zone"),
+            "time_zone": (
+                validated_data.pop("time_zone", None) or request_time_zone(self.context.get("request")) or UNSET_BUSINESS_ZONE
+            ),
             "currency": validated_data.pop("currency"),
         }
 

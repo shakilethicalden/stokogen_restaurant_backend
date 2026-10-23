@@ -135,6 +135,7 @@ Quick matrix (R = read, W = read and write, own branches for staff):
 ### Dates, times, money
 
 - Each business has a `time_zone` (IANA name, e.g. `Asia/Dhaka`); a branch can override it. Dates and times that a person picks (reservation date/time, shift times, opening hours, report dates, order and ticket numbers) are in the branch's local time. Timestamps such as `created_at` are UTC (`…Z`).
+- Send the device's zone on every request as `X-Timezone: <IANA name>` (`Intl.DateTimeFormat().resolvedOptions().timeZone`). Registration without `time_zone` uses it; a business still on the default `UTC` takes it from the first request of its admin or staff; a new branch created from a device in another zone gets that zone unless `time_zone` is sent.
 - Each business has a `currency` (ISO 4217, e.g. `BDT`). Amounts are strings with 2 decimals (`"350.00"`), quantities with 3 (`"0.150"`). Amounts are never converted between currencies.
 - IDs are UUIDs.
 
@@ -590,7 +591,7 @@ Errors `400`: duplicate email, business name, business email or phone; unknown p
 | `business_phone_number` | Yes      | Unique.                                                                              |
 | `business_email`        | Yes      | Business contact email. Unique.                                                      |
 | `business_website`      | No       | URL or `null`.                                                                     |
-| `time_zone`             | No       | IANA name from [List Time Zones](#list-time-zones). Default `UTC`.                  |
+| `time_zone`             | No       | IANA name from [List Time Zones](#list-time-zones). Default the `X-Timezone` header, else `UTC`. |
 | `currency`              | No       | ISO code from [List Currencies](#list-currencies), case-insensitive. Default `USD`. |
 | `plan_id`               | No       | Starts a subscription to this plan.                                                  |
 | `coupon_code`           | No       | Needs `plan_id`. Must be active and valid for the plan.                            |
@@ -3293,7 +3294,7 @@ Business admins and managers manage the menu; cashiers, kitchen staff and invent
 - Deletes are soft: deleted records disappear from lists and nested lists, and names/SKUs can be reused at once. Orders keep their own copy of names and prices.
 - Unique (case-insensitive, only among records that are not deleted): menu item and variant `sku` per business; variant, addon and modifier group `name` per menu item; modifier option `name` per group; offer `code` per business.
 - `slug` is generated from `name`; do not send it. `image` fields accept a file upload (`multipart/form-data`).
-- `available_from`/`available_to` (category and item) limit when it can be ordered, in branch local time; a window like `22:00`–`02:00` crosses midnight.
+- `available_from`/`available_to` (category and item) limit when it can be ordered, in branch local time; a window like `22:00`–`02:00` crosses midnight. Only `available_from` means until midnight, only `available_to` means from midnight. Outside the window the order returns `400`, e.g. `{"items": "Burger is not served at this time. Serving hours 21:00-23:59, branch time now 17:39 (Asia/Dhaka)."}`.
 
 ### Create Menu Category
 

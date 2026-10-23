@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import time, timedelta
 from zoneinfo import ZoneInfo
 
 from django.utils import timezone
@@ -8,6 +8,7 @@ from rest_framework.test import APITestCase
 from branches.models import BranchModel, TableModel
 from menu_management.models import MenuCategory, MenuItem, MenuItemVariant
 from users_auth.models import BusinessModel, User
+from users_auth.serializers import get_tokens_for_user
 
 
 class TimeZoneAPITests(APITestCase):
@@ -49,6 +50,52 @@ class TimeZoneAPITests(APITestCase):
         payload.pop("time_zone")
         self.client.post("/api/auth/register/business-admin/", payload, format="json")
         self.assertEqual(BusinessModel.objects.get(name="Default").time_zone, "UTC")
+        payload.update(email="device@example.com", business_name="Device", business_phone_number="01700000004",
+                       business_email="device@example.com")
+        self.client.post("/api/auth/register/business-admin/", payload, format="json", HTTP_X_TIMEZONE="Asia/Dhaka")
+        self.assertEqual(BusinessModel.objects.get(name="Device").time_zone, "Asia/Dhaka")
+
+    def test_business_on_default_utc_adopts_the_device_zone(self):
+        owner = User.objects.create_user(username="utc@example.com", email="utc@example.com", role=User.Role.BUSINESS_ADMIN)
+        business = BusinessModel.objects.create(owner=owner, name="Unset")
+        self.client.force_authenticate(None)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {get_tokens_for_user(owner)['access']}")
+        self.client.get("/api/branches/", HTTP_X_TIMEZONE="Not/AZone")
+        business.refresh_from_db()
+        self.assertEqual(business.time_zone, "UTC")
+        self.client.get("/api/branches/", HTTP_X_TIMEZONE="Asia/Dhaka")
+        business.refresh_from_db()
+        self.assertEqual(business.time_zone, "Asia/Dhaka")
+        # A zone the business already has is never replaced by a device.
+        self.client.get("/api/branches/", HTTP_X_TIMEZONE="Europe/Paris")
+        business.refresh_from_db()
+        self.assertEqual(business.time_zone, "Asia/Dhaka")
+
+    def test_new_branch_takes_the_device_zone(self):
+        same = self.client.post("/api/branches/", {"name": "Uttara"}, format="json", HTTP_X_TIMEZONE="Asia/Dhaka")
+        self.assertEqual(same.status_code, status.HTTP_201_CREATED, same.data)
+        self.assertEqual((same.data["data"]["time_zone"], same.data["data"]["effective_time_zone"]), ("", "Asia/Dhaka"))
+        dubai = self.client.post("/api/branches/", {"name": "Dubai"}, format="json", HTTP_X_TIMEZONE="Asia/Dubai")
+        self.assertEqual(dubai.data["data"]["time_zone"], "Asia/Dubai")
+        chosen = self.client.post("/api/branches/", {"name": "Paris", "time_zone": "Europe/Paris"}, format="json",
+                                  HTTP_X_TIMEZONE="Asia/Dubai")
+        self.assertEqual(chosen.data["data"]["time_zone"], "Europe/Paris")
+
+    def test_menu_hours_use_branch_local_time(self):
+        """An item served from 21:00 in Dhaka can be ordered at 21:30 Dhaka time, which is 15:30 UTC."""
+        local_now = timezone.localtime(timezone=ZoneInfo("Asia/Dhaka"))
+        start = (local_now - timedelta(minutes=30)).time()
+        item = MenuItem.objects.create(category=MenuCategory.objects.create(branch=self.dhaka, name="Dinner"), name="Burger",
+                                       sku="BRG", preparation_time=1, available_from=start)
+        MenuItemVariant.objects.create(food_item=item, name="Regular", sku="BRG-R", base_price="10.00", is_default=True)
+        order = {"branch_id": str(self.dhaka.pk), "order_type": "TAKEAWAY", "items": [{"menu_item_id": str(item.pk), "quantity": 1}]}
+        if start < local_now.time():  # Not right after midnight, where "from start" would end at midnight.
+            self.assertEqual(self.client.post("/api/orders/", order, format="json").status_code, status.HTTP_201_CREATED)
+        MenuItem.objects.filter(pk=item.pk).update(available_from=(local_now + timedelta(minutes=30)).time(), available_to=None)
+        if (local_now + timedelta(minutes=30)).date() == local_now.date():
+            response = self.client.post("/api/orders/", order, format="json")
+            self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+            self.assertIn(f"branch time now {local_now:%H:%M} (Asia/Dhaka)", str(response.data["items"]))
 
     def test_branch_inherits_or_overrides_business_zone(self):
         dhaka = self.client.get(f"/api/branches/{self.dhaka.pk}/").data["data"]

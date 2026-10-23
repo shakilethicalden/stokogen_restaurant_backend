@@ -269,6 +269,7 @@ CORS_ALLOW_HEADERS = [
     'content-type',
     'authorization',
     'x-requested-with',
+    'x-timezone',
 ]
 
 CORS_ALLOW_METHODS = [
