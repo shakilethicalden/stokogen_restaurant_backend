@@ -7669,7 +7669,7 @@ Create the order with `reservation_id` when the guest arrives. Tables, customer 
 
 `POST /api/orders/{id}/release-table/` · **Who:** Business admin, manager, cashier
 
-Frees the order's tables after the guests leave. `400` if the order has no table; a table used by another open order stays occupied.
+Frees the order's tables after the guests leave. `400` if the order has no table, if a table is used by another open order, or while the order's kitchen ticket is not `SERVED` (or `CANCELLED`), e.g. `{"detail": "Kitchen ticket KIT-20261024-0003 for order ORD-20261024-0007 is Ready. Tables can be released after it is served."}`. Setting a table to `AVAILABLE` through Update Table has the same kitchen check.
 
 No request body.
 

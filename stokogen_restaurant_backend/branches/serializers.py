@@ -128,6 +128,12 @@ class TableSerializer(TableStatusMixin, serializers.ModelSerializer):
     def validate_status(self, value):
         if value == TableModel.TableStatus.RESERVED:
             raise serializers.ValidationError("RESERVED is set automatically by reservations; use AVAILABLE or OCCUPIED.")
+        if self.instance and value == TableModel.TableStatus.AVAILABLE and self.instance.status != value:
+            from kitchen_management.services import unserved_ticket, unserved_ticket_message
+
+            ticket = unserved_ticket(order__tables=self.instance)
+            if ticket:
+                raise serializers.ValidationError(unserved_ticket_message(ticket))
         return value
 
     def validate(self, attrs):
