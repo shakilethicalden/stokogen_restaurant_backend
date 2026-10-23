@@ -7885,6 +7885,57 @@ Money received for an order; one order can have several (split payments). Busine
 }
 ```
 
+### Pay with Points and Money
+
+`POST /api/payments/split/` · **Who:** Business admin, manager, cashier
+
+Loyalty points plus cash, card or another method for one order, in one request. Two payments are created: the points one first, then the money one. If either part fails, neither is saved and no points are taken. The points follow the [Pay with Loyalty Points](#pay-with-loyalty-points) rules.
+
+**Request:**
+
+```json
+{
+  "order_id": "70c4355f-fa86-44dc-b491-41200704ce1d",
+  "loyalty_points": 200,
+  "payment_method": "CASH",
+  "amount": "300.00",
+  "transaction_reference": "",
+  "notes": "Counter"
+}
+```
+
+| Field                              | Required | Notes                                                                         |
+| ---------------------------------- | -------- | ----------------------------------------------------------------------------- |
+| `order_id`                         | Yes      |                                                                               |
+| `loyalty_points`                   | Yes      | ≥ 1. Paid value = points × `point_value`.                                     |
+| `payment_method`                   | Yes      | `CASH`, `CARD`, `MOBILE_BANKING`, `BANK_TRANSFER`, `OTHER` (not `LOYALTY_POINTS`). |
+| `amount`                           | No       | Money part. Omitted: the rest of the order after the points.                  |
+| `transaction_reference`, `notes` | No       | Saved on the money payment.                                                   |
+
+**Response** `201`:
+
+```json
+{
+  "success": true,
+  "message": "Payment completed",
+  "data": {
+    "payments": [
+      {"id": "625abd6d-5c72-4230-be5a-175f553075b9", "payment_method": "LOYALTY_POINTS", "loyalty_points": 200, "amount": "200.00", "status": "COMPLETED", "…": "same fields as Create Payment"},
+      {"id": "a12a80e8-6d51-4608-8dc1-ddcd67af8394", "payment_method": "CASH", "loyalty_points": 0, "amount": "300.00", "status": "COMPLETED", "…": "same fields as Create Payment"}
+    ],
+    "order": {
+      "id": "70c4355f-fa86-44dc-b491-41200704ce1d",
+      "order_number": "ORD-20261024-0001",
+      "payable_amount": "500.00",
+      "paid_amount": "500.00",
+      "payment_status": "PAID"
+    }
+  }
+}
+```
+
+Errors `400`: the points errors of Pay with Loyalty Points (under `loyalty_points`, `payment_method` or `order_id`); `{"amount": ["Completed payments cannot exceed the order payable amount."]}`; `{"amount": ["The points already pay the whole order; use a points payment alone."]}`.
+
 ### List Payments
 
 `GET /api/payments/?order_id=70c4355f-fa86-44dc-b491-41200704ce1d` · **Who:** Business admin, manager, cashier, super admin

@@ -39,6 +39,7 @@ from order_management.serializers import (
     ReservationAvailabilitySerializer,
     ReceiptEmailSerializer,
     ReservationSerializer,
+    SplitPaymentSerializer,
 )
 from users_auth.models import BusinessModel, User
 from users_auth.subscription_status import business_for_user
@@ -319,6 +320,36 @@ class PaymentViewSet(OrderManagementAccessMixin, BaseModelViewSet):
             if value:
                 queryset = queryset.filter(**{param: value})
         return self.scope_queryset_to_user(queryset, branch_path="order__branch__")
+
+    @extend_schema(request=SplitPaymentSerializer, responses={201: OpenApiTypes.OBJECT})
+    @action(detail=False, methods=("post",), url_path="split")
+    @transaction.atomic
+    def split(self, request, *args, **kwargs):
+        """Pay one order with points and money at once; an error in either part saves neither."""
+        split = SplitPaymentSerializer(data=request.data)
+        split.is_valid(raise_exception=True)
+        data = split.validated_data
+        context = self.get_serializer_context()
+        points = PaymentSerializer(data={
+            "order_id": data["order_id"], "payment_method": PaymentModel.Method.LOYALTY_POINTS,
+            "loyalty_points": data["loyalty_points"],
+        }, context=context)
+        points.is_valid(raise_exception=True)
+        order = points.save().order
+        amount = data.get("amount") or order.payable_amount - order.paid_amount
+        if amount <= 0:
+            raise serializers.ValidationError({"amount": "The points already pay the whole order; use a points payment alone."})
+        money = PaymentSerializer(data={
+            "order_id": data["order_id"], "payment_method": data["payment_method"], "amount": amount,
+            "transaction_reference": data["transaction_reference"], "notes": data["notes"],
+        }, context=context)
+        money.is_valid(raise_exception=True)
+        order = money.save().order
+        return api_response(success=True, message="Payment completed", status_code=status.HTTP_201_CREATED, data={
+            "payments": [points.data, money.data],
+            "order": {"id": str(order.pk), "order_number": order.order_number, "payable_amount": str(order.payable_amount),
+                      "paid_amount": str(order.paid_amount), "payment_status": order.payment_status},
+        })
 
     @transaction.atomic
     def perform_destroy(self, instance):

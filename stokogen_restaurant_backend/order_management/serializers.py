@@ -487,6 +487,19 @@ class LoyaltyAdjustmentSerializer(serializers.Serializer):
         return value
 
 
+class SplitPaymentSerializer(serializers.Serializer):
+    """Loyalty points plus money for one order in one request. Both payments are saved, or neither."""
+    order_id = serializers.UUIDField()
+    loyalty_points = serializers.IntegerField(min_value=1)
+    payment_method = serializers.ChoiceField(
+        choices=[choice for choice in PaymentModel.Method.choices if choice[0] != PaymentModel.Method.LOYALTY_POINTS]
+    )
+    # Omitted: whatever is left to pay after the points.
+    amount = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=Decimal("0.01"), required=False)
+    transaction_reference = serializers.CharField(required=False, allow_blank=True, default="")
+    notes = serializers.CharField(required=False, allow_blank=True, default="")
+
+
 class OrderItemAddonSerializer(serializers.ModelSerializer):
     addon_id = serializers.PrimaryKeyRelatedField(
         queryset=MenuItemAddon.objects.select_related("food_item", "food_item__category", "food_item__category__branch"),

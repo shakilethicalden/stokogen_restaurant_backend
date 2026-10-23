@@ -65,6 +65,25 @@ class LoyaltyAPITests(APITestCase):
         self.pay(other, amount="220.00", payment_method="CASH")
         self.assertEqual(self.points(), 0)
 
+    def test_split_payment_with_points_and_cash(self):
+        self.adjust(100)
+        order = self.order()
+        split = lambda **data: self.client.post("/api/payments/split/", {"order_id": order["id"], **data}, format="json")
+        too_much = split(loyalty_points=40, payment_method="CASH", amount="500.00")
+        self.assertEqual(too_much.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("amount", too_much.data)
+        self.assertIn("50% (110.00)", str(split(loyalty_points=300, payment_method="CASH").data))
+        self.assertEqual(self.points(), 100, "A failed split keeps the points and saves no payment.")
+        self.assertIn("payment_method", split(loyalty_points=40, payment_method="LOYALTY_POINTS").data)
+
+        response = split(loyalty_points=40, payment_method="CASH", notes="Counter")
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
+        data = response.data["data"]
+        self.assertEqual([(p["payment_method"], p["amount"]) for p in data["payments"]], [("LOYALTY_POINTS", "20.00"), ("CASH", "200.00")])
+        self.assertEqual((data["order"]["paid_amount"], data["order"]["payment_status"]), ("220.00", "PAID"))
+        self.assertEqual(self.points(), 80, "40 redeemed, 20 earned on the cash.")
+        self.assertIn("amount", split(loyalty_points=10, payment_method="CASH").data, "Nothing is left to pay.")
+
     def test_redeem_points_as_payment(self):
         self.adjust(100)
         order = self.order()
