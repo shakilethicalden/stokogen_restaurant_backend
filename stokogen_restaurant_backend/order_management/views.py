@@ -18,6 +18,7 @@ from core.utils.pagination import BasePagination
 from core.utils.plan_limits import check_plan_limit
 from core.utils.viewsets import BaseModelViewSet
 from inventory_purchasing_management.order_stock import sync_order_stock
+from kitchen_management.services import unserved_ticket, unserved_ticket_message
 from order_management.loyalty import change_points, release_order_loyalty, return_redeemed
 from order_management.models import (
     CustomerModel,
@@ -254,6 +255,9 @@ class OrderViewSet(OrderManagementAccessMixin, BaseModelViewSet):
         table_ids = self._table_ids(order)
         if not table_ids:
             return Response({"detail": "This order has no table to release."}, status=status.HTTP_400_BAD_REQUEST)
+        ticket = unserved_ticket(order=order)
+        if ticket:
+            return Response({"detail": unserved_ticket_message(ticket)}, status=status.HTTP_400_BAD_REQUEST)
         if any(self._has_other_open_order(table_id, order.pk) for table_id in table_ids):
             return Response(
                 {"detail": "A selected table has another open dine-in order and cannot be released."},

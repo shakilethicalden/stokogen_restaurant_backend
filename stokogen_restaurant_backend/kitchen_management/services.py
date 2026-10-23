@@ -20,6 +20,19 @@ ORDER_ITEM_STATUS_MAP = {
 }
 
 
+def unserved_ticket(**filters):
+    """A kitchen ticket that is neither served nor cancelled; its tables must stay occupied."""
+    done = (KitchenTicketModel.Status.SERVED, KitchenTicketModel.Status.CANCELLED)
+    return KitchenTicketModel.objects.filter(**filters).exclude(status__in=done).select_related("order").first()
+
+
+def unserved_ticket_message(ticket):
+    return (
+        f"Kitchen ticket {ticket.ticket_number} for order {ticket.order.order_number} is {ticket.get_status_display()}. "
+        "Tables can be released after it is served."
+    )
+
+
 @transaction.atomic
 def sync_kitchen_ticket_for_order(order):
     ticket, created = KitchenTicketModel.objects.select_for_update().get_or_create(

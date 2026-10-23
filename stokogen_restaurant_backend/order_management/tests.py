@@ -5,6 +5,7 @@ from rest_framework import status
 from rest_framework.test import APITestCase
 
 from branches.models import BranchModel, TableModel
+from kitchen_management.models import KitchenTicketModel
 from menu_management.models import MenuCategory, MenuItem, MenuItemAddon, MenuItemVariant
 from order_management.models import CustomerModel, OrderModel, ReservationModel
 from staff_management.models import StaffModel
@@ -208,6 +209,9 @@ class CustomerAndReservationAPITests(APITestCase):
         )
         self.assertEqual(response.status_code, 400)
 
+    def serve(self, order_id):
+        KitchenTicketModel.objects.filter(order_id=order_id).update(status=KitchenTicketModel.Status.SERVED)
+
     def order_payload(self, customer=None, **overrides):
         data = {
             "branch_id": str(self.branch.pk),
@@ -281,7 +285,19 @@ class CustomerAndReservationAPITests(APITestCase):
         self.assertEqual(blocked.status_code, 400, blocked.data)
         self.assertIn("table_ids", blocked.data)
 
-        release = self.client.post(f'/api/orders/{first.data["data"]["id"]}/release-table/', format="json")
+        release_url = f'/api/orders/{first.data["data"]["id"]}/release-table/'
+        not_served = self.client.post(release_url, format="json")
+        self.assertEqual(not_served.status_code, 400, not_served.data)
+        self.assertIn("Tables can be released after it is served", not_served.data["detail"])
+        table_url = f"/api/tables/{self.table_one.pk}/"
+        self.assertIn("status", self.client.patch(table_url, {"status": "AVAILABLE"}, format="json").data)
+        self.table_one.refresh_from_db()
+        self.assertEqual(self.table_one.status, TableModel.TableStatus.OCCUPIED)
+
+        KitchenTicketModel.objects.filter(order_id=first.data["data"]["id"]).update(status=KitchenTicketModel.Status.READY)
+        self.assertEqual(self.client.post(release_url, format="json").status_code, 400, "READY is not served yet.")
+        self.serve(first.data["data"]["id"])
+        release = self.client.post(release_url, format="json")
         self.assertEqual(release.status_code, 200, release.data)
         self.assertEqual(release.data["data"]["table_status"], TableModel.TableStatus.AVAILABLE)
         self.table_one.refresh_from_db()
@@ -345,6 +361,7 @@ class MultiTableOrderAPITests(APITestCase):
             table.refresh_from_db()
             self.assertEqual(table.status, "OCCUPIED")
             self.assertEqual(self.client.get(f"/api/orders/?table_id={table.pk}").data["count"], 1)
+        KitchenTicketModel.objects.filter(order_id=data["id"]).update(status=KitchenTicketModel.Status.SERVED)
         released = self.client.post(f"{order_url}release-table/", format="json")
         self.assertEqual(released.status_code, 200, released.data)
         self.assertEqual(len(released.data["data"]["table_ids"]), 2)

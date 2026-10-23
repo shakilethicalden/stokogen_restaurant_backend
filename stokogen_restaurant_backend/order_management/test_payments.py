@@ -3,6 +3,7 @@ from decimal import Decimal
 from rest_framework.test import APITestCase
 
 from branches.models import TableModel
+from kitchen_management.models import KitchenTicketModel
 from order_management.models import OrderModel, PaymentModel
 from order_management.tests import CustomerAndReservationAPITests
 
@@ -87,6 +88,7 @@ class PaymentAPITests(APITestCase):
         blocked = self.client.post("/api/orders/", payload, format="json")
         self.assertEqual(blocked.status_code, 400, blocked.data)
 
+        KitchenTicketModel.objects.filter(order_id=order_id).update(status=KitchenTicketModel.Status.SERVED)
         released = self.client.post(f"{order_url}release-table/", format="json")
         self.assertEqual(released.status_code, 200, released.data)
         self.assertEqual(self.client.get(table_url).data["data"]["status"], "AVAILABLE")
