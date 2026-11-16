@@ -15,6 +15,7 @@ from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, Ou
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from core.utils.currencies import DEFAULT_CURRENCY, currency_info, validate_currency
+from core.utils.mail import send_in_background
 from core.utils.timezones import UNSET_BUSINESS_ZONE, business_tz, request_time_zone, validate_time_zone
 from core.utils.plan_limits import (
     PLAN_LIMIT_LABELS,
@@ -844,7 +845,8 @@ class BusinessTrialGrantSerializer(serializers.Serializer):
         business.plan = plan
         business.subscription = self.subscription
         business.save(update_fields=("plan", "subscription", "updated_at"))
-        transaction.on_commit(lambda: send_trial_email(business, self.subscription))
+        subscription = self.subscription
+        transaction.on_commit(lambda: send_in_background(send_trial_email, business, subscription))
         return business
 
 

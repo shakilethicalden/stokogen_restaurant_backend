@@ -82,6 +82,8 @@ EMAIL_USE_SSL=False
 EMAIL_HOST_USER=<smtp-user>
 EMAIL_HOST_PASSWORD=<smtp-password-or-app-password>
 DEFAULT_FROM_EMAIL=Stokogen <smtp-user>
+# EMAIL_TIMEOUT=10                   # seconds to wait on the SMTP server
+# EMAIL_ASYNC=True                   # send emails in a background thread so API calls don't wait on SMTP
 
 # --- Optional ---
 FRONTEND_LOGIN_URL=https://stokgen-resturent-portal.vercel.app/login

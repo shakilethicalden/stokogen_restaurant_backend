@@ -9,6 +9,7 @@ from django.utils import timezone
 from django.utils.crypto import constant_time_compare, salted_hmac
 from rest_framework import serializers
 
+from core.utils.mail import send_in_background
 from users_auth.models import PasswordOTPModel
 
 INVALID_OTP = "Invalid or expired OTP."
@@ -28,17 +29,22 @@ def _valid_window():
     return timezone.now() - timedelta(seconds=settings.PASSWORD_OTP_TIMEOUT)
 
 
-@transaction.atomic
 def issue_otp(user, purpose):
-    """Replace any open OTP for this purpose and email a new one."""
-    PasswordOTPModel.objects.filter(user=user, purpose=purpose, used_at__isnull=True).delete()
+    """Replace any open OTP for this purpose and email a new one in the background."""
     code = f"{secrets.randbelow(10**6):06d}"
-    PasswordOTPModel.objects.create(
-        user=user,
-        purpose=purpose,
-        otp_hash=_hash(code),
-        expires_at=timezone.now() + timedelta(seconds=settings.PASSWORD_OTP_TIMEOUT),
-    )
+    with transaction.atomic():
+        PasswordOTPModel.objects.filter(user=user, purpose=purpose, used_at__isnull=True).delete()
+        PasswordOTPModel.objects.create(
+            user=user,
+            purpose=purpose,
+            otp_hash=_hash(code),
+            expires_at=timezone.now() + timedelta(seconds=settings.PASSWORD_OTP_TIMEOUT),
+        )
+    # Sent after the OTP is saved, outside the transaction, so the request doesn't wait on SMTP.
+    send_in_background(_send_otp_email, user.email, purpose, code)
+
+
+def _send_otp_email(email, purpose, code):
     minutes = settings.PASSWORD_OTP_TIMEOUT // 60
     send_mail(
         subject=EMAIL_SUBJECTS[purpose],
@@ -48,7 +54,7 @@ def issue_otp(user, purpose):
             "If you did not request this, you can ignore this email."
         ),
         from_email=settings.DEFAULT_FROM_EMAIL,
-        recipient_list=[user.email],
+        recipient_list=[email],
     )
 
 

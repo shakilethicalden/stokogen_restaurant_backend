@@ -1,5 +1,3 @@
-import logging
-
 from django.db import transaction
 from django.http import HttpResponse
 from django.utils import timezone
@@ -44,8 +42,6 @@ from order_management.serializers import (
 )
 from users_auth.models import BusinessModel, User
 from users_auth.subscription_status import business_for_user
-
-logger = logging.getLogger(__name__)
 
 
 class OrderManagementAccessMixin:
@@ -297,12 +293,8 @@ class OrderViewSet(OrderManagementAccessMixin, BaseModelViewSet):
         serializer = ReceiptEmailSerializer(data=request.data, context={"order": order})
         serializer.is_valid(raise_exception=True)
         recipient = serializer.validated_data["email"]
-        try:
-            email_receipt(build_receipt(order, request), recipient)
-        except Exception:
-            logger.exception("Could not email receipt for order %s", order.pk)
-            return api_response(success=False, message="The receipt email could not be sent. Try again later.",
-                                status_code=status.HTTP_503_SERVICE_UNAVAILABLE)
+        # Sent in the background; SMTP failures are logged rather than returned.
+        email_receipt(build_receipt(order, request), recipient)
         return api_response(success=True, message=f"Receipt sent to {recipient}", data={"email": recipient})
 
 

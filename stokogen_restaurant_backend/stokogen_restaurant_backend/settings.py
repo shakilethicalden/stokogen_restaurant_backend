@@ -168,6 +168,10 @@ EMAIL_HOST_PASSWORD = os.getenv("EMAIL_HOST_PASSWORD", "")
 EMAIL_USE_TLS = os.getenv("EMAIL_USE_TLS", "True") == "True"
 EMAIL_USE_SSL = os.getenv("EMAIL_USE_SSL", "False") == "True"
 DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", EMAIL_HOST_USER or "no-reply@stokogen.com")
+# Seconds to wait on the SMTP server before giving up, so a slow server can't hang a worker.
+EMAIL_TIMEOUT = int(os.getenv("EMAIL_TIMEOUT", "10"))
+# Send OTP, receipt and notification emails in a background thread instead of inside the request.
+EMAIL_ASYNC = os.getenv("EMAIL_ASYNC", "True") == "True"
 ANNOUNCEMENT_EMAIL_BATCH_SIZE = int(os.getenv("ANNOUNCEMENT_EMAIL_BATCH_SIZE", "50"))
 
 # Errors and warnings go to the console, so on the server `journalctl -u <service>` shows full tracebacks

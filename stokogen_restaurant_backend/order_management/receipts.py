@@ -8,6 +8,7 @@ from django.template.loader import render_to_string
 from django.utils import timezone
 
 from core.utils.currencies import currency_info
+from core.utils.mail import send_in_background
 from core.utils.timezones import branch_tz
 from order_management.loyalty import EARN_TYPES
 from order_management.models import LoyaltyTransactionModel, PaymentModel
@@ -142,9 +143,10 @@ def render_receipt_html(receipt):
 
 
 def email_receipt(receipt, recipient):
+    """Build the receipt email now and send it in the background."""
     business_name = receipt["business"]["name"] or "Stokogen"
     subject = f"Your receipt {receipt['receipt_number']} from {business_name}"
     text = render_to_string("order_management/receipt.txt", _template_context(receipt))
     message = EmailMultiAlternatives(subject, text, settings.DEFAULT_FROM_EMAIL, [recipient])
     message.attach_alternative(render_receipt_html(receipt), "text/html")
-    message.send()
+    send_in_background(message.send)

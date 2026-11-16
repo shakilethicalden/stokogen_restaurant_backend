@@ -8,6 +8,8 @@ from django.core.mail import send_mail
 from django.db import transaction
 from django.utils import timezone
 
+from core.utils.mail import send_in_background
+
 logger = logging.getLogger(__name__)
 
 TEMPORARY_PASSWORD_LENGTH = 12
@@ -61,4 +63,4 @@ def _send(user, password, business_name, role_label):
 
 def send_login_details(user, password, business_name="", role_label="user"):
     """Email the login details once the surrounding transaction commits."""
-    transaction.on_commit(lambda: _send(user, password, business_name, role_label))
+    transaction.on_commit(lambda: send_in_background(_send, user, password, business_name, role_label))

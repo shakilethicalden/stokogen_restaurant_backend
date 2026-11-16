@@ -5,6 +5,8 @@ from django.conf import settings
 from django.core.mail import send_mail
 from django.db import transaction
 
+from core.utils.mail import send_in_background
+
 logger = logging.getLogger(__name__)
 
 
@@ -15,7 +17,7 @@ def check_low_stock(stock, ingredient, previous_quantity):
         return
     if previous_quantity > level >= stock.quantity:
         # Sent only if the surrounding transaction commits.
-        transaction.on_commit(lambda: send_low_stock_alert(stock.pk))
+        transaction.on_commit(lambda: send_in_background(send_low_stock_alert, stock.pk))
 
 
 def alert_recipients(stock):
