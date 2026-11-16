@@ -547,37 +547,35 @@ class StockDecreaseSerializer(InventoryValidationMixin, serializers.ModelSeriali
         self.validate_business_object(attrs["ingredient"], "ingredient_id")
         if attrs["quantity"] <= 0:
             raise serializers.ValidationError({"quantity": "Quantity must be greater than zero."})
-        stock = get_stock(branch, attrs["warehouse"], attrs["ingredient"])
-        attrs["unit_cost"] = stock.avg_cost
         return attrs
+
+    @transaction.atomic
+    def create(self, validated_data):
+        # The stock row is locked here, inside the transaction (select_for_update fails outside one), so the
+        # recorded cost is the average cost at the moment the stock is taken out.
+        stock = get_stock(validated_data["branch"], validated_data["warehouse"], validated_data["ingredient"])
+        obj = self.Meta.model.objects.create(created_by=self.context["request"].user, unit_cost=stock.avg_cost, **validated_data)
+        decrease_stock(branch=obj.branch, warehouse=obj.warehouse, ingredient=obj.ingredient, quantity=obj.quantity,
+                       movement_type=self.movement_type, reference=obj, note=obj.note, user=obj.created_by)
+        return obj
 
 
 class InventoryConsumptionSerializer(StockDecreaseSerializer):
+    movement_type = StockMovementModel.MovementType.CONSUMPTION
+
     class Meta:
         model = InventoryConsumptionModel
         fields = ("id", "branch_id", "warehouse_id", "ingredient_id", "quantity", "unit_cost", "note", "created_by", "created_at", "updated_at")
         read_only_fields = ("id", "unit_cost", "created_by", "created_at", "updated_at")
 
-    @transaction.atomic
-    def create(self, validated_data):
-        obj = InventoryConsumptionModel.objects.create(created_by=self.context["request"].user, **validated_data)
-        decrease_stock(branch=obj.branch, warehouse=obj.warehouse, ingredient=obj.ingredient, quantity=obj.quantity,
-                       movement_type=StockMovementModel.MovementType.CONSUMPTION, reference=obj, note=obj.note, user=obj.created_by)
-        return obj
-
 
 class KitchenWastageSerializer(StockDecreaseSerializer):
+    movement_type = StockMovementModel.MovementType.WASTAGE
+
     class Meta:
         model = KitchenWastageModel
         fields = ("id", "branch_id", "warehouse_id", "ingredient_id", "quantity", "unit_cost", "reason", "note", "created_by", "created_at", "updated_at")
         read_only_fields = ("id", "unit_cost", "created_by", "created_at", "updated_at")
-
-    @transaction.atomic
-    def create(self, validated_data):
-        obj = KitchenWastageModel.objects.create(created_by=self.context["request"].user, **validated_data)
-        decrease_stock(branch=obj.branch, warehouse=obj.warehouse, ingredient=obj.ingredient, quantity=obj.quantity,
-                       movement_type=StockMovementModel.MovementType.WASTAGE, reference=obj, note=obj.note, user=obj.created_by)
-        return obj
 
 
 class BranchTransferItemSerializer(serializers.ModelSerializer):
