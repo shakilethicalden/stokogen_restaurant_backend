@@ -100,6 +100,36 @@ class FreeTrialTests(APITestCase):
         call_command("send_subscription_reminders", "--dry-run", "--any-hour", stdout=out)
         self.assertIn("Your free trial ends in 3 days", out.getvalue())
 
+    def test_any_plan_can_be_granted_as_trial(self):
+        response = self.client.post(self.url, {"plan_id": str(self.paid_plan.pk), "days": 15}, format="json")
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        self.assertEqual((response.data["data"]["trial"]["is_trial"], response.data["data"]["trial"]["final_price"]), (True, "0.00"))
+
+    def test_trail_plan_cannot_be_bought(self):
+        response = self.client.post(f"/api/businesses/{self.business.pk}/change-subscription/", {"plan_id": str(self.trial_plan.pk)}, format="json")
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("plan_id", response.data)
+        self.assertFalse(SubscriptionModel.objects.exists())
+
+    def test_trail_plan_cannot_be_picked_at_registration(self):
+        self.client.credentials()
+        payload = {"email": "new@example.com", "business_name": "New", "contact_person": "Owner", "business_address": "Road",
+                   "business_phone_number": "0180", "business_email": "new-biz@example.com", "currency": "usd",
+                   "plan_id": str(self.trial_plan.pk)}
+        response = self.client.post("/api/auth/register/business-admin/", payload, format="json")
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("plan_id", response.data)
+        self.assertFalse(User.objects.filter(email="new@example.com").exists())
+
+    def test_trail_plan_hidden_from_plan_list_except_for_super_admin(self):
+        def names():
+            return [plan["name"] for plan in self.client.get("/api/plans/").data["data"]]
+        self.assertIn("Trail", names())
+        self.auth(self.owner)
+        self.assertNotIn("Trail", names())
+        self.assertIn("Business", names())
+        self.assertEqual(self.client.get(f"/api/plans/{self.trial_plan.pk}/").status_code, status.HTTP_200_OK)
+
 
 class CurrencyTests(APITestCase):
     def setUp(self):

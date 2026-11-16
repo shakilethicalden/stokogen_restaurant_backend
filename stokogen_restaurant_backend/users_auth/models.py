@@ -79,6 +79,11 @@ class PlanModel(models.Model):
     def __str__(self):
         return f"{self.name} ({self.get_billing_cycle_display()}) - ${self.price}"
 
+    @property
+    def is_trial_only(self):
+        """The Trail plan is only handed out through grant-trial, never bought or picked at sign-up."""
+        return self.name == self.PlanType.FREE_TIER
+
 
 class PlanLimitModel(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)

@@ -100,6 +100,14 @@ def get_tokens_for_user(user):
     }
 
 
+TRIAL_PLAN_ERROR = "The Trail plan can only be given as a free trial by a super admin."
+
+
+def reject_trial_plan(plan):
+    if plan and plan.is_trial_only:
+        raise serializers.ValidationError({"plan_id": TRIAL_PLAN_ERROR})
+
+
 def calculate_subscription_end_date(plan, starts_from=None):
     starts_from = starts_from or timezone.now()
     if plan.billing_cycle == PlanModel.BillingCycle.YEARLY:
@@ -189,6 +197,7 @@ class BusinessAdminRegisterSerializer(serializers.Serializer):
 
     def validate(self, attrs):
         plan = attrs.get("plan")
+        reject_trial_plan(plan)
         coupon_code = attrs.get("coupon_code", "").strip().upper()
         coupon = None
         if coupon_code:
@@ -748,6 +757,7 @@ class BusinessSubscriptionChangeSerializer(serializers.Serializer):
 
     def validate(self, attrs):
         plan = attrs["plan"]
+        reject_trial_plan(plan)
         coupon_code = attrs.get("coupon_code", "").strip().upper()
         coupon = None
         if coupon_code:

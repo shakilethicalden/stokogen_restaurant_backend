@@ -206,6 +206,14 @@ class PlanViewSet(BaseModelViewSet):
             return [IsAuthenticated()]
         return [IsAuthenticated(), IsSuperAdmin()]
 
+    def get_queryset(self):
+        queryset = super().get_queryset()
+        # Only super admins see the Trail plan in the list; it can't be bought, only granted as a trial.
+        # Retrieve stays open so a business on a trial can still load its own plan.
+        if self.action == "list" and self.request.user.role != User.Role.SUPER_ADMIN:
+            queryset = queryset.exclude(name=PlanModel.PlanType.FREE_TIER)
+        return queryset
+
     @action(detail=False, methods=["get"], url_path="types")
     def types(self, request):
         return Response(
