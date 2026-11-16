@@ -12,6 +12,7 @@ urlpatterns = [
     path("api/", include("inventory_purchasing_management.urls")),
     path("api/", include("kitchen_management.urls")),
     path("api/", include("reports.urls")),
+    path("api/", include("billing.urls")),
 ]
 
 if settings.API_DOCS_PUBLIC:

@@ -25,6 +25,7 @@ Browser / App
 Gunicorn ──(live events)──► Redis :6379 ──► Daphne ──► WebSocket clients
 Gunicorn / Daphne ──► PostgreSQL
 cron (hourly) ──► manage.py send_subscription_reminders
+cron (daily)  ──► manage.py send_invoice_reminders
 ```
 
 Gunicorn serves the REST API. Daphne serves only the WebSocket at `/ws/updates/`. When an order, payment, kitchen ticket or reservation changes, Gunicorn publishes an event to Redis, and Daphne pushes it to the connected screens.
@@ -98,7 +99,16 @@ API_DOCS_PUBLIC=True                 # serve /api/docs/, /api/redoc/, /api/schem
 # LOW_STOCK_EMAIL_ALERTS=True
 # PASSWORD_OTP_TIMEOUT=600
 # PASSWORD_OTP_MAX_ATTEMPTS=5
+# --- Platform billing (what businesses pay Stokogen; see SUPER_ADMIN_GUIDE.md) ---
+# PLATFORM_CURRENCY=INR             # plan prices, invoices and income
+# PLATFORM_TIME_ZONE=Asia/Kolkata   # days and months in the revenue reports
+# INVOICE_DUE_DAYS=7
+# INVOICE_REMINDER_DAYS=3,0,-3,-7   # payment reminders: days before (+), on (0), after (-) the due date
+# ANNOUNCEMENT_EMAIL_BATCH_SIZE=50
 ```
+
+Trial, grace, reminder and invoice day settings above are only defaults: a super admin can override them in the app
+(`PATCH /api/admin/settings/`), and the app value wins.
 
 > **`DEBUG=True` uses `db.sqlite3`, not PostgreSQL.** Keep `DEBUG=False` on the server.
 >
@@ -226,6 +236,10 @@ Plain `python manage.py makemigrations` (no app names) produces the same files. 
 python manage.py makemigrations
 python manage.py migrate
 ```
+
+The `billing` migrations (first deploy of billing) create an invoice for every paid subscription that already
+exists, marked as paid on its start date (reference `BACKFILL`), so earlier income appears in the revenue reports.
+Back up the database first (4.2).
 
 ### 5.3 After migrating
 
@@ -380,7 +394,7 @@ sudo nginx -t && sudo systemctl reload nginx
 
 > When writing config files with `tee <<'EOF'`, make sure the closing `EOF` is alone at the start of its line. Otherwise the word `EOF` ends up inside the file and `nginx -t` fails with `unexpected end of file`. Fix it with `sudo sed -i '/^[[:space:]]*EOF[[:space:]]*$/d' <file>`.
 
-## 9. Cron: Subscription and Trial Reminders
+## 9. Cron: Subscription, Trial and Invoice Reminders
 
 ```bash
 sudo EDITOR=vim crontab -e
@@ -396,11 +410,20 @@ Add this as one single line:
 - `flock -n` skips a run if the previous one is still running.
 - Each run takes a second or two and makes one database query.
 
+Payment reminders for unpaid invoices run once a day. Add this as another single line (09:00 IST = 03:30 UTC):
+
+```
+30 3 * * * cd /var/www/stokogen_restaurant_backend/stokogen_restaurant_backend && /usr/bin/flock -n /tmp/stokogen_invoices.lock /var/www/stokogen_restaurant_backend/venv/bin/python manage.py send_invoice_reminders >> /var/log/stokogen_reminders.log 2>&1
+```
+
+- It emails the owner of each unpaid invoice on the `invoice_reminder_days` (default 3 days before, on, and 3 and 7 days after the due date), at most once a day per invoice (`last_reminder_on`).
+
 Check and test:
 
 ```bash
 sudo crontab -l
 python manage.py send_subscription_reminders --dry-run --any-hour
+python manage.py send_invoice_reminders --dry-run
 cat /var/log/stokogen_reminders.log
 ```
 

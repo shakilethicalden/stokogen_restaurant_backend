@@ -1,3 +1,4 @@
+from django.utils import timezone
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema
 from rest_framework import filters, generics, serializers, status, viewsets
@@ -16,6 +17,37 @@ from core.utils.viewsets import BaseModelViewSet, BaseReadOnlyViewSet
 from users_auth.models import BusinessModel, CouponModel, PlanLimitModel, PlanModel, SubscriptionModel, User
 from users_auth.permissions import IsSuperAdmin
 from users_auth.serializers import *
+from billing.models import AuditLog
+from billing.services import log_action
+
+
+def invoice_data(invoice, request):
+    from billing.serializers import InvoiceSerializer
+
+    return InvoiceSerializer(invoice, context={"request": request}).data if invoice else None
+
+
+class AuditedViewSetMixin:
+    """Logs create/update/delete of plans and coupons. Set audit_actions = (created, updated, deleted)."""
+    audit_actions = ()
+    audit_label = "name"
+
+    def _audit(self, action_code, instance, verb, pk=None):
+        label = getattr(instance, self.audit_label, None) or str(pk or instance.pk)
+        log_action(self.request.user, action_code, f"{instance.__class__.__name__.replace('Model', '')} {label} {verb}",
+                   target_type=instance.__class__.__name__, target_id=str(pk or instance.pk))
+
+    def perform_create(self, serializer):
+        self._audit(self.audit_actions[0], serializer.save(), "created")
+
+    def perform_update(self, serializer):
+        self._audit(self.audit_actions[1], serializer.save(), "updated")
+
+    def perform_destroy(self, instance):
+        pk = instance.pk
+        # Logged only once the delete succeeded (a plan with invoices or businesses cannot be deleted).
+        instance.delete()
+        self._audit(self.audit_actions[2], instance, "deleted", pk=pk)
 
 
 class SuperAdminRegisterView(generics.CreateAPIView):
@@ -27,6 +59,7 @@ class SuperAdminRegisterView(generics.CreateAPIView):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         user = serializer.save()
+        log_action(request.user, AuditLog.Action.SUPER_ADMIN_CREATED, f"Super admin {user.email} created", target=user)
         return Response(
             {
                 "message": "Super admin registered successfully.",
@@ -196,7 +229,8 @@ class MeView(generics.RetrieveAPIView):
         return Response({"user": self.get_serializer(self.get_object()).data})
 
 
-class PlanViewSet(BaseModelViewSet):
+class PlanViewSet(AuditedViewSetMixin, BaseModelViewSet):
+    audit_actions = (AuditLog.Action.PLAN_CREATED, AuditLog.Action.PLAN_UPDATED, AuditLog.Action.PLAN_DELETED)
     queryset = PlanModel.objects.prefetch_related("limits").order_by("plan_order_id")
     serializer_class = PlanSerializer
     pagination_class = BasePagination
@@ -252,7 +286,9 @@ class PlanLimitViewSet(BaseModelViewSet):
 
 
 
-class CouponViewSet(BaseModelViewSet):
+class CouponViewSet(AuditedViewSetMixin, BaseModelViewSet):
+    audit_actions = (AuditLog.Action.COUPON_CREATED, AuditLog.Action.COUPON_UPDATED, AuditLog.Action.COUPON_DELETED)
+    audit_label = "code"
     queryset = CouponModel.objects.prefetch_related("plans").select_related("created_by")
     serializer_class = CouponSerializer
     permission_classes = (IsAuthenticated, IsSuperAdmin)
@@ -297,7 +333,16 @@ class BusinessViewSet(BaseReadOnlyViewSet):
     def _save_profile(self, request, business, partial):
         serializer = BusinessUpdateSerializer(business, data=request.data, partial=partial, context={"request": request})
         serializer.is_valid(raise_exception=True)
+        was_active = business.is_active
         business = serializer.save()
+        if business.is_active != was_active:
+            # Suspending through the profile has no reason; POST /api/admin/businesses/{id}/suspend/ records one.
+            business.suspended_at = None if business.is_active else timezone.now()
+            business.suspension_reason = ""
+            business.save(update_fields=("suspended_at", "suspension_reason"))
+            code = AuditLog.Action.BUSINESS_REACTIVATED if business.is_active else AuditLog.Action.BUSINESS_SUSPENDED
+            log_action(request.user, code, f"{business.name} {'reactivated' if business.is_active else 'suspended'}",
+                       business=business, target=business)
         return api_response(
             success=True, message="Business updated successfully",
             data=BusinessSerializer(business, context={"request": request}).data,
@@ -361,6 +406,7 @@ class BusinessViewSet(BaseReadOnlyViewSet):
                     context={"request": request},
                 ).data,
                 "over_limit_usages": serializer.over_limit_usages,
+                "invoice": invoice_data(serializer.invoice, request),
             },
             status_code=status.HTTP_200_OK,
         )

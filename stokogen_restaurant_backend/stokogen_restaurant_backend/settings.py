@@ -43,6 +43,7 @@ INSTALLED_APPS = [
     "kitchen_management",
     "reports",
     "realtime",
+    "billing",
 ]
 
 MIDDLEWARE = [
@@ -203,6 +204,15 @@ SUBSCRIPTION_GRACE_DAYS = int(os.getenv("SUBSCRIPTION_GRACE_DAYS", "3"))
 SUBSCRIPTION_REMINDER_DAYS = [int(day) for day in os.getenv("SUBSCRIPTION_REMINDER_DAYS", "7,3,1").split(",")]
 # Local hour (0-23) in each business's own time zone when its reminder is sent. Run the command every hour.
 SUBSCRIPTION_REMINDER_HOUR = int(os.getenv("SUBSCRIPTION_REMINDER_HOUR", "9"))
+
+# Platform billing (what businesses pay Stokogen). Plan prices, invoices and income are in this currency.
+PLATFORM_CURRENCY = os.getenv("PLATFORM_CURRENCY", "INR")
+# Revenue and signup reports group days and months in this zone.
+PLATFORM_TIME_ZONE = os.getenv("PLATFORM_TIME_ZONE", "Asia/Kolkata")
+# Days a business has to pay an invoice. Super admins can change this and the next one in platform settings.
+INVOICE_DUE_DAYS = int(os.getenv("INVOICE_DUE_DAYS", "7"))
+# When send_invoice_reminders emails about an unpaid invoice: days before (+), on (0) and after (-) the due date.
+INVOICE_REMINDER_DAYS = [int(day) for day in os.getenv("INVOICE_REMINDER_DAYS", "3,0,-3,-7").split(",")]
 
 # Reservations hold their tables from this many minutes before the start time until the end.
 RESERVATION_HOLD_MINUTES = int(os.getenv("RESERVATION_HOLD_MINUTES", "30"))

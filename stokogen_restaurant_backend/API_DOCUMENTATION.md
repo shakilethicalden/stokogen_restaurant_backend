@@ -20,8 +20,13 @@ Interactive docs generated from the code: Swagger UI at `/api/docs/`, ReDoc at `
 - [Coupons](#coupons)
 - [Businesses](#businesses)
 - [Subscriptions](#subscriptions)
+- [Super Admin Dashboard](#super-admin-dashboard)
+- [Invoices and Payments](#invoices-and-payments)
+- [Business Billing](#business-billing)
+- [Platform Administration](#platform-administration)
+- [Announcements](#announcements)
 - [Branches](#branches)
-- [Tabcrles](#tables)
+- [Tables](#tables)
 - [Warehouses](#warehouses)
 - [Staff](#staff)
 - [Shifts](#shifts)
@@ -89,7 +94,7 @@ The authentication endpoints (`/api/auth/…`) return plain objects without the 
 | ------- | -------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
 | `400` | Validation failed                                                                      | Field errors: `{"email": ["A user with this email already exists."]}`, or `{"detail": "…"}`      |
 | `401` | Missing, invalid or expired token                                                      | `{"detail": "Authentication credentials were not provided."}`                                       |
-| `402` | The business subscription has expired or the business is suspended; only `GET` works | `{"detail": "Your subscription has expired. Data is read-only until the subscription is renewed."}` |
+| `402` | The business subscription has expired or the business is suspended; only `GET` works (an expired business can still use `/api/billing/` to renew) | `{"detail": "Your subscription has expired. Data is read-only until the subscription is renewed."}` |
 | `403` | Not allowed for this role, or the user must still change their temporary password      | `{"detail": "You must change your temporary password before using the API."}`                       |
 | `404` | Not found, or belongs to another business or branch                                    | `{"detail": "No BranchModel matches the given query."}`                                             |
 | `405` | Method not allowed for this endpoint                                                   | `{"detail": "…"}`                                                                                  |
@@ -99,7 +104,7 @@ The authentication endpoints (`/api/auth/…`) return plain objects without the 
 
 | Role               | Value                  | Can use                                                                                                                                                                                                                                                     |
 | ------------------ | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Super admin        | `SUPER_ADMIN`        | The platform: plans, plan limits, coupons, businesses, subscriptions, trials. Can read restaurant data but not change it.                                                                                                                                   |
+| Super admin        | `SUPER_ADMIN`        | The platform: plans, plan limits, coupons, businesses, subscriptions, trials, invoices and payments, income and customer dashboards, platform settings, announcements, audit log, other super admins. Can read restaurant data but not change it. See SUPER_ADMIN_GUIDE.md. |
 | Business admin     | `BUSINESS_ADMIN`     | Everything in their business, in every branch.                                                                                                                                                                                                              |
 | Manager            | `MANAGER`            | Everything in their branches (branch settings, tables, warehouses, menu, staff, shifts, attendance, orders, kitchen, inventory, reports). Not: creating or deleting branches, business profile, subscription, loyalty settings, or business admin accounts. |
 | Cashier            | `CASHIER`            | Orders, payments, customers, reservations, receipts of their branch. Reads tables, menu and loyalty settings.                                                                                                                                               |
@@ -214,7 +219,7 @@ Embedded as `branch_manager`, `warehouse_incharge` and `waiter`.
 
 ### Plan object
 
-`limit_value: null` (and `is_unlimited: true`) means no limit.
+`limit_value: null` (and `is_unlimited: true`) means no limit. `price` is in the platform currency given by `currency` (Indian Rupee, set by `PLATFORM_CURRENCY`), not in the business's own currency.
 
 ```json
 {
@@ -222,7 +227,8 @@ Embedded as `branch_manager`, `warehouse_incharge` and `waiter`.
   "name": "Business",
   "billing_cycle": "monthly",
   "description": "Business monthly plan",
-  "price": "79.99",
+  "price": "2499.00",
+  "currency": {"code": "INR", "name": "Indian Rupee", "symbol": "₹"},
   "plan_order_id": 2,
   "limits": [
     {
@@ -478,12 +484,20 @@ Returns a new access token and a new refresh token. The old refresh token stops 
 | `status`    | Meaning                                                                     | Access                        |
 | ------------- | --------------------------------------------------------------------------- | ----------------------------- |
 | `active`    | Before `end_date` (or no end date). `days_left` counts whole days left. | Full                          |
-| `grace`     | Up to 3 days after `end_date` (paid plans only). Show a renew warning.    | Full                          |
+| `grace`     | Up to `grace_days` (platform setting, default 3) after `end_date` (paid plans only). Show a renew warning. | Full                          |
 | `expired`   | Grace over, a free trial ended, or the subscription was deactivated.        | Read-only (`402` on writes) |
-| `suspended` | A super admin suspended the business.                                       | Read-only                     |
+| `suspended` | A super admin suspended the business. `suspension_reason` says why (or `null`). | Read-only                     |
 | `none`      | No subscription yet.                                                        | Full                          |
 
-`read_only: true` means `POST`, `PUT`, `PATCH` and `DELETE` return `402`, except the `/api/auth/` endpoints.
+`read_only: true` means `POST`, `PUT`, `PATCH` and `DELETE` return `402`, except the `/api/auth/` endpoints. An `expired` business can also still use [Business Billing](#business-billing) (`/api/billing/…`) to request and pay for a plan; a `suspended` one cannot.
+
+Every `subscription` object also has `"suspension_reason": null` (shortened out of the examples below), for example:
+
+```json
+{"status": "suspended", "plan_name": "Starter", "is_trial": false, "end_date": "2026-12-16T19:14:34.353429Z",
+ "grace_ends_at": "2026-12-21T19:14:34.353429Z", "days_left": 0, "read_only": true,
+ "suspension_reason": "Chargeback on invoice INV-2026-00002"}
+```
 
 **Response** `200`:
 
@@ -562,7 +576,9 @@ Password rules: at least 8 characters, not too common, not only digits, not simi
 
 Creates the business admin user, the business, and (with `plan_id`) its first subscription. A random temporary password is emailed to `email`; it is never returned. The user must change it after the first login.
 
-Errors `400`: duplicate email, business name, business email or phone; unknown plan; invalid coupon; `coupon_code` without `plan_id`; invalid `time_zone` or `currency`.
+With `plan_id`, the plan starts at once and an **unpaid invoice** is issued for it and emailed to the owner (see [Invoices and Payments](#invoices-and-payments)); a super admin records the payment when it arrives. The `Trail` plan cannot be chosen here.
+
+Errors `400`: duplicate email, business name, business email or phone; unknown plan; the `Trail` plan; invalid coupon; `coupon_code` without `plan_id`; invalid `time_zone` or `currency`.
 
 **Request:**
 
@@ -1635,7 +1651,7 @@ All fields marked PUT in the table above are required.
 
 `PATCH /api/businesses/{id}/` · **Who:** Super admin, business admin (own)
 
-Same fields as [Update My Business](#update-my-business-patch). Super admins use `is_active` to suspend or reactivate.
+Same fields as [Update My Business](#update-my-business-patch). Super admins can use `is_active` to suspend or reactivate, but [Suspend Business](#suspend-business) is preferred: it records a reason, shows it to the business and emails the owner.
 
 **Request:**
 
@@ -1697,16 +1713,22 @@ Same fields as [Update My Business](#update-my-business-patch). Super admins use
 
 `POST /api/businesses/{id}/change-subscription/` · **Who:** Super admin
 
-Starts a new subscription for the business and ends the previous one.
+Starts a new subscription for the business and ends the previous one, and issues an [invoice](#invoice-object) for it.
 
 - Same plan, not ended yet: the new period starts at the current `end_date` (renewal keeps the remaining days).
 - Another plan, or an expired subscription: the new period starts now and the old one ends now.
-- A renewal removes the read-only restriction immediately. `coupon_code` is optional.
+- A renewal removes the read-only restriction immediately. `coupon_code` is optional. The `Trail` plan is rejected (`400`); give it with [Grant Free Trial](#grant-free-trial).
+- `payment` is optional. Send it when the money has already been received: it is recorded on the invoice at once (`amount` defaults to the invoice total) and the owner gets a receipt email. Without it, the invoice stays `UNPAID`, is emailed to the owner, and you record the payment later with [Record Payment](#record-payment).
+- `payment.method`: `UPI`, `BANK_TRANSFER`, `CASH`, `CARD`, `CHEQUE` or `OTHER`. `reference` (UTR, cheque number…), `paid_at` and `note` are optional.
 
 **Request:**
 
 ```json
-{"plan_id": "e0340e59-eb62-4584-b4b9-46f15d83c8a3"}
+{
+  "plan_id": "417263a6-8980-4ebb-8575-8959097561e4",
+  "coupon_code": "DIWALI20",
+  "payment": {"method": "UPI", "reference": "UPI/431245678901"}
+}
 ```
 
 **Response** `200`:
@@ -1717,87 +1739,58 @@ Starts a new subscription for the business and ends the previous one.
   "message": "Business subscription changed successfully",
   "data": {
     "business": {
-      "id": "0ef8c2f8-0222-4845-ad73-772e92045d8f",
-      "name": "Demo Restaurant",
-      "contact_person": "Rahim Uddin",
-      "address": "42 Food Street, Dhaka",
-      "phone_number": "01700000001",
-      "email": "restaurant@example.com",
-      "website": "https://restaurant.example.com",
-      "logo": "http://testserver/media/business/logos/logo.png",
-      "time_zone": "Asia/Dhaka",
-      "currency": "BDT",
-      "currency_symbol": "৳",
-      "subscription": {
-        "id": "1e987852-a311-41cf-bee8-51ba06b36ddf",
-        "user": {
-          "id": "2e0cffca-c05a-47b7-8274-dab4e8f3236e",
-          "username": "owner@example.com",
-          "email": "owner@example.com",
-          "role": "BUSINESS_ADMIN"
-        },
-        "plan": {"id": "e0340e59-eb62-4584-b4b9-46f15d83c8a3", "name": "Business", "…": "Plan object"},
-        "coupon": null,
-        "original_price": "79.99",
-        "discount_amount": "0.00",
-        "final_price": "79.99",
-        "start_date": "2026-10-21T22:46:22.741362Z",
-        "end_date": "2026-12-20T22:46:18.301378Z",
-        "is_active": true,
-        "is_trial": false,
-        "granted_by": null
-      },
+      "id": "9e71fd2a-bf30-4f7f-8c37-b451e476e68f",
+      "name": "Spice Route",
+      "subscription": {"id": "eeb9ae5a-0e92-4942-8524-dd190eb40f2b", "…": "same as new_subscription"},
       "subscription_status": "active",
-      "joined_date": "2026-10-21T22:46:18.302473Z",
-      "is_active": true,
-      "created_by": {
-        "id": "2e0cffca-c05a-47b7-8274-dab4e8f3236e",
-        "username": "owner@example.com",
-        "email": "owner@example.com",
-        "role": "BUSINESS_ADMIN"
-      },
-      "created_at": "2026-10-21T22:46:18.302485Z",
-      "updated_at": "2026-10-21T22:46:22.741638Z"
+      "…": "same fields as the Get Business response"
     },
-    "previous_subscription": {
-      "id": "03e86077-f44c-420d-a32b-45f759380723",
-      "user": {
-        "id": "2e0cffca-c05a-47b7-8274-dab4e8f3236e",
-        "username": "owner@example.com",
-        "email": "owner@example.com",
-        "role": "BUSINESS_ADMIN"
-      },
-      "plan": {"id": "e0340e59-eb62-4584-b4b9-46f15d83c8a3", "name": "Business", "…": "Plan object"},
-      "coupon": {"id": "7174fd06-987e-4746-990a-39fbbf872e65", "code": "SAVE10", "…": "Coupon object"},
-      "original_price": "79.99",
-      "discount_amount": "8.00",
-      "final_price": "71.99",
-      "start_date": "2026-10-21T22:46:18.301641Z",
-      "end_date": "2026-11-20T22:46:18.301378Z",
-      "is_active": false,
-      "is_trial": false,
-      "granted_by": null
-    },
+    "previous_subscription": null,
     "new_subscription": {
-      "id": "1e987852-a311-41cf-bee8-51ba06b36ddf",
+      "id": "eeb9ae5a-0e92-4942-8524-dd190eb40f2b",
       "user": {
-        "id": "2e0cffca-c05a-47b7-8274-dab4e8f3236e",
-        "username": "owner@example.com",
-        "email": "owner@example.com",
+        "id": "63c72af4-6f0c-47d5-a5c7-20b77244e15f",
+        "username": "owner@spiceroute.in",
+        "email": "owner@spiceroute.in",
         "role": "BUSINESS_ADMIN"
       },
-      "plan": {"id": "e0340e59-eb62-4584-b4b9-46f15d83c8a3", "name": "Business", "…": "Plan object"},
-      "coupon": null,
-      "original_price": "79.99",
-      "discount_amount": "0.00",
-      "final_price": "79.99",
-      "start_date": "2026-10-21T22:46:22.741362Z",
-      "end_date": "2026-12-20T22:46:18.301378Z",
+      "plan": {"id": "417263a6-8980-4ebb-8575-8959097561e4", "name": "Starter", "…": "Plan object"},
+      "coupon": {"id": "212c3027-2dc6-4668-ae4f-a0992f9354f6", "code": "DIWALI20", "…": "Coupon object"},
+      "original_price": "999.00",
+      "discount_amount": "199.80",
+      "final_price": "799.20",
+      "start_date": "2026-11-16T19:14:33.503320Z",
+      "end_date": "2026-12-16T19:14:33.501530Z",
       "is_active": true,
       "is_trial": false,
       "granted_by": null
     },
-    "over_limit_usages": []
+    "over_limit_usages": [],
+    "invoice": {
+      "id": "a9bd0e54-eaab-4c34-8ee5-e9f906b34004",
+      "number": "INV-2026-00001",
+      "kind": "SUBSCRIPTION",
+      "status": "PAID",
+      "coupon_code": "DIWALI20",
+      "original_amount": "999.00",
+      "discount_amount": "199.80",
+      "total_amount": "799.20",
+      "amount_paid": "799.20",
+      "balance_due": "0.00",
+      "payments": [
+        {
+          "id": "d923c175-34fd-4fc5-a721-0472f1d2363c",
+          "kind": "PAYMENT",
+          "amount": "799.20",
+          "method": "UPI",
+          "method_display": "UPI",
+          "reference": "UPI/431245678901",
+          "paid_at": "2026-11-16T19:14:33.515466Z",
+          "note": ""
+        }
+      ],
+      "…": "Invoice object"
+    }
   }
 }
 ```
@@ -1808,8 +1801,10 @@ Starts a new subscription for the business and ends the previous one.
 
 Gives the business a plan for free (`is_trial: true`, price `0.00`). Businesses cannot start a trial themselves. The owner is emailed.
 
-- `days`: 1–90, default 14.
+- `days`: 1 to `trial_max_days` (default 90); without it, `trial_default_days` (default 14). Both are [platform settings](#platform-settings).
+- Any plan can be given as a trial, including `Trail`. No invoice is created.
 - Not allowed while the business has an active paid subscription (`400`).
+- To add days without restarting the trial, use [Extend Subscription](#extend-subscription).
 - Granting again replaces the running trial (use it to extend or shorten).
 - A trial has no grace period: when it ends the business is `expired` (read-only) at once.
 - Convert to paid with [Change Business Subscription](#change-business-subscription); the same plan adds the paid period after the trial.
@@ -2052,6 +2047,994 @@ Every limit code with what is used. `limit` and `remaining` are `null` when unli
           "granted_by": null
         }
       ]
+    }
+  ]
+}
+```
+
+## Super Admin Dashboard
+
+Income and customer-health numbers for the whole platform. **Who:** Super admin only. For definitions and how to read each number, see SUPER_ADMIN_GUIDE.md.
+
+- Money is in the platform currency (`INR`, from `PLATFORM_CURRENCY`). Each response includes `currency`.
+- **Income** is money actually received: payments minus refunds, counted on the date they were received. It is not the same as subscriptions sold.
+- Dates and months are in the platform time zone (`Asia/Kolkata`, from `PLATFORM_TIME_ZONE`).
+
+Query parameters shared by these endpoints:
+
+| Parameter                 | Default                         | Meaning                                                         |
+| ------------------------- | ------------------------------- | --------------------------------------------------------------- |
+| `date_from`, `date_to` | The 1st of this month to today  | `YYYY-MM-DD`; send both or neither; at most 731 days            |
+| `months`                | `12`                          | Length of the monthly series (1–36), ending with `date_to`'s month |
+| `renewal_days`          | `30`                          | Revenue only: how far ahead to look for renewals (1–365)       |
+
+### Revenue
+
+`GET /api/admin/revenue/?date_from=2026-11-01&date_to=2026-11-17` · **Who:** Super admin
+
+| Field                  | Meaning                                                                                                   |
+| ---------------------- | --------------------------------------------------------------------------------------------------------- |
+| `income`             | Received in the period: `gross` payments, `refunds`, `net` = gross − refunds, `payments_count`          |
+| `previous_period`    | The same for the same number of days just before; `growth_percent` compares the two (`null` if the previous `net` was 0) |
+| `all_time`           | Every payment ever                                                                                        |
+| `mrr`                | Monthly recurring revenue now: current paid subscriptions of active businesses that have not ended; a yearly price counts 1/12 |
+| `arr`                | `mrr` × 12                                                                                                |
+| `paying_businesses`, `arpa` | Businesses counted in MRR, and MRR per business                                                    |
+| `outstanding`        | Open invoices: what is still owed, and how much of it is past the due date                               |
+| `upcoming_renewals`  | Paid subscriptions ending within `renewal_days`, at today's plan price (first 20 in `items`)             |
+| `discounts`          | Coupon discounts on invoices issued in the period, and the top 5 coupons                                  |
+| `by_plan`, `by_method` | Net income in the period per plan and per payment method                                               |
+| `monthly`            | Gross, refunds and net per month                                                                          |
+
+**Response** `200`:
+
+```json
+{
+  "success": true,
+  "message": "Data retrieved successfully",
+  "data": {
+    "currency": {"code": "INR", "name": "Indian Rupee", "symbol": "₹"},
+    "period": {"date_from": "2026-11-01", "date_to": "2026-11-17"},
+    "income": {"gross": "28288.20", "refunds": "990.00", "net": "27298.20", "payments_count": 4},
+    "previous_period": {"date_from": "2026-10-15", "date_to": "2026-10-31", "gross": "0.00", "refunds": "0.00", "net": "0.00", "payments_count": 0},
+    "growth_percent": null,
+    "all_time": {"gross": "28288.20", "refunds": "990.00", "net": "27298.20", "payments_count": 4},
+    "mrr": "3498.00",
+    "arr": "41976.00",
+    "paying_businesses": 2,
+    "arpa": "1749.00",
+    "outstanding": {"amount": "0.00", "invoices": 0, "overdue_amount": "0.00", "overdue_invoices": 0},
+    "upcoming_renewals": {
+      "days": 30,
+      "count": 2,
+      "expected_amount": "3498.00",
+      "items": [
+        {
+          "business_id": "9e71fd2a-bf30-4f7f-8c37-b451e476e68f",
+          "business_name": "Spice Route",
+          "plan_name": "Business",
+          "billing_cycle": "monthly",
+          "end_date": "2026-12-16T19:14:34.290935Z",
+          "expected_amount": "2499.00"
+        }
+      ]
+    },
+    "discounts": {"total": "199.80", "invoices": 1, "top_coupons": [{"code": "DIWALI20", "uses": 1, "discount": "199.80"}]},
+    "by_plan": [
+      {"plan_id": "387854d5-c1cb-42df-aa50-6f97cb745f17", "plan_name": "Business", "billing_cycle": "yearly", "net": "24000.00"}
+    ],
+    "by_method": [
+      {"method": "BANK_TRANSFER", "method_display": "Bank transfer (NEFT/IMPS/RTGS)", "net": "24000.00"},
+      {"method": "UPI", "method_display": "UPI", "net": "3298.20"}
+    ],
+    "monthly": [
+      {"month": "2026-10", "gross": "0.00", "refunds": "0.00", "net": "0.00"},
+      {"month": "2026-11", "gross": "28288.20", "refunds": "990.00", "net": "27298.20"}
+    ]
+  }
+}
+```
+
+(`items`, `by_plan` and `monthly` are shortened; `monthly` always has `months` entries.)
+
+### Export Payments (CSV)
+
+`GET /api/admin/revenue/export/?date_from=2026-11-01&date_to=2026-11-30` · **Who:** Super admin
+
+Every payment and refund received in the period as a CSV download (`Content-Type: text/csv`), oldest first, for accounting. Times are in the platform time zone. `Signed amount` is negative for refunds, so its sum is the net income.
+
+**Response** `200`:
+
+```text
+Date,Type,Invoice,Business,Plan,Method,Reference,Amount,Signed amount,Currency,Recorded by,Note
+2026-11-17 00:44,Payment,INV-2026-00001,Spice Route,Starter,UPI,UPI/431245678901,799.20,799.20,INR,admin@stokogen.com,
+2026-11-17 00:44,Payment,INV-2026-00002,Tandoor House,Business,Bank transfer (NEFT/IMPS/RTGS),NEFT N123456789,10000.00,10000.00,INR,admin@stokogen.com,First instalment
+2026-11-17 00:44,Refund,INV-2026-00002,Tandoor House,Business,Bank transfer (NEFT/IMPS/RTGS),NEFT R555,990.00,-990.00,INR,admin@stokogen.com,Goodwill for outage
+```
+
+### Customer Overview
+
+`GET /api/admin/overview/?date_from=2026-11-01&date_to=2026-11-17` · **Who:** Super admin
+
+| Field                 | Meaning                                                                                                    |
+| --------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `businesses`        | Businesses by subscription status now; `active` is split into `active_paid` and `trial`                  |
+| `signups`           | New businesses in the period, and per month                                                                |
+| `trials`            | Trials started in the period: how many later became paid (`converted`), are still running, and `conversion_rate` = converted ÷ finished trials (%) |
+| `churn`             | Businesses whose last paid subscription's grace period ended in the period without paying again; `churn_rate` = churned ÷ paying at the period start (%) |
+| `movements`         | Paid subscriptions started in the period: `new`, `renewals` (same plan), `upgrades` / `downgrades` (higher / lower monthly value than the previous paid plan), `switches`; with the MRR gained and lost |
+| `plan_distribution` | Businesses with full access now, per plan: paying and on a trial                                          |
+| `at_risk`           | Paid plans ending within 7 days, businesses in grace, and active businesses with no order for `inactive_days` (14) |
+| `upsell`            | Paying businesses using 80% or more of a plan limit (first 20)                                             |
+
+**Response** `200`:
+
+```json
+{
+  "success": true,
+  "message": "Data retrieved successfully",
+  "data": {
+    "period": {"date_from": "2026-11-01", "date_to": "2026-11-17"},
+    "businesses": {"total": 2, "active_paid": 2, "trial": 0, "grace": 0, "expired": 0, "suspended": 0, "no_subscription": 0},
+    "signups": {"in_period": 2, "monthly": [{"month": "2026-10", "count": 0}, {"month": "2026-11", "count": 2}]},
+    "trials": {"started": 0, "converted": 0, "still_running": 0, "conversion_rate": null},
+    "churn": {"paying_at_start": 0, "churned": 0, "churned_mrr": "0.00", "churn_rate": null},
+    "movements": {"new": 2, "renewals": 0, "upgrades": 1, "downgrades": 1, "switches": 0, "expansion_mrr": "1699.80", "contraction_mrr": "1083.50"},
+    "plan_distribution": [
+      {"plan_id": "417263a6-8980-4ebb-8575-8959097561e4", "plan_name": "Starter", "billing_cycle": "monthly", "paying": 1, "trial": 0},
+      {"plan_id": "f2751ebe-1b67-4462-9251-f2751e45c71c", "plan_name": "Business", "billing_cycle": "monthly", "paying": 1, "trial": 0}
+    ],
+    "at_risk": {"expiring_soon": [], "in_grace": [], "inactive": [], "inactive_days": 14},
+    "upsell": []
+  }
+}
+```
+
+List rows look like this:
+
+```json
+{"business_id": "9e71fd2a-bf30-4f7f-8c37-b451e476e68f", "business_name": "Spice Route", "plan_name": "Starter", "end_date": "2026-11-20T10:00:00Z"}
+```
+
+`in_grace` rows add `grace_ends_at`, `inactive` rows have `last_order_at` (or `null`), and `upsell` rows have `plan_name` and `limits`: `[{"code": "branches", "label": "Branches", "used": 2, "limit": 2}]`.
+
+### Business Insights
+
+`GET /api/admin/businesses/{id}/insights/` · **Who:** Super admin
+
+Everything about one business on one screen: owner, subscription state, plan usage, billing totals, activity and the latest audit entries.
+
+**Response** `200`:
+
+```json
+{
+  "success": true,
+  "message": "Data retrieved successfully",
+  "data": {
+    "business": {
+      "id": "9e71fd2a-bf30-4f7f-8c37-b451e476e68f",
+      "name": "Spice Route",
+      "email": "hello@spiceroute.in",
+      "phone_number": "9845000001",
+      "is_active": true,
+      "suspension_reason": null,
+      "suspended_at": null,
+      "joined_date": "2026-11-16T19:14:31.939185Z",
+      "currency": "INR"
+    },
+    "owner": {"id": "63c72af4-6f0c-47d5-a5c7-20b77244e15f", "email": "owner@spiceroute.in", "last_login": null, "must_change_password": false},
+    "subscription": {
+      "status": "active",
+      "plan_name": "Business",
+      "is_trial": false,
+      "end_date": "2026-12-16T19:14:34.290935Z",
+      "grace_ends_at": "2026-12-21T19:14:34.290935Z",
+      "days_left": 29,
+      "read_only": false,
+      "suspension_reason": null,
+      "plan_id": "f2751ebe-1b67-4462-9251-f2751e45c71c",
+      "billing_cycle": "monthly",
+      "mrr": "2499.00"
+    },
+    "usage": [
+      {"code": "branches", "label": "Branches", "period": "total", "used": 1, "limit": null, "remaining": null, "reached": false}
+    ],
+    "billing": {
+      "currency": {"code": "INR", "name": "Indian Rupee", "symbol": "₹"},
+      "total_billed": "3298.20",
+      "total_paid": "3298.20",
+      "outstanding": "0.00",
+      "last_payment": {"amount": "2499.00", "method": "UPI", "paid_at": "2026-11-16T19:14:34.287784Z", "invoice_number": "INV-2026-00003"},
+      "trials_granted": 0,
+      "recent_invoices": [
+        {
+          "id": "5fccf209-dda6-4833-9c1c-473a56848e1c",
+          "number": "INV-2026-00003",
+          "status": "PAID",
+          "total_amount": "2499.00",
+          "balance_due": "0.00",
+          "issued_at": "2026-11-16T19:14:34.219136Z",
+          "due_date": "2026-11-24"
+        }
+      ]
+    },
+    "activity": {"branches": 1, "staff": 0, "customers": 0, "orders_total": 0, "orders_last_30_days": 0, "last_order_at": null},
+    "recent_activity": [
+      {"action": "PAYMENT_RECORDED", "summary": "Recorded 2499.00 INR for INV-2026-00003", "actor_email": "admin@stokogen.com", "created_at": "2026-11-16T19:14:34.289012Z"}
+    ]
+  }
+}
+```
+
+`usage` has one row per limit type, like [Plan Usage](#plan-usage). `total_billed` and `total_paid` leave out void invoices; `total_paid` is after refunds.
+
+## Invoices and Payments
+
+What businesses owe Stokogen and what they have paid. There is no payment gateway: businesses pay by UPI, bank transfer, cash and so on, and a super admin records each payment here. Income in the [dashboard](#super-admin-dashboard) comes only from these records.
+
+How invoices are created:
+
+| When                                                                              | `kind`           | Subscription                                   |
+| --------------------------------------------------------------------------------- | ---------------- | ---------------------------------------------- |
+| [Change Business Subscription](#change-business-subscription)                     | `SUBSCRIPTION` | Starts at once; the invoice can be paid later  |
+| [Register Business Admin](#register-business-admin) with `plan_id`              | `SUBSCRIPTION` | Starts at once; the invoice can be paid later  |
+| [Request a Plan](#request-a-plan) by the business                                 | `PLAN_REQUEST` | Starts **when the invoice is fully paid**      |
+
+Free trials create no invoice. Invoices are numbered `INV-<year>-<5 digits>` across the platform. The due date is `invoice_due_days` after issue (platform setting, default 7). An invoice with a total of `0.00` (e.g. a 100% coupon) is `PAID` at once.
+
+| `status`          | Meaning                                                                          |
+| ------------------- | -------------------------------------------------------------------------------- |
+| `UNPAID`          | Nothing paid yet                                                                 |
+| `PARTIALLY_PAID`  | Some paid; `balance_due` is the rest                                           |
+| `PAID`            | Fully paid. A partial refund keeps it `PAID` (refunds lower income, they do not create a debt) |
+| `REFUNDED`        | Everything paid was refunded                                                     |
+| `VOID`            | Cancelled before any payment (a mistake, or a cancelled or rejected plan request) |
+
+Owners get emails when an invoice is issued, when a payment or refund is recorded, and as payment reminders (see `send_invoice_reminders` in SUPER_ADMIN_GUIDE.md). Super admins get an email for every new plan request.
+
+### Invoice object
+
+`amount_paid` and `amount_refunded` are totals of the payment rows; `net_paid` = paid − refunded; `balance_due` = total − paid (0 for `VOID` and `REFUNDED`). `is_overdue` is true for an open invoice past its `due_date`. `payments` lists payments and refunds, newest first. `period_start`/`period_end` are the billed subscription period (`null` for a plan request until it is paid).
+
+```json
+{
+  "id": "0363ec7b-ae41-4caf-b207-f6962dfa0e4e",
+  "number": "INV-2026-00002",
+  "kind": "SUBSCRIPTION",
+  "status": "PAID",
+  "business": {"id": "6a79626e-d606-40e2-a965-66b287c15495", "name": "Tandoor House", "email": "hello@tandoorhouse.in", "owner_email": "owner@tandoorhouse.in"},
+  "plan": {"id": "387854d5-c1cb-42df-aa50-6f97cb745f17", "name": "Business", "billing_cycle": "yearly"},
+  "coupon_code": null,
+  "subscription_id": "d184e260-9b39-44d8-a419-b384926552e6",
+  "billing_cycle": "yearly",
+  "period_start": "2026-11-16T19:14:34.028446Z",
+  "period_end": "2027-11-16T19:14:34.028446Z",
+  "original_amount": "24990.00",
+  "discount_amount": "0.00",
+  "total_amount": "24990.00",
+  "amount_paid": "24990.00",
+  "amount_refunded": "990.00",
+  "net_paid": "24000.00",
+  "balance_due": "0.00",
+  "currency": "INR",
+  "currency_symbol": "₹",
+  "issued_at": "2026-11-16T19:14:34.030222Z",
+  "due_date": "2026-11-24",
+  "is_overdue": false,
+  "paid_at": "2026-11-16T19:14:34.088624Z",
+  "note": "",
+  "void_reason": "",
+  "payments": [
+    {
+      "id": "a1dfee2a-2a44-44f5-b7c0-9972ab4a987a",
+      "kind": "REFUND",
+      "amount": "990.00",
+      "method": "BANK_TRANSFER",
+      "method_display": "Bank transfer (NEFT/IMPS/RTGS)",
+      "reference": "NEFT R555",
+      "paid_at": "2026-11-16T19:14:34.115249Z",
+      "note": "Goodwill for outage"
+    },
+    {
+      "id": "dd62b109-7eb6-4fdb-bdbf-920264b8d1b5",
+      "kind": "PAYMENT",
+      "amount": "14990.00",
+      "method": "BANK_TRANSFER",
+      "method_display": "Bank transfer (NEFT/IMPS/RTGS)",
+      "reference": "NEFT N123456799",
+      "paid_at": "2026-11-16T19:14:34.088624Z",
+      "note": ""
+    },
+    {
+      "id": "1498431a-7052-4a4d-9879-238c716aef22",
+      "kind": "PAYMENT",
+      "amount": "10000.00",
+      "method": "BANK_TRANSFER",
+      "method_display": "Bank transfer (NEFT/IMPS/RTGS)",
+      "reference": "NEFT N123456789",
+      "paid_at": "2026-11-16T19:14:34.059870Z",
+      "note": "First instalment"
+    }
+  ],
+  "created_by": {"id": "9ad63775-3b7b-4ed5-8ad4-325b421d113a", "email": "admin@stokogen.com"},
+  "created_at": "2026-11-16T19:14:34.032114Z",
+  "updated_at": "2026-11-16T19:14:34.116479Z"
+}
+```
+
+Payment methods: `UPI`, `BANK_TRANSFER` (NEFT/IMPS/RTGS), `CASH`, `CARD`, `CHEQUE`, `OTHER`.
+
+### List Invoices
+
+`GET /api/admin/invoices/` · **Who:** Super admin
+
+Paginated [invoice objects](#invoice-object), newest first.
+
+| Parameter                 | Meaning                                                                   |
+| ------------------------- | ------------------------------------------------------------------------- |
+| `status`                | One or more, comma-separated: `UNPAID,PARTIALLY_PAID` (`400` for unknown) |
+| `kind`                  | `SUBSCRIPTION` or `PLAN_REQUEST`                                      |
+| `business_id`           | One business                                                              |
+| `overdue=true`          | Open invoices past their due date                                         |
+| `date_from`, `date_to` | Issued in this range (platform time zone)                                 |
+| `search`                | Invoice number, business name or owner email                             |
+| `ordering`              | `issued_at`, `due_date`, `total_amount`, `number` (prefix `-` for descending) |
+
+Plan requests waiting for payment: `?kind=PLAN_REQUEST&status=UNPAID`.
+
+**Response** `200`:
+
+```json
+{
+  "success": true,
+  "message": "Data retrieved successfully",
+  "count": 5,
+  "total_pages": 5,
+  "current_page": 1,
+  "next": "http://testserver/api/admin/invoices/?page=2&page_size=1",
+  "previous": null,
+  "data": [{"id": "6c19161c-ca7b-4119-9a95-6f695a6d71ed", "number": "INV-2026-00005", "…": "Invoice object"}]
+}
+```
+
+### Get Invoice
+
+`GET /api/admin/invoices/{id}/` · **Who:** Super admin
+
+**Response** `200`: `{"success": true, "message": "Data retrieved successfully", "data": {…Invoice object…}}`
+
+### Record Payment
+
+`POST /api/admin/invoices/{id}/payments/` · **Who:** Super admin
+
+Records money received for an `UNPAID` or `PARTIALLY_PAID` invoice. Several payments can make up one invoice. When a `PLAN_REQUEST` invoice becomes fully paid, its subscription starts automatically (the response then has `subscription_id` and the period). The owner gets a receipt email.
+
+| Field         | Required | Notes                                                       |
+| ------------- | -------- | ----------------------------------------------------------- |
+| `method`    | Yes      | See payment methods above                                   |
+| `amount`    | No       | Default: the whole `balance_due`. Cannot be more than it. |
+| `reference` | No       | UTR, UPI reference, cheque number… (max 100)               |
+| `paid_at`   | No       | When it was received (default now; not in the future)      |
+| `note`      | No       |                                                             |
+
+Errors `400`: amount more than the balance; the invoice is `PAID`, `VOID` or `REFUNDED`.
+
+**Request:**
+
+```json
+{"amount": "10000.00", "method": "BANK_TRANSFER", "reference": "NEFT N123456789", "note": "First instalment"}
+```
+
+**Response** `201`:
+
+```json
+{
+  "success": true,
+  "message": "Payment recorded",
+  "data": {
+    "id": "0363ec7b-ae41-4caf-b207-f6962dfa0e4e",
+    "number": "INV-2026-00002",
+    "status": "PARTIALLY_PAID",
+    "total_amount": "24990.00",
+    "amount_paid": "10000.00",
+    "balance_due": "14990.00",
+    "…": "Invoice object"
+  }
+}
+```
+
+Paying a plan request (`{"method": "UPI", "reference": "UPI/431245679999"}`) returns:
+
+```json
+{
+  "success": true,
+  "message": "Payment recorded",
+  "data": {
+    "id": "5fccf209-dda6-4833-9c1c-473a56848e1c",
+    "number": "INV-2026-00003",
+    "kind": "PLAN_REQUEST",
+    "status": "PAID",
+    "subscription_id": "9fc25b64-7a4a-4f01-8d43-51dc0b3b4c64",
+    "period_start": "2026-11-16T19:14:34.290935Z",
+    "period_end": "2026-12-16T19:14:34.290935Z",
+    "amount_paid": "2499.00",
+    "balance_due": "0.00",
+    "…": "Invoice object"
+  }
+}
+```
+
+### Record Refund
+
+`POST /api/admin/invoices/{id}/refunds/` · **Who:** Super admin
+
+Records money given back. `amount` defaults to everything paid and cannot be more. Refunding everything makes the invoice `REFUNDED`; a partial refund keeps it `PAID`. `end_subscription: true` also ends the invoice's subscription now (the business becomes `expired`). The owner is emailed.
+
+**Request:**
+
+```json
+{"amount": "990.00", "method": "BANK_TRANSFER", "reference": "NEFT R555", "note": "Goodwill for outage", "end_subscription": false}
+```
+
+**Response** `201`:
+
+```json
+{
+  "success": true,
+  "message": "Refund recorded",
+  "data": {"id": "0363ec7b-ae41-4caf-b207-f6962dfa0e4e", "status": "PAID", "amount_paid": "24990.00", "amount_refunded": "990.00", "net_paid": "24000.00", "…": "Invoice object"}
+}
+```
+
+### Void Invoice
+
+`POST /api/admin/invoices/{id}/void/` · **Who:** Super admin
+
+Cancels an `UNPAID` invoice with no payments (`400` otherwise: refund the payments instead). Voiding does **not** change the subscription; to fix a wrong plan, change the subscription again. Voiding a plan request rejects it.
+
+**Request:**
+
+```json
+{"reason": "Wrong plan selected"}
+```
+
+**Response** `200`:
+
+```json
+{
+  "success": true,
+  "message": "Invoice voided",
+  "data": {"id": "6c19161c-ca7b-4119-9a95-6f695a6d71ed", "number": "INV-2026-00005", "status": "VOID", "balance_due": "0.00", "void_reason": "Wrong plan selected", "…": "Invoice object"}
+}
+```
+
+### Email Invoice
+
+`POST /api/admin/invoices/{id}/send/` · **Who:** Super admin
+
+Emails an open invoice to the business owner again. `400` if it is not open or the owner has no email.
+
+**Response** `200`:
+
+```json
+{"success": true, "message": "Invoice emailed", "data": {"sent_to": "owner@spiceroute.in"}}
+```
+
+### Print Invoice
+
+`GET /api/admin/invoices/{id}/print/` · **Who:** Super admin
+
+A branded, printable HTML invoice (`text/html`) with the company details and payment instructions from [platform settings](#platform-settings). Open it in a new tab (fetch with the `Authorization` header, then show the HTML); it has a "Print or save as PDF" button.
+
+### List Payments
+
+`GET /api/admin/payments/` · **Who:** Super admin
+
+Every payment and refund on the platform, newest first. Filters: `kind` (`PAYMENT` or `REFUND`), `method`, `business_id`, `date_from`/`date_to` (received), `search` (reference, invoice number, business name), `ordering` (`paid_at`, `amount`).
+
+**Response** `200`:
+
+```json
+{
+  "success": true,
+  "message": "Data retrieved successfully",
+  "count": 5,
+  "total_pages": 5,
+  "current_page": 1,
+  "next": "http://testserver/api/admin/payments/?page=2&page_size=1",
+  "previous": null,
+  "data": [
+    {
+      "id": "311786d8-29e1-428a-a4e8-fb7006578f4e",
+      "invoice_id": "5fccf209-dda6-4833-9c1c-473a56848e1c",
+      "invoice_number": "INV-2026-00003",
+      "business": {"id": "9e71fd2a-bf30-4f7f-8c37-b451e476e68f", "name": "Spice Route", "email": "hello@spiceroute.in", "owner_email": "owner@spiceroute.in"},
+      "kind": "PAYMENT",
+      "amount": "2499.00",
+      "method": "UPI",
+      "method_display": "UPI",
+      "reference": "UPI/431245679999",
+      "paid_at": "2026-11-16T19:14:34.287784Z",
+      "note": "",
+      "recorded_by": {"id": "9ad63775-3b7b-4ed5-8ad4-325b421d113a", "email": "admin@stokogen.com"},
+      "created_at": "2026-11-16T19:14:34.287992Z"
+    }
+  ]
+}
+```
+
+## Business Billing
+
+The business admin's side of billing: their invoices, requesting a plan (new, renewal, upgrade or downgrade), and how to pay. **Who:** Business admin only (staff get `403`). These endpoints keep working when the business is `expired`, so it can renew; not when it is `suspended`.
+
+Flow: the business [requests a plan](#request-a-plan) → gets an invoice by email with the payment instructions → pays by UPI or bank transfer → a super admin [records the payment](#record-payment) → the plan starts and the owner gets a confirmation email.
+
+### My Invoices
+
+`GET /api/billing/invoices/` · **Who:** Business admin
+
+The business's [invoices](#invoice-object), newest first. Filter with `status` (comma-separated).
+
+**Response** `200`: paginated, like [List Invoices](#list-invoices).
+
+### Get My Invoice
+
+`GET /api/billing/invoices/{id}/` · **Who:** Business admin
+
+**Response** `200`: `{"success": true, "message": "Data retrieved successfully", "data": {…Invoice object…}}`
+
+### Print My Invoice
+
+`GET /api/billing/invoices/{id}/print/` · **Who:** Business admin
+
+Same printable HTML as [Print Invoice](#print-invoice).
+
+### Request a Plan
+
+`POST /api/billing/plan-requests/` · **Who:** Business admin
+
+Creates a `PLAN_REQUEST` invoice. Nothing changes until it is fully paid; then the subscription starts like [Change Business Subscription](#change-business-subscription) (same plan, not ended: added after the current end date). The owner gets the invoice by email and super admins are notified. With a 100% coupon the plan starts at once.
+
+Errors `400`: the `Trail` plan; an open plan request already exists (pay or cancel it first); unknown or unavailable coupon.
+
+**Request:**
+
+```json
+{"plan_id": "f2751ebe-1b67-4462-9251-f2751e45c71c", "coupon_code": ""}
+```
+
+**Response** `201`:
+
+```json
+{
+  "success": true,
+  "message": "Plan requested",
+  "data": {
+    "id": "5fccf209-dda6-4833-9c1c-473a56848e1c",
+    "number": "INV-2026-00003",
+    "kind": "PLAN_REQUEST",
+    "status": "UNPAID",
+    "total_amount": "2499.00",
+    "balance_due": "2499.00",
+    "due_date": "2026-11-24",
+    "subscription_id": null,
+    "…": "Invoice object"
+  }
+}
+```
+
+Second request while one is open, `400`:
+
+```json
+{"plan_id": ["You already have an open plan request. Pay or cancel it first."]}
+```
+
+### Cancel Plan Request
+
+`POST /api/billing/invoices/{id}/cancel/` · **Who:** Business admin
+
+Cancels an unpaid plan request (it becomes `VOID`). Other invoices cannot be cancelled here (`400`).
+
+**Response** `200`:
+
+```json
+{
+  "success": true,
+  "message": "Plan request cancelled",
+  "data": {"id": "46b18d17-2adf-438f-8173-717dc41d4f12", "number": "INV-2026-00004", "kind": "PLAN_REQUEST", "status": "VOID", "void_reason": "Cancelled by the business.", "…": "Invoice object"}
+}
+```
+
+### Payment Information
+
+`GET /api/billing/payment-info/` · **Who:** Business admin
+
+How to pay Stokogen, from [platform settings](#platform-settings). Show `payment_instructions` (keep its line breaks) next to unpaid invoices.
+
+**Response** `200`:
+
+```json
+{
+  "success": true,
+  "message": "Data retrieved successfully",
+  "data": {
+    "currency": {"code": "INR", "name": "Indian Rupee", "symbol": "₹"},
+    "company_name": "Stokogen Technologies Pvt Ltd",
+    "company_address": "Koramangala, Bengaluru 560034",
+    "company_email": "billing@stokogen.com",
+    "company_phone": "+91 80 4000 0000",
+    "tax_id": "29ABCDE1234F1Z5",
+    "payment_instructions": "UPI: stokogen@icici\nBank: ICICI Bank, A/C 001234567890, IFSC ICIC0000012",
+    "invoice_due_days": 7
+  }
+}
+```
+
+## Platform Administration
+
+Super admin tools for accounts, settings, the audit log and other super admins. **Who:** Super admin only. Every action here (and plan, coupon, trial, subscription, invoice and payment changes) is written to the [audit log](#list-audit-log).
+
+### Extend Subscription
+
+`POST /api/admin/businesses/{id}/extend/` · **Who:** Super admin
+
+Adds free days to the business's current subscription or trial, e.g. to make up for an outage. No invoice. If it has already ended, the days count from now. The owner is emailed. `400` if the business has no current subscription.
+
+**Request:**
+
+```json
+{"days": 7, "reason": "Compensation for the 10 Nov outage"}
+```
+
+`days`: 1–365. `reason` is optional and included in the email.
+
+**Response** `200`:
+
+```json
+{
+  "success": true,
+  "message": "Added 7 days",
+  "data": {
+    "subscription_id": "9fc25b64-7a4a-4f01-8d43-51dc0b3b4c64",
+    "old_end_date": "2026-12-16T19:14:34.290935Z",
+    "end_date": "2026-12-23T19:14:34.290935Z",
+    "days_added": 7
+  }
+}
+```
+
+### Suspend Business
+
+`POST /api/admin/businesses/{id}/suspend/` · **Who:** Super admin
+
+Makes the business read-only with a reason. The reason is shown to the business (`subscription.suspension_reason` in [Current User](#current-user) and in `402` messages) and emailed to the owner. `400` if already suspended.
+
+**Request:**
+
+```json
+{"reason": "Chargeback on invoice INV-2026-00002"}
+```
+
+**Response** `200`:
+
+```json
+{
+  "success": true,
+  "message": "Business suspended",
+  "data": {
+    "id": "6a79626e-d606-40e2-a965-66b287c15495",
+    "is_active": false,
+    "suspension_reason": "Chargeback on invoice INV-2026-00002",
+    "suspended_at": "2026-11-16T19:14:34.567496Z"
+  }
+}
+```
+
+A write by the suspended business then returns `402`:
+
+```json
+{"detail": "This business is suspended. Data is read-only; contact support. Reason: Chargeback on invoice INV-2026-00002"}
+```
+
+### Reactivate Business
+
+`POST /api/admin/businesses/{id}/reactivate/` · **Who:** Super admin
+
+Ends a suspension and clears the reason; the owner is emailed. `400` if not suspended.
+
+**Response** `200`:
+
+```json
+{"success": true, "message": "Business reactivated", "data": {"id": "6a79626e-d606-40e2-a965-66b287c15495", "is_active": true}}
+```
+
+### Resend Login Details
+
+`POST /api/admin/businesses/{id}/resend-login/` · **Who:** Super admin
+
+Gives the business owner a new temporary password and emails it (same email as at sign-up). Their old password and sessions stop working, and they must set a new password after signing in. `400` if the owner has no email.
+
+**Response** `200`:
+
+```json
+{"success": true, "message": "Login details sent", "data": {"sent_to": "owner@tandoorhouse.in"}}
+```
+
+### Platform Settings
+
+`GET /api/admin/settings/` · **Who:** Super admin
+
+Each number is either set here or `null`/`""` meaning "use the server default" from `.env`. `effective` shows the values actually used.
+
+| Field                      | Server default (`.env`)               | Used for                                                      |
+| -------------------------- | --------------------------------------- | ------------------------------------------------------------- |
+| `trial_default_days`     | `TRIAL_DEFAULT_DAYS` (14)             | [Grant Free Trial](#grant-free-trial) without `days`         |
+| `trial_max_days`         | `TRIAL_MAX_DAYS` (90)                 | Longest trial                                                 |
+| `grace_days`             | `SUBSCRIPTION_GRACE_DAYS` (3)         | Full access after a paid plan ends                            |
+| `reminder_days`          | `SUBSCRIPTION_REMINDER_DAYS` (7,3,1)  | Days before the end date for subscription reminder emails     |
+| `invoice_due_days`       | `INVOICE_DUE_DAYS` (7)                | Due date of new invoices                                       |
+| `invoice_reminder_days`  | `INVOICE_REMINDER_DAYS` (3,0,-3,-7)   | Payment reminders: days before (+), on (0), after (−) the due date |
+| `company_name`, `company_address`, `company_email`, `company_phone`, `tax_id` | — | Shown on invoices (`tax_id` as GSTIN) |
+| `payment_instructions`   | —                                     | How to pay (UPI ID, bank account); on invoices, emails and [Payment Information](#payment-information) |
+
+### Update Platform Settings
+
+`PATCH /api/admin/settings/` · **Who:** Super admin
+
+Send only what changes. `null` (numbers) or `""` (day lists) goes back to the server default. Day lists are comma-separated whole numbers. `400` if `trial_default_days` would be more than `trial_max_days`.
+
+**Request:**
+
+```json
+{
+  "company_name": "Stokogen Technologies Pvt Ltd",
+  "company_address": "Koramangala, Bengaluru 560034",
+  "company_email": "billing@stokogen.com",
+  "company_phone": "+91 80 4000 0000",
+  "tax_id": "29ABCDE1234F1Z5",
+  "payment_instructions": "UPI: stokogen@icici\nBank: ICICI Bank, A/C 001234567890, IFSC ICIC0000012",
+  "grace_days": 5,
+  "invoice_reminder_days": "3,0,-3,-7"
+}
+```
+
+**Response** `200` (same shape as `GET`):
+
+```json
+{
+  "success": true,
+  "message": "Settings updated",
+  "data": {
+    "trial_default_days": null,
+    "trial_max_days": null,
+    "grace_days": 5,
+    "reminder_days": "",
+    "invoice_due_days": null,
+    "invoice_reminder_days": "3,0,-3,-7",
+    "company_name": "Stokogen Technologies Pvt Ltd",
+    "company_address": "Koramangala, Bengaluru 560034",
+    "company_email": "billing@stokogen.com",
+    "company_phone": "+91 80 4000 0000",
+    "tax_id": "29ABCDE1234F1Z5",
+    "payment_instructions": "UPI: stokogen@icici\nBank: ICICI Bank, A/C 001234567890, IFSC ICIC0000012",
+    "currency": {"code": "INR", "name": "Indian Rupee", "symbol": "₹"},
+    "effective": {
+      "trial_default_days": 14,
+      "trial_max_days": 90,
+      "grace_days": 5,
+      "reminder_days": [7, 3, 1],
+      "invoice_due_days": 7,
+      "invoice_reminder_days": [3, 0, -3, -7]
+    },
+    "updated_by": {"id": "9ad63775-3b7b-4ed5-8ad4-325b421d113a", "email": "admin@stokogen.com"},
+    "updated_at": "2026-11-16T19:14:33.476624Z"
+  }
+}
+```
+
+### List Audit Log
+
+`GET /api/admin/audit-logs/` · **Who:** Super admin
+
+Who did what, newest first. Read-only. Filters: `action` (comma-separated codes), `business_id`, `date_from`/`date_to`, `search` (summary, actor email, business name). `details` holds extra data per action (amounts, reasons, old and new end dates…). Plan requests and cancellations are logged with the business owner as the actor; the invoice of a public sign-up has an empty `actor_email`.
+
+**Response** `200`:
+
+```json
+{
+  "success": true,
+  "message": "Data retrieved successfully",
+  "count": 21,
+  "total_pages": 11,
+  "current_page": 1,
+  "next": "http://testserver/api/admin/audit-logs/?page=2&page_size=2",
+  "previous": null,
+  "data": [
+    {
+      "id": "17cb6853-57ff-471e-9788-5a9c4a22b133",
+      "action": "ANNOUNCEMENT_DELETED",
+      "action_display": "Announcement deleted",
+      "summary": "Announcement deleted: Scheduled maintenance on Sunday",
+      "actor_email": "admin@stokogen.com",
+      "business": null,
+      "target_type": "Announcement",
+      "target_id": "56e8f02c-922e-40c2-817c-1c7ba52c9c45",
+      "details": {},
+      "created_at": "2026-11-16T19:14:35.335855Z"
+    }
+  ]
+}
+```
+
+### Audit Log Actions
+
+`GET /api/admin/audit-logs/actions/` · **Who:** Super admin
+
+Every `action` code with its label, for a filter dropdown: `TRIAL_GRANTED`, `SUBSCRIPTION_CHANGED`, `SUBSCRIPTION_EXTENDED`, `BUSINESS_SUSPENDED`, `BUSINESS_REACTIVATED`, `LOGIN_DETAILS_RESENT`, `INVOICE_CREATED`, `INVOICE_VOIDED`, `PAYMENT_RECORDED`, `REFUND_RECORDED`, `PLAN_REQUESTED`, `PLAN_REQUEST_CANCELLED`, `PLAN_CREATED`, `PLAN_UPDATED`, `PLAN_DELETED`, `COUPON_CREATED`, `COUPON_UPDATED`, `COUPON_DELETED`, `SETTINGS_UPDATED`, `ANNOUNCEMENT_CREATED`, `ANNOUNCEMENT_UPDATED`, `ANNOUNCEMENT_DELETED`, `SUPER_ADMIN_CREATED`, `SUPER_ADMIN_DEACTIVATED`, `SUPER_ADMIN_REACTIVATED`.
+
+**Response** `200`:
+
+```json
+{
+  "success": true,
+  "message": "Data retrieved successfully",
+  "data": [{"code": "TRIAL_GRANTED", "label": "Trial granted"}, {"code": "SUBSCRIPTION_CHANGED", "label": "Subscription changed"}]
+}
+```
+
+### List Super Admins
+
+`GET /api/admin/super-admins/` · **Who:** Super admin
+
+Add one with [Register Super Admin](#register-super-admin).
+
+**Response** `200`:
+
+```json
+{
+  "success": true,
+  "message": "Data retrieved successfully",
+  "count": 2,
+  "total_pages": 1,
+  "current_page": 1,
+  "next": null,
+  "previous": null,
+  "data": [
+    {"id": "9ad63775-3b7b-4ed5-8ad4-325b421d113a", "email": "admin@stokogen.com", "is_active": true, "last_login": null, "date_joined": "2026-11-16T19:14:31.935790Z"},
+    {"id": "5f2c1810-82a3-4b21-9e7e-5e7167afe1c0", "email": "ops@stokogen.com", "is_active": true, "last_login": null, "date_joined": "2026-11-16T19:14:31.937415Z"}
+  ]
+}
+```
+
+### Deactivate Super Admin
+
+`POST /api/admin/super-admins/{id}/deactivate/` · **Who:** Super admin
+
+The account can no longer sign in, and its current tokens stop working. You cannot deactivate yourself or the last active super admin (`400`).
+
+**Response** `200`:
+
+```json
+{
+  "success": true,
+  "message": "Super admin deactivated",
+  "data": {"id": "5f2c1810-82a3-4b21-9e7e-5e7167afe1c0", "email": "ops@stokogen.com", "is_active": false, "last_login": null, "date_joined": "2026-11-16T19:14:31.937415Z"}
+}
+```
+
+Deactivating yourself, `400`:
+
+```json
+{"detail": "You cannot deactivate your own account."}
+```
+
+### Reactivate Super Admin
+
+`POST /api/admin/super-admins/{id}/reactivate/` · **Who:** Super admin
+
+**Response** `200`: same shape as Deactivate, with `"is_active": true` and `"message": "Super admin reactivated"`.
+
+## Announcements
+
+Notices from the platform to businesses: maintenance, new features, account messages. Super admins manage them; everyone signed in reads the live ones.
+
+| Field          | Notes                                                                                     |
+| -------------- | ----------------------------------------------------------------------------------------- |
+| `level`      | `INFO` (default), `WARNING`, `CRITICAL`; use it for the banner colour                  |
+| `audience`   | `ALL` (default) or `SELECTED` (then `business_ids` is required)                       |
+| `starts_at`  | Default now. Can be in the future to schedule it                                          |
+| `ends_at`    | Optional; must be after `starts_at`. After it the announcement is no longer shown        |
+| `send_email` | Also email it to the owners of the active businesses in the audience, once (sent in batches of `ANNOUNCEMENT_EMAIL_BATCH_SIZE`). Turning it on later in an update sends it then. `emailed_at` records when |
+
+### Create Announcement
+
+`POST /api/admin/announcements/` · **Who:** Super admin
+
+**Request:**
+
+```json
+{
+  "title": "Scheduled maintenance on Sunday",
+  "message": "Stokogen will be unavailable on Sunday 23 Nov from 2:00 to 3:00 AM IST.",
+  "level": "WARNING",
+  "audience": "ALL",
+  "send_email": true
+}
+```
+
+**Response** `201`:
+
+```json
+{
+  "success": true,
+  "message": "Created successfully",
+  "data": {
+    "id": "56e8f02c-922e-40c2-817c-1c7ba52c9c45",
+    "title": "Scheduled maintenance on Sunday",
+    "message": "Stokogen will be unavailable on Sunday 23 Nov from 2:00 to 3:00 AM IST.",
+    "level": "WARNING",
+    "audience": "ALL",
+    "business_ids": [],
+    "starts_at": "2026-11-16T19:14:35.290427Z",
+    "ends_at": null,
+    "is_live": true,
+    "send_email": true,
+    "emailed_at": null,
+    "created_by": {"id": "9ad63775-3b7b-4ed5-8ad4-325b421d113a", "email": "admin@stokogen.com"},
+    "created_at": "2026-11-16T19:14:35.290647Z",
+    "updated_at": "2026-11-16T19:14:35.290652Z"
+  }
+}
+```
+
+(`emailed_at` is filled in once the emails have gone out, in the background.) For selected businesses:
+
+```json
+{
+  "title": "Your new branch limit",
+  "message": "We raised your branch limit to 5.",
+  "audience": "SELECTED",
+  "business_ids": ["9e71fd2a-bf30-4f7f-8c37-b451e476e68f"],
+  "ends_at": "2026-11-23T19:14:35.307344+00:00"
+}
+```
+
+### List, Get, Update and Delete Announcements
+
+`GET /api/admin/announcements/`, `GET|PUT|PATCH|DELETE /api/admin/announcements/{id}/` · **Who:** Super admin
+
+The list is paginated, newest `starts_at` first, with `search` (title, message). Every announcement is listed, live or not; `is_live` says whether it is showing now.
+
+`PATCH` request: `{"level": "CRITICAL"}`. Response `200` with the announcement. `DELETE` response `200`: `{"success": true, "message": "Deleted successfully", "data": []}`.
+
+### Live Announcements
+
+`GET /api/announcements/` · **Who:** Any signed-in user
+
+Announcements showing now for the user's business (`ALL`, plus `SELECTED` ones that include it), newest first. Not paginated. Show them as a banner; super admins see every live one.
+
+**Response** `200`:
+
+```json
+{
+  "success": true,
+  "message": "Data retrieved successfully",
+  "data": [
+    {
+      "id": "1c5df392-0fda-4787-9c67-5e99bd413a6c",
+      "title": "Your new branch limit",
+      "message": "We raised your branch limit to 5.",
+      "level": "INFO",
+      "starts_at": "2026-11-16T19:14:35.311226Z",
+      "ends_at": "2026-11-23T19:14:35.307344Z"
+    },
+    {
+      "id": "56e8f02c-922e-40c2-817c-1c7ba52c9c45",
+      "title": "Scheduled maintenance on Sunday",
+      "message": "Stokogen will be unavailable on Sunday 23 Nov from 2:00 to 3:00 AM IST.",
+      "level": "CRITICAL",
+      "starts_at": "2026-11-16T19:14:35.290427Z",
+      "ends_at": null
     }
   ]
 }

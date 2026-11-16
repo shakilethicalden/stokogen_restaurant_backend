@@ -20,6 +20,8 @@ PASSWORD_CHANGE_ALLOWED_PATHS = (
 
 
 PASSWORD_STAMP_CLAIM = "pwd"
+# Business-side billing (invoices, plan requests): open to expired businesses so they can renew.
+BILLING_PATH_PREFIX = "/api/billing/"
 
 
 def password_stamp(user):
@@ -61,8 +63,11 @@ class AccountJWTAuthentication(JWTAuthentication):
         if user.role == user.Role.SUPER_ADMIN:
             return
         state = subscription_state(business_for_user(user))
-        if state["read_only"]:
-            detail = SubscriptionInactive.default_detail
-            if state["status"] == SUSPENDED:
-                detail = "This business is suspended. Data is read-only; contact support."
-            raise SubscriptionInactive(detail)
+        if not state["read_only"]:
+            return
+        if state["status"] == SUSPENDED:
+            reason = f" Reason: {state['suspension_reason']}" if state["suspension_reason"] else ""
+            raise SubscriptionInactive(f"This business is suspended. Data is read-only; contact support.{reason}")
+        # An expired business must still be able to request and pay for a plan.
+        if not request.path.startswith(BILLING_PATH_PREFIX):
+            raise SubscriptionInactive()

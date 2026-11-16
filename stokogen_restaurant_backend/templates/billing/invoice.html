@@ -1,0 +1,127 @@
+{% load tz %}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Invoice {{ invoice.number }}</title>
+<style>
+  :root { --navy: #0B1592; --violet: #A371F7; --ink: #1B1B3A; --muted: #6B6889; --line: #E6E2F5; --soft: #F8F7FD; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 32px 16px; background: #F3F1FA; color: var(--ink);
+         font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  .page { max-width: 820px; margin: 0 auto; background: #fff; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+  .strip { height: 6px; background: linear-gradient(90deg, var(--navy), #5B45C6 55%, var(--violet)); }
+  .inner { padding: 36px 40px; }
+  .top { display: flex; justify-content: space-between; gap: 24px; flex-wrap: wrap; }
+  .logo { width: 170px; height: auto; display: block; }
+  .company { color: var(--muted); font-size: 13px; margin-top: 10px; white-space: pre-line; }
+  .title { text-align: right; }
+  .title h1 { margin: 0; font-size: 28px; color: var(--navy); letter-spacing: .5px; }
+  .number { font-family: Consolas, Menlo, monospace; color: var(--muted); }
+  .status { display: inline-block; margin-top: 8px; padding: 4px 12px; border-radius: 999px; font-size: 12px; font-weight: 700;
+            letter-spacing: .4px; text-transform: uppercase; }
+  .status.PAID { background: #D1FAE5; color: #047857; }
+  .status.UNPAID, .status.PARTIALLY_PAID { background: #FEF3C7; color: #B45309; }
+  .status.VOID, .status.REFUNDED { background: #E5E7EB; color: #374151; }
+  .status.overdue { background: #FEE2E2; color: #B91C1C; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin: 32px 0 24px; }
+  .label { font-size: 12px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); margin-bottom: 4px; }
+  .facts div { display: flex; justify-content: space-between; gap: 12px; }
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font-size: 12px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted);
+       border-bottom: 1px solid var(--line); padding: 10px 0; }
+  td { padding: 12px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+  .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .totals { margin-left: auto; width: 320px; max-width: 100%; margin-top: 16px; }
+  .totals td { border: 0; padding: 4px 0; }
+  .totals .grand td { border-top: 2px solid var(--navy); padding-top: 10px; font-size: 16px; font-weight: 700; color: var(--navy); }
+  .box { margin-top: 28px; background: var(--soft); border: 1px solid var(--line); border-radius: 12px; padding: 16px 20px; }
+  .box p { margin: 0; white-space: pre-line; }
+  .foot { margin-top: 28px; color: var(--muted); font-size: 12px; text-align: center; }
+  .print { text-align: center; margin: 16px 0 0; }
+  .print button { border: 0; border-radius: 10px; padding: 10px 22px; color: #fff; font-weight: 600; cursor: pointer;
+                  background: linear-gradient(90deg, var(--navy), #6A4FD6 60%, var(--violet)); }
+  @media (max-width: 600px) { .inner { padding: 24px 18px; } .grid { grid-template-columns: 1fr; } .title { text-align: left; } }
+  @media print { body { background: #fff; padding: 0; } .page { border: 0; border-radius: 0; } .print { display: none; } @page { margin: 12mm; } }
+</style>
+</head>
+<body>
+{% timezone tz %}
+<div class="page">
+  <div class="strip"></div>
+  <div class="inner">
+    <div class="top">
+      <div>
+        <img class="logo" src="{{ logo }}" alt="Stokogen">
+        <div class="company">{% if company.company_name %}<strong>{{ company.company_name }}</strong>
+{% endif %}{% if company.company_address %}{{ company.company_address }}
+{% endif %}{% if company.company_email %}{{ company.company_email }}{% endif %}{% if company.company_phone %} · {{ company.company_phone }}{% endif %}{% if company.tax_id %}
+GSTIN: {{ company.tax_id }}{% endif %}</div>
+      </div>
+      <div class="title">
+        <h1>INVOICE</h1>
+        <div class="number">{{ invoice.number }}</div>
+        {% if invoice.is_overdue %}<span class="status overdue">Overdue</span>{% else %}<span class="status {{ invoice.status }}">{{ invoice.get_status_display }}</span>{% endif %}
+      </div>
+    </div>
+
+    <div class="grid">
+      <div>
+        <div class="label">Billed to</div>
+        <strong>{{ business.name }}</strong><br>
+        {% if business.contact_person %}{{ business.contact_person }}<br>{% endif %}
+        {% if business.address %}{{ business.address }}<br>{% endif %}
+        {% if business.email %}{{ business.email }}{% endif %}{% if business.phone_number %} · {{ business.phone_number }}{% endif %}
+      </div>
+      <div class="facts">
+        <div><span class="label">Issued</span><span>{{ invoice.issued_at|date:"d M Y" }}</span></div>
+        <div><span class="label">Due</span><span>{{ invoice.due_date|date:"d M Y" }}</span></div>
+        {% if invoice.paid_at %}<div><span class="label">Paid</span><span>{{ invoice.paid_at|date:"d M Y" }}</span></div>{% endif %}
+        <div><span class="label">Currency</span><span>{{ currency.code }}</span></div>
+      </div>
+    </div>
+
+    <table>
+      <thead><tr><th>Description</th><th>Period</th><th class="num">Amount</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><strong>{{ invoice.plan.name }} plan</strong><br><span style="color:var(--muted)">{{ invoice.billing_cycle|capfirst }} subscription{% if invoice.kind == "PLAN_REQUEST" and not invoice.subscription_id %} · starts when paid{% endif %}</span></td>
+          <td>{% if invoice.period_start %}{{ invoice.period_start|date:"d M Y" }} – {{ invoice.period_end|date:"d M Y" }}{% else %}—{% endif %}</td>
+          <td class="num">{{ currency.symbol }}{{ invoice.original_amount }}</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <table class="totals">
+      <tr><td>Subtotal</td><td class="num">{{ currency.symbol }}{{ invoice.original_amount }}</td></tr>
+      {% if invoice.discount_amount %}<tr><td>Discount{% if invoice.coupon %} ({{ invoice.coupon.code }}){% endif %}</td><td class="num">−{{ currency.symbol }}{{ invoice.discount_amount }}</td></tr>{% endif %}
+      <tr class="grand"><td>Total</td><td class="num">{{ currency.symbol }}{{ invoice.total_amount }}</td></tr>
+      {% if invoice.amount_paid %}<tr><td>Paid</td><td class="num">−{{ currency.symbol }}{{ invoice.amount_paid }}</td></tr>{% endif %}
+      {% if invoice.amount_refunded %}<tr><td>Refunded</td><td class="num">{{ currency.symbol }}{{ invoice.amount_refunded }}</td></tr>{% endif %}
+      <tr><td><strong>Balance due</strong></td><td class="num"><strong>{{ currency.symbol }}{{ invoice.balance_due }}</strong></td></tr>
+    </table>
+
+    {% if payments %}
+    <div class="box">
+      <div class="label">Payments</div>
+      <table>
+        {% for payment in payments %}
+        <tr><td>{{ payment.paid_at|date:"d M Y" }} · {{ payment.get_kind_display }} · {{ payment.get_method_display }}{% if payment.reference %} · <span class="number">{{ payment.reference }}</span>{% endif %}</td>
+            <td class="num">{% if payment.kind == "REFUND" %}−{% endif %}{{ currency.symbol }}{{ payment.amount }}</td></tr>
+        {% endfor %}
+      </table>
+    </div>
+    {% endif %}
+
+    {% if invoice.status == "UNPAID" or invoice.status == "PARTIALLY_PAID" %}{% if company.payment_instructions %}
+    <div class="box"><div class="label">How to pay</div><p>{{ company.payment_instructions }}</p></div>
+    {% endif %}{% endif %}
+    {% if invoice.status == "VOID" and invoice.void_reason %}<div class="box"><div class="label">Voided</div><p>{{ invoice.void_reason }}</p></div>{% endif %}
+
+    <div class="foot">Thank you for using Stokogen. This invoice was generated electronically.</div>
+  </div>
+</div>
+<div class="print"><button onclick="window.print()">Print or save as PDF</button></div>
+{% endtimezone %}
+</body>
+</html>

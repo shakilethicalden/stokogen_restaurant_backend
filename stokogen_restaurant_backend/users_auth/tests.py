@@ -12,6 +12,11 @@ def emailed_password(message):
     return re.search(r"Temporary password: (\S+)", message.body).group(1)
 
 
+def login_email(outbox):
+    """The newest login-details email (a sign-up with a plan is followed by its invoice email)."""
+    return [message for message in outbox if message.subject == "Your Stokogen account"][-1]
+
+
 class UsersAuthAPITests(APITestCase):
     def setUp(self):
         self.super_admin = User.objects.create_user(
@@ -126,7 +131,7 @@ class UsersAuthAPITests(APITestCase):
 
         business_login = self.client.post(
             "/api/auth/login/",
-            {"email": "newbusinessadmin@example.com", "password": emailed_password(mail.outbox[-1])},
+            {"email": "newbusinessadmin@example.com", "password": emailed_password(login_email(mail.outbox))},
             format="json",
         )
         self.assertEqual(business_login.status_code, status.HTTP_200_OK)

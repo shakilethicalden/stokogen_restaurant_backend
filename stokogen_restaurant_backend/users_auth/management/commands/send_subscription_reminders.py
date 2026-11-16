@@ -11,6 +11,7 @@ from django.conf import settings
 from django.core.management.base import BaseCommand
 from django.utils import timezone
 
+from billing.platform import platform_settings
 from core.utils.mail import login_button, send_branded_email
 from core.utils.timezones import business_tz
 from users_auth.models import BusinessModel
@@ -43,7 +44,7 @@ def reminder_message(business, days_left):
         return (
             f"Your {plan} subscription ends today",
             f"The {plan} subscription for {business.name} ends today at {end:%H:%M}. "
-            f"You keep full access for {settings.SUBSCRIPTION_GRACE_DAYS} more days; after that your data becomes read-only "
+            f"You keep full access for {platform_settings().grace_days} more days; after that your data becomes read-only "
             "until you renew.",
         )
     return (
@@ -71,12 +72,12 @@ def reminder_email_content(business, days_left):
         {"label": "Plan", "value": f"{subscription.plan.name}{' (free trial)' if trial else ''}"},
     ]
     if expired:
-        grace_end = end + timedelta(days=settings.SUBSCRIPTION_GRACE_DAYS)
+        grace_end = end + timedelta(days=platform_settings().grace_days)
         details.append({"label": "Read-only since", "value": f"{grace_end:%d %b %Y, %I:%M %p}", "highlight": True})
     else:
         details.append({"label": "Ends", "value": f"{end:%d %b %Y, %I:%M %p}", "highlight": True})
     if days_left == 0 and not trial:
-        details.append({"label": "Full access until", "value": f"{end + timedelta(days=settings.SUBSCRIPTION_GRACE_DAYS):%d %b %Y}"})
+        details.append({"label": "Full access until", "value": f"{end + timedelta(days=platform_settings().grace_days):%d %b %Y}"})
     return {
         "tone": tone,
         "eyebrow": "Free trial" if trial else "Subscription",
@@ -96,9 +97,9 @@ class Command(BaseCommand):
                             help="Do not wait for the reminder hour in each business's time zone (for a manual run).")
 
     def handle(self, *args, **options):
-        send_on = set(settings.SUBSCRIPTION_REMINDER_DAYS) | {0, -settings.SUBSCRIPTION_GRACE_DAYS}
+        send_on = set(platform_settings().reminder_days) | {0, -platform_settings().grace_days}
         # Trials have no grace period, so there is no "grace ended" email.
-        trial_send_on = set(settings.SUBSCRIPTION_REMINDER_DAYS) | {0}
+        trial_send_on = set(platform_settings().reminder_days) | {0}
         now = timezone.now()
         businesses = BusinessModel.objects.select_related("owner", "subscription__plan").filter(
             is_active=True, subscription__is_active=True, subscription__end_date__isnull=False, owner__isnull=False,

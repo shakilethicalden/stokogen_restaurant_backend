@@ -1,7 +1,6 @@
 """Whether a business's subscription lets it change data. Expired or suspended businesses are read-only."""
 from datetime import timedelta
 
-from django.conf import settings
 from django.db.models import Q
 from django.utils import timezone
 
@@ -15,10 +14,12 @@ READ_ONLY_STATUSES = (EXPIRED, SUSPENDED)
 
 
 def grace_period(subscription=None):
-    """Free trials end without a grace period."""
+    """Free trials end without a grace period. The length is a platform setting (SUBSCRIPTION_GRACE_DAYS by default)."""
+    from billing.platform import platform_settings
+
     if subscription is not None and subscription.is_trial:
         return timedelta(0)
-    return timedelta(days=settings.SUBSCRIPTION_GRACE_DAYS)
+    return timedelta(days=platform_settings().grace_days)
 
 
 def business_for_user(user):
@@ -61,6 +62,7 @@ def subscription_state(business, now=None):
         "grace_ends_at": end_date + grace_period(subscription) if end_date else None,
         "days_left": days_left,
         "read_only": status in READ_ONLY_STATUSES,
+        "suspension_reason": (business.suspension_reason or None) if status == SUSPENDED else None,
     }
 
 

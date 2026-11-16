@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.contrib.auth.models import AbstractUser
 from django.db import models
 from django.utils import timezone
@@ -77,7 +78,7 @@ class PlanModel(models.Model):
         unique_together = ("name", "billing_cycle")
 
     def __str__(self):
-        return f"{self.name} ({self.get_billing_cycle_display()}) - ${self.price}"
+        return f"{self.name} ({self.get_billing_cycle_display()}) - {settings.PLATFORM_CURRENCY} {self.price}"
 
     @property
     def is_trial_only(self):
@@ -191,6 +192,9 @@ class BusinessModel(models.Model):
     subscription = models.ForeignKey('SubscriptionModel', on_delete=models.SET_NULL, null=True, related_name='businesses')
     joined_date = models.DateTimeField(auto_now_add=True)
     is_active = models.BooleanField(default=True)
+    # Set by a super admin when suspending; shown to the business while it is suspended.
+    suspension_reason = models.TextField(blank=True, default="", db_default="")
+    suspended_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     

@@ -1,5 +1,6 @@
 import logging
 from datetime import timedelta
+from decimal import Decimal
 
 from django.conf import settings
 from django.contrib.auth import authenticate
@@ -26,6 +27,7 @@ from .authentication import PASSWORD_STAMP_CLAIM, password_stamp
 from .models import BusinessModel, CouponModel, PasswordOTPModel, PlanLimitModel, PlanModel, SubscriptionModel, User
 from .otp import get_verified_otp, issue_otp, verify_otp
 from .subscription_status import ACTIVE, business_for_user, subscription_state
+from .subscriptions import calculate_subscription_end_date
 
 logger = logging.getLogger(__name__)
 
@@ -45,6 +47,7 @@ class SubscriptionStateSerializer(serializers.Serializer):
     grace_ends_at = serializers.DateTimeField(allow_null=True)
     days_left = serializers.IntegerField(allow_null=True)
     read_only = serializers.BooleanField()
+    suspension_reason = serializers.CharField(allow_null=True)
 
 
 class TokenUserSerializer(UserSerializer):
@@ -107,11 +110,6 @@ def reject_trial_plan(plan):
         raise serializers.ValidationError({"plan_id": TRIAL_PLAN_ERROR})
 
 
-def calculate_subscription_end_date(plan, starts_from=None):
-    starts_from = starts_from or timezone.now()
-    if plan.billing_cycle == PlanModel.BillingCycle.YEARLY:
-        return starts_from + timedelta(days=365)
-    return starts_from + timedelta(days=30)
 
 
 class SuperAdminRegisterSerializer(serializers.ModelSerializer):
@@ -262,6 +260,18 @@ class BusinessAdminRegisterSerializer(serializers.Serializer):
             subscription=subscription,
             **business_data,
         )
+        if subscription:
+            # The plan starts now; its invoice is emailed and waits for payment.
+            from billing.emails import send_invoice_email
+            from billing.models import AuditLog
+            from billing.services import create_invoice, log_action
+
+            actor = self.context.get("request").user if self.context.get("request") else None
+            invoice = create_invoice(business=business, plan=plan, coupon=coupon, subscription=subscription, created_by=actor)
+            log_action(actor, AuditLog.Action.INVOICE_CREATED, f"{business.name} signed up with {plan.name} ({invoice.number})",
+                       business=business, target=invoice, total=invoice.total_amount)
+            if invoice.status != invoice.Status.PAID:
+                transaction.on_commit(lambda: send_in_background(send_invoice_email, invoice.pk))
 
         self.user = user
         self.business = business
@@ -461,6 +471,8 @@ class PlanLimitSerializer(serializers.ModelSerializer):
 
 class PlanSerializer(serializers.ModelSerializer):
     limits = PlanLimitSerializer(many=True, required=False)
+    # Plan prices are in the platform currency (PLATFORM_CURRENCY, INR), not the business's own currency.
+    currency = serializers.SerializerMethodField()
 
     class Meta:
         model = PlanModel
@@ -470,11 +482,15 @@ class PlanSerializer(serializers.ModelSerializer):
             "billing_cycle",
             "description",
             "price",
+            "currency",
             "plan_order_id",
             "limits",
             "created_at",
             "updated_at"
         )
+
+    def get_currency(self, obj) -> dict:
+        return currency_info(settings.PLATFORM_CURRENCY)
 
     def validate(self, attrs):
         limits = attrs.get("limits")
@@ -750,9 +766,21 @@ class BusinessLiteSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
+class SubscriptionPaymentSerializer(serializers.Serializer):
+    """Money already received for the new subscription; recorded on its invoice straight away."""
+    amount = serializers.DecimalField(max_digits=12, decimal_places=2, required=False, min_value=Decimal("0.01"))
+    method = serializers.ChoiceField(choices=(("UPI", "UPI"), ("BANK_TRANSFER", "Bank transfer"), ("CASH", "Cash"),
+                                              ("CARD", "Card"), ("CHEQUE", "Cheque"), ("OTHER", "Other")))
+    reference = serializers.CharField(max_length=100, required=False, allow_blank=True, default="")
+    paid_at = serializers.DateTimeField(required=False)
+    note = serializers.CharField(required=False, allow_blank=True, default="")
+
+
 class BusinessSubscriptionChangeSerializer(serializers.Serializer):
     plan_id = serializers.PrimaryKeyRelatedField(queryset=PlanModel.objects.all(), source="plan")
     coupon_code = serializers.CharField(required=False, allow_blank=True, write_only=True)
+    # Optional: without it the invoice is left unpaid and emailed to the owner.
+    payment = SubscriptionPaymentSerializer(required=False)
 
     def validate(self, attrs):
         plan = attrs["plan"]
@@ -770,47 +798,15 @@ class BusinessSubscriptionChangeSerializer(serializers.Serializer):
 
     @transaction.atomic
     def save(self, **kwargs):
+        from billing.services import change_subscription
+
         business = self.context["business"]
-        plan = self.validated_data["plan"]
-        coupon = self.validated_data.get("coupon")
-        owner = business.owner
-        if not owner:
+        if not business.owner:
             raise serializers.ValidationError({"business": "Business has no owner."})
-
-        self.previous_subscription = business.subscription
-        now = timezone.now()
-        starts_from = now
-        previous = self.previous_subscription
-        if previous and previous.is_active and previous.plan_id == plan.pk and previous.end_date and previous.end_date > now:
-            starts_from = previous.end_date
-        active_subscriptions = owner.subscriptions.filter(is_active=True)
-        if previous:
-            active_subscriptions = active_subscriptions.exclude(pk=previous.pk)
-            previous.is_active = False
-            # A renewal keeps the old end date; a plan change ends the old subscription now.
-            if starts_from == now:
-                previous.end_date = now
-            previous.save(update_fields=("is_active", "end_date"))
-        active_subscriptions.update(is_active=False, end_date=now)
-
-        discount_amount = coupon.calculate_discount(plan.price) if coupon else 0
-        end_date = calculate_subscription_end_date(plan, starts_from)
-        self.subscription = SubscriptionModel.objects.create(
-            user=owner,
-            plan=plan,
-            coupon=coupon,
-            original_price=plan.price,
-            discount_amount=discount_amount,
-            final_price=plan.price - discount_amount,
-            end_date=end_date,
+        self.previous_subscription, self.subscription, self.invoice = change_subscription(
+            business, self.validated_data["plan"], self.validated_data.get("coupon"),
+            user=self.context["request"].user, payment=self.validated_data.get("payment"),
         )
-        if coupon:
-            coupon.used_count += 1
-            coupon.save(update_fields=("used_count", "updated_at"))
-
-        business.plan = plan
-        business.subscription = self.subscription
-        business.save(update_fields=("plan", "subscription", "updated_at"))
         self.over_limit_usages = []
         return business
 
@@ -821,8 +817,11 @@ class BusinessTrialGrantSerializer(serializers.Serializer):
     days = serializers.IntegerField(min_value=1, required=False)
 
     def validate_days(self, value):
-        if value > settings.TRIAL_MAX_DAYS:
-            raise serializers.ValidationError(f"A trial can be at most {settings.TRIAL_MAX_DAYS} days.")
+        from billing.platform import platform_settings
+
+        maximum = platform_settings().trial_max_days
+        if value > maximum:
+            raise serializers.ValidationError(f"A trial can be at most {maximum} days.")
         return value
 
     def validate(self, attrs):
@@ -834,7 +833,10 @@ class BusinessTrialGrantSerializer(serializers.Serializer):
             raise serializers.ValidationError(
                 {"business": "This business already has an active paid subscription. A trial can be given before it subscribes or after the subscription ends."}
             )
-        attrs.setdefault("days", settings.TRIAL_DEFAULT_DAYS)
+        if "days" not in attrs:
+            from billing.platform import platform_settings
+
+            attrs["days"] = platform_settings().trial_default_days
         return attrs
 
     @transaction.atomic
@@ -855,6 +857,11 @@ class BusinessTrialGrantSerializer(serializers.Serializer):
         business.subscription = self.subscription
         business.save(update_fields=("plan", "subscription", "updated_at"))
         subscription = self.subscription
+        from billing.models import AuditLog
+        from billing.services import log_action
+
+        log_action(self.context["request"].user, AuditLog.Action.TRIAL_GRANTED,
+                   f"{business.name}: {days}-day {plan.name} trial", business=business, target=subscription, days=days, plan=plan.name)
         transaction.on_commit(lambda: send_in_background(send_trial_email, business, subscription))
         return business
 
