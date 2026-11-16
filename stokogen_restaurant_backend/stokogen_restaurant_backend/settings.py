@@ -263,6 +263,7 @@ CORS_ALLOWED_ORIGINS = [
     "http://127.0.0.1:5500",
     "http://localhost:3000",
     "https://stokgen-resturent-portal.vercel.app",
+    "https://stokogenrestu.mrshakil.com"
 ]
 
 CORS_ALLOW_HEADERS = [
