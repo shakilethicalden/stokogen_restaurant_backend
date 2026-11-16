@@ -2,10 +2,9 @@
 import logging
 
 from django.conf import settings
-from django.core.mail import send_mail
 from django.db import transaction
 
-from core.utils.mail import send_in_background
+from core.utils.mail import login_button, send_branded_email, send_in_background
 
 logger = logging.getLogger(__name__)
 
@@ -48,16 +47,27 @@ def send_low_stock_alert(stock_pk):
         return
     ingredient, unit = stock.ingredient, stock.ingredient.unit.short_name
     try:
-        send_mail(
-            subject=f"Low stock: {ingredient.name} at {stock.branch.name}",
-            message=(
+        send_branded_email(
+            f"Low stock: {ingredient.name} at {stock.branch.name}",
+            (
                 f"{ingredient.name} ({ingredient.sku}) is low in {stock.warehouse.name}, {stock.branch.name}.\n\n"
                 f"Current stock: {stock.quantity} {unit}\n"
                 f"Reorder level: {ingredient.reorder_level} {unit}\n\n"
                 "Please create a purchase order or transfer stock."
             ),
-            from_email=settings.DEFAULT_FROM_EMAIL,
-            recipient_list=recipients,
+            recipients,
+            tone="warning", eyebrow="Low stock alert", heading=f"{ingredient.name} is running low",
+            preheader=f"{stock.quantity} {unit} left at {stock.branch.name}.",
+            paragraphs=[f"Stock of {ingredient.name} has reached its reorder level in {stock.warehouse.name}, {stock.branch.name}."],
+            details=[
+                {"label": "Ingredient", "value": f"{ingredient.name} ({ingredient.sku})"},
+                {"label": "Branch", "value": stock.branch.name},
+                {"label": "Warehouse", "value": stock.warehouse.name},
+                {"label": "Current stock", "value": f"{stock.quantity} {unit}", "highlight": True},
+                {"label": "Reorder level", "value": f"{ingredient.reorder_level} {unit}"},
+            ],
+            button=login_button("Open inventory"),
+            note="Create a purchase order or transfer stock from another warehouse to refill it.",
         )
     except Exception:
         # A mail failure must never break the stock change that triggered it.

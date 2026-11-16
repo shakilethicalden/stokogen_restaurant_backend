@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="supported-color-schemes" content="light">
+<title>{{ subject }}</title>
+<style>
+  body { margin: 0; padding: 0; }
+  a { color: #4A36C0; }
+  @media (max-width: 620px) {
+    .card { width: 100% !important; }
+    .pad { padding-left: 24px !important; padding-right: 24px !important; }
+    .code { font-size: 30px !important; letter-spacing: 8px !important; }
+  }
+</style>
+</head>
+<body style="margin:0; padding:0; background:#F3F1FA; -webkit-text-size-adjust:100%;">
+{% if preheader %}<div style="display:none; max-height:0; overflow:hidden; opacity:0; color:transparent;">{{ preheader }}</div>{% endif %}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#F3F1FA" style="background:#F3F1FA;">
+  <tr>
+    <td align="center" style="padding:32px 12px;">
+      <table role="presentation" class="card" width="600" cellpadding="0" cellspacing="0" border="0" style="width:600px; max-width:600px; background:#FFFFFF; border-radius:14px; overflow:hidden; border:1px solid #E6E2F5;">
+        <!-- Brand gradient strip -->
+        <tr>
+          <td height="6" bgcolor="#5B45C6" style="height:6px; line-height:6px; font-size:0; background:#5B45C6; background-image:linear-gradient(90deg, #0B1592 0%, #5B45C6 55%, #A371F7 100%);">&nbsp;</td>
+        </tr>
+        <!-- Logo -->
+        <tr>
+          <td class="pad" align="left" style="padding:28px 40px 8px 40px;">
+            <img src="cid:{{ logo_cid }}" width="150" height="45" alt="Stokogen" style="display:block; width:150px; height:45px; border:0; outline:none; text-decoration:none; font:bold 22px Arial, sans-serif; color:#0B1592;">
+          </td>
+        </tr>
+        <!-- Content -->
+        <tr>
+          <td class="pad" style="padding:20px 40px 8px 40px; font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color:#1B1B3A;">
+            {% if eyebrow %}
+            <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 14px 0;">
+              <tr><td style="background:{{ tone.bg }}; color:{{ tone.fg }}; border-radius:999px; padding:5px 12px; font-size:12px; font-weight:600; letter-spacing:.4px; text-transform:uppercase;">{{ eyebrow }}</td></tr>
+            </table>
+            {% endif %}
+            <h1 style="margin:0 0 16px 0; font-size:24px; line-height:1.3; font-weight:700; color:#0B1592;">{{ heading }}</h1>
+            {% for paragraph in paragraphs %}
+            <p style="margin:0 0 14px 0; font-size:15px; line-height:1.6; color:#3A3858;">{{ paragraph|linebreaksbr }}</p>
+            {% endfor %}
+
+            {% if code %}
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:10px 0 20px 0;">
+              <tr>
+                <td align="center" style="background:#F5F2FE; border:1px dashed #A371F7; border-radius:12px; padding:22px 12px;">
+                  <div class="code" style="font-family:'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace; font-size:36px; font-weight:700; letter-spacing:12px; color:#0B1592;">{{ code }}</div>
+                </td>
+              </tr>
+            </table>
+            {% endif %}
+
+            {% if details %}
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:10px 0 20px 0; background:#F8F7FD; border:1px solid #E6E2F5; border-radius:12px;">
+              {% for row in details %}
+              <tr>
+                <td style="padding:12px 18px;{% if not forloop.last %} border-bottom:1px solid #ECE9F7;{% endif %} font-size:13px; color:#6B6889; white-space:nowrap; vertical-align:top;">{{ row.label }}</td>
+                <td align="right" style="padding:12px 18px;{% if not forloop.last %} border-bottom:1px solid #ECE9F7;{% endif %} font-size:14px; font-weight:600; color:{% if row.highlight %}{{ tone.fg }}{% else %}#1B1B3A{% endif %};{% if row.mono %} font-family:'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace; letter-spacing:.5px;{% endif %} word-break:break-all;">{{ row.value }}</td>
+              </tr>
+              {% endfor %}
+            </table>
+            {% endif %}
+
+            {% if button %}
+            <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 22px 0;">
+              <tr>
+                <td bgcolor="#4A36C0" style="border-radius:10px; background:#4A36C0; background-image:linear-gradient(90deg, #0B1592 0%, #6A4FD6 60%, #A371F7 100%);">
+                  <a href="{{ button.url }}" target="_blank" style="display:inline-block; padding:13px 28px; font-size:15px; font-weight:600; color:#FFFFFF; text-decoration:none; border-radius:10px;">{{ button.label }}</a>
+                </td>
+              </tr>
+            </table>
+            {% endif %}
+
+            {% if note %}
+            <p style="margin:0 0 14px 0; font-size:13px; line-height:1.6; color:#6B6889;">{{ note|linebreaksbr }}</p>
+            {% endif %}
+          </td>
+        </tr>
+        <!-- Footer -->
+        <tr>
+          <td class="pad" style="padding:18px 40px 28px 40px;">
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+              <tr><td style="border-top:1px solid #ECE9F7; padding-top:18px; font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size:12px; line-height:1.6; color:#8C89A6;">
+                This is an automated message from Stokogen, the restaurant management platform.<br>
+                &copy; {% now "Y" %} Stokogen. All rights reserved.
+              </td></tr>
+            </table>
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
+</body>
+</html>

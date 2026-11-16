@@ -4,11 +4,10 @@ import secrets
 import string
 
 from django.conf import settings
-from django.core.mail import send_mail
 from django.db import transaction
 from django.utils import timezone
 
-from core.utils.mail import send_in_background
+from core.utils.mail import login_button, send_branded_email, send_in_background
 
 logger = logging.getLogger(__name__)
 
@@ -49,12 +48,20 @@ def _send(user, password, business_name, role_label):
     ]
     if settings.FRONTEND_LOGIN_URL:
         lines.insert(3, f"Sign in: {settings.FRONTEND_LOGIN_URL}")
+    where = f" at {business_name}" if business_name else ""
     try:
-        send_mail(
-            subject="Your Stokogen account",
-            message="\n".join(lines),
-            from_email=settings.DEFAULT_FROM_EMAIL,
-            recipient_list=[user.email],
+        send_branded_email(
+            "Your Stokogen account", "\n".join(lines), [user.email],
+            eyebrow="Welcome", heading="Your Stokogen account is ready",
+            preheader="Your sign-in details are inside.",
+            paragraphs=[f"A {role_label} account has been created for you{where} on Stokogen. Use the details below to sign in."],
+            details=[
+                {"label": "Email", "value": user.email},
+                {"label": "Temporary password", "value": password, "mono": True},
+            ],
+            button=login_button("Sign in to Stokogen"),
+            note="You will be asked to set a new password after you sign in. "
+                 "If you were not expecting this email, you can ignore it.",
         )
     except Exception:
         # The account still exists; an admin can resend the login details.

@@ -3,13 +3,12 @@ import secrets
 from datetime import timedelta
 
 from django.conf import settings
-from django.core.mail import send_mail
 from django.db import transaction
 from django.utils import timezone
 from django.utils.crypto import constant_time_compare, salted_hmac
 from rest_framework import serializers
 
-from core.utils.mail import send_in_background
+from core.utils.mail import send_branded_email, send_in_background
 from users_auth.models import PasswordOTPModel
 
 INVALID_OTP = "Invalid or expired OTP."
@@ -46,15 +45,21 @@ def issue_otp(user, purpose):
 
 def _send_otp_email(email, purpose, code):
     minutes = settings.PASSWORD_OTP_TIMEOUT // 60
-    send_mail(
-        subject=EMAIL_SUBJECTS[purpose],
-        message=(
+    action = "reset" if purpose == PasswordOTPModel.Purpose.RESET else "change"
+    send_branded_email(
+        EMAIL_SUBJECTS[purpose],
+        (
             f"Your verification code is {code}\n\n"
             f"It expires in {minutes} minutes. Do not share this code with anyone.\n"
             "If you did not request this, you can ignore this email."
         ),
-        from_email=settings.DEFAULT_FROM_EMAIL,
-        recipient_list=[email],
+        [email],
+        eyebrow=f"Password {action}", heading="Your verification code",
+        preheader=f"Your code expires in {minutes} minutes.",
+        paragraphs=[f"Enter this code in Stokogen to {action} your password."],
+        code=code,
+        note=f"The code expires in {minutes} minutes. Never share it with anyone, including Stokogen staff.\n"
+             "If you did not request this, you can ignore this email; your password stays the same.",
     )
 
 

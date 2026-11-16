@@ -5,11 +5,13 @@ in its own time zone, and at most once per local day:
 
     0 * * * *  cd /path/to/project && python manage.py send_subscription_reminders
 """
+from datetime import timedelta
+
 from django.conf import settings
-from django.core.mail import send_mail
 from django.core.management.base import BaseCommand
 from django.utils import timezone
 
+from core.utils.mail import login_button, send_branded_email
 from core.utils.timezones import business_tz
 from users_auth.models import BusinessModel
 
@@ -51,6 +53,40 @@ def reminder_message(business, days_left):
     )
 
 
+def reminder_email_content(business, days_left):
+    """The HTML layout for a reminder: colour, label, key facts and the call to action."""
+    subscription = business.subscription
+    end = timezone.localtime(subscription.end_date, business_tz(business))
+    trial = subscription.is_trial
+    expired = days_left < 0
+    if expired:
+        heading, tone = "Your data is now read-only", "danger"
+    elif days_left == 0:
+        heading, tone = ("Your free trial ends today" if trial else "Your subscription ends today"), "danger"
+    else:
+        heading = f"{days_left} day{'s' if days_left != 1 else ''} left on your {'free trial' if trial else 'subscription'}"
+        tone = "warning"
+    details = [
+        {"label": "Business", "value": business.name},
+        {"label": "Plan", "value": f"{subscription.plan.name}{' (free trial)' if trial else ''}"},
+    ]
+    if expired:
+        grace_end = end + timedelta(days=settings.SUBSCRIPTION_GRACE_DAYS)
+        details.append({"label": "Read-only since", "value": f"{grace_end:%d %b %Y, %I:%M %p}", "highlight": True})
+    else:
+        details.append({"label": "Ends", "value": f"{end:%d %b %Y, %I:%M %p}", "highlight": True})
+    if days_left == 0 and not trial:
+        details.append({"label": "Full access until", "value": f"{end + timedelta(days=settings.SUBSCRIPTION_GRACE_DAYS):%d %b %Y}"})
+    return {
+        "tone": tone,
+        "eyebrow": "Free trial" if trial else "Subscription",
+        "heading": heading,
+        "details": details,
+        "button": login_button("Choose a plan" if trial else "Renew subscription"),
+        "note": "Your data is never deleted. Without an active plan it only becomes read-only until you subscribe.",
+    }
+
+
 class Command(BaseCommand):
     help = "Email business owners whose subscription ends soon, ends today, or whose grace period just ended."
 
@@ -84,7 +120,8 @@ class Command(BaseCommand):
             if options["dry_run"]:
                 self.stdout.write(f"[dry run] {business.owner.email}: {subject}")
             else:
-                send_mail(subject, message, settings.DEFAULT_FROM_EMAIL, [business.owner.email])
+                send_branded_email(subject, message, [business.owner.email], paragraphs=[message],
+                                   preheader=message, **reminder_email_content(business, days_left))
                 BusinessModel.objects.filter(pk=business.pk).update(reminder_sent_on=today)
             sent += 1
         self.stdout.write(self.style.SUCCESS(f"{sent} subscription reminder(s) {'found' if options['dry_run'] else 'sent'}."))

@@ -48,6 +48,14 @@ class FreeTrialTests(APITestCase):
         self.assertAlmostEqual((ends - timezone.now()).total_seconds(), timedelta(days=7).total_seconds(), delta=60)
         self.assertEqual(mail.outbox[-1].to, ["owner@example.com"])
         self.assertIn("free Trail trial", mail.outbox[-1].subject)
+        html, mimetype = mail.outbox[-1].alternatives[0]
+        self.assertEqual(mimetype, "text/html")
+        self.assertIn("cid:stokogen-logo", html)
+        self.assertIn("7 days", html)
+        raw = mail.outbox[-1].message()
+        related = next(part for part in raw.walk() if part.get_content_type() == "multipart/related")
+        logo = next(part for part in related.iter_parts() if part.get_content_type() == "image/png")
+        self.assertEqual(logo["Content-ID"], "<stokogen-logo>")
 
         state = self.state()
         self.assertEqual((state["status"], state["is_trial"], state["read_only"]), ("active", True, False))

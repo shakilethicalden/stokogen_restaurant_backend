@@ -5,7 +5,6 @@ from django.conf import settings
 from django.contrib.auth import authenticate
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
-from django.core.mail import send_mail
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
@@ -15,7 +14,7 @@ from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, Ou
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from core.utils.currencies import DEFAULT_CURRENCY, currency_info, validate_currency
-from core.utils.mail import send_in_background
+from core.utils.mail import login_button, send_branded_email, send_in_background
 from core.utils.timezones import UNSET_BUSINESS_ZONE, business_tz, request_time_zone, validate_time_zone
 from core.utils.plan_limits import (
     PLAN_LIMIT_LABELS,
@@ -864,14 +863,27 @@ def send_trial_email(business, subscription):
     if not business.owner.email:
         return
     end = timezone.localtime(subscription.end_date, business_tz(business))
+    plan = subscription.plan.name
+    days = round((subscription.end_date - subscription.start_date).total_seconds() / 86400)
     try:
-        send_mail(
-            f"Your free {subscription.plan.name} trial has started",
-            f"{business.name} now has a free trial of the {subscription.plan.name} plan until {end:%Y-%m-%d %H:%M}.\n\n"
+        send_branded_email(
+            f"Your free {plan} trial has started",
+            f"{business.name} now has a free trial of the {plan} plan until {end:%Y-%m-%d %H:%M}.\n\n"
             "Choose a plan before it ends to keep full access. When the trial ends your data stays safe but becomes "
             "read-only until you subscribe.",
-            settings.DEFAULT_FROM_EMAIL,
             [business.owner.email],
+            tone="success", eyebrow="Free trial", heading=f"Your free {plan} trial has started",
+            preheader=f"Full access to the {plan} plan until {end:%d %b %Y}.",
+            paragraphs=[f"{business.name} now has full access to the {plan} plan, free of charge."],
+            details=[
+                {"label": "Business", "value": business.name},
+                {"label": "Plan", "value": plan},
+                {"label": "Length", "value": f"{days} day{'s' if days != 1 else ''}"},
+                {"label": "Trial ends", "value": f"{end:%d %b %Y, %I:%M %p}", "highlight": True},
+            ],
+            button=login_button("Open Stokogen"),
+            note="Choose a plan before the trial ends to keep full access. When it ends your data stays safe "
+                 "but becomes read-only until you subscribe.",
         )
     except Exception:
         logger.exception("Could not send the trial email for business %s", business.pk)
