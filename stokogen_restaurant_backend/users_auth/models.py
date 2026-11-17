@@ -186,6 +186,9 @@ class BusinessModel(models.Model):
     time_zone = models.CharField(max_length=64, default="UTC", db_default="UTC")
     # ISO 4217 code for every amount in this business (menu prices, orders, reports, receipts).
     currency = models.CharField(max_length=3, default="USD", db_default="USD")
+    # International dialling code without "+", e.g. "880", to turn local numbers into WhatsApp numbers.
+    # Empty means unknown; responses then fall back to the code of the business time zone's country.
+    phone_country_code = models.CharField(max_length=4, blank=True, default="", db_default="")
     # Local date of the last subscription reminder email, so one is sent at most once a day.
     reminder_sent_on = models.DateField(null=True, blank=True)
     plan = models.ForeignKey('PlanModel', on_delete=models.SET_NULL, null=True, related_name='businesses')

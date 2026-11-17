@@ -99,6 +99,10 @@ API_DOCS_PUBLIC=True                 # serve /api/docs/, /api/redoc/, /api/schem
 # LOW_STOCK_EMAIL_ALERTS=True
 # PASSWORD_OTP_TIMEOUT=600
 # PASSWORD_OTP_MAX_ATTEMPTS=5
+# --- Public invoice links shared with guests (WhatsApp) ---
+PUBLIC_INVOICE_URL=https://stokgen-resturent-portal.vercel.app/r/{token}   # frontend page; empty = share_url null
+# PUBLIC_INVOICE_LINK_DAYS=0         # days a link works after creation/rotation; 0 = never expires
+# PUBLIC_INVOICE_THROTTLE_RATE=60/minute
 # --- Platform billing (what businesses pay Stokogen; see SUPER_ADMIN_GUIDE.md) ---
 # PLATFORM_CURRENCY=INR             # plan prices, invoices and income
 # PLATFORM_TIME_ZONE=Asia/Kolkata   # days and months in the revenue reports
@@ -237,9 +241,16 @@ python manage.py makemigrations
 python manage.py migrate
 ```
 
-The `billing` migrations (first deploy of billing) create an invoice for every paid subscription that already
-exists, marked as paid on its start date (reference `BACKFILL`), so earlier income appears in the revenue reports.
-Back up the database first (4.2).
+Then fill in data for rows that existed before newer features. Migration files are not in git (each server makes
+its own), so this is a command, not a migration. It is safe to run after every deploy; it skips what is already done:
+
+```bash
+python manage.py backfill_existing_data
+```
+
+It gives every paid subscription from before billing an invoice marked as paid on its start date (reference
+`BACKFILL`, so earlier income shows in the revenue reports), every old order a public invoice link token, and every
+business without one a phone dialling code from its time zone. Back up the database first (4.2) the first time.
 
 ### 5.3 After migrating
 

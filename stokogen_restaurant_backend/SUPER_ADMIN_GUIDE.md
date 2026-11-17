@@ -30,7 +30,7 @@ Three records, three questions:
 - **Currency:** everything Stokogen charges is in Indian Rupees (`INR`, ₹). This is separate from each restaurant's own currency for its menu and orders.
 - **Time zone:** reports group days and months in India time (`Asia/Kolkata`).
 - **Methods:** UPI, bank transfer (NEFT/IMPS/RTGS), cash, card, cheque, other. Always fill in the reference (UTR or UPI reference): it is how you match a payment to a bank statement later.
-- **History:** every subscription that existed before billing was switched on got an invoice marked as paid on its start date (reference `BACKFILL`), so past income shows up in the reports.
+- **History:** every subscription that existed before billing was switched on gets an invoice marked as paid on its start date (reference `BACKFILL`), so past income shows up in the reports. On the server this is done by `python manage.py backfill_existing_data` after `migrate` (see DEPLOYMENT.md).
 
 ## First-time setup
 

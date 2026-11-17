@@ -609,6 +609,7 @@ Errors `400`: duplicate email, business name, business email or phone; unknown p
 | `business_website`      | No       | URL or `null`.                                                                     |
 | `time_zone`             | No       | IANA name from [List Time Zones](#list-time-zones). Default the `X-Timezone` header, else `UTC`. |
 | `currency`              | No       | ISO code from [List Currencies](#list-currencies), case-insensitive. Default `USD`. |
+| `phone_country_code`    | No       | Dialling code, e.g. `880`. Default: the code of `time_zone`'s country.              |
 | `plan_id`               | No       | Starts a subscription to this plan.                                                  |
 | `coupon_code`           | No       | Needs `plan_id`. Must be active and valid for the plan.                            |
 
@@ -1427,6 +1428,8 @@ No request body.
 
 A business admin owns one business. Super admins see and manage all of them.
 
+Every business response also has `phone_country_code`: the international dialling code without `+` (e.g. `"880"`, `"91"`), for turning local phone numbers into WhatsApp numbers. When it was never set, the code of the business time zone's country is returned (`""` for `UTC`). The examples below were recorded before the field existed and leave it out.
+
 ### Get Business
 
 `GET /api/businesses/{id}/` · **Who:** Super admin, business admin (own)
@@ -1565,6 +1568,7 @@ Staff get `403`. Plan and subscription are changed only by super admins ([Change
 | `website`        | No       | URL or `null`.                                                                         |
 | `time_zone`      | On PUT   | IANA name. Branches without their own zone follow it.                                    |
 | `currency`       | No       | ISO code. Changing it does not convert existing amounts.                                 |
+| `phone_country_code` | No   | Dialling code, 1–4 digits; a leading `+` is removed (`"+91"` → `"91"`). `""` = use the time zone's. |
 | `logo`           | No       | Image, max 2 MB, sent as `multipart/form-data`. Send `null` (JSON) to remove it.     |
 | `is_active`      | No       | Super admins only: `false` suspends the business (read-only), `true` reactivates it. |
 
@@ -8302,6 +8306,8 @@ Pricing (calculated by the server):
 - `payable_amount` = subtotal − discount + tax + service charge + delivery charge.
 - `paid_amount` and `payment_status` (`UNPAID`, `PARTIAL`, `PAID`, `REFUNDED`) come from completed [payments](#payments).
 
+Every order also has `share_token` and `share_url` (read-only) for its [public invoice link](#public-invoice-no-login); they are left out of the examples below.
+
 Tables: dine-in orders need `table_ids`; the tables must be `AVAILABLE` and become `OCCUPIED`. They stay occupied after payment until [Release Order Table](#release-order-table).
 
 What can be ordered (otherwise `400`, e.g. `{"items": ["Burger is not available right now."]}`): items and combos that are not deleted, active and available, inside their time windows (and combo `valid_from`–`valid_to`); variants, addons and modifier options that are not deleted and available. When editing, lines already on the order are kept even if the menu changed.
@@ -8814,6 +8820,84 @@ No request body.
 ```json
 {"success": true, "message": "Receipt sent to nadia@example.com", "data": {"email": "nadia@example.com"}}
 ```
+
+### Public Invoice Link
+
+Each order gets a random `share_token` (24 characters) when it is created, returned on every order response with a ready `share_url`:
+
+```json
+{"id": "6e500bec-b003-48b1-808c-4c80d4fc240a", "order_number": "ORD-20261117-0001",
+ "share_token": "gPrJGaHGZZjEnMWCQohJgUfd", "share_url": "https://app.example.com/r/gPrJGaHGZZjEnMWCQohJgUfd", "…": "order fields"}
+```
+
+`share_url` is built from the server setting `PUBLIC_INVOICE_URL` (e.g. `https://portal.example.com/r/{token}`); it is `null` when that is not set. Put the link in the WhatsApp message; the guest opens it without logging in and the page loads [Public Invoice (No Login)](#public-invoice-no-login).
+
+### Rotate Invoice Link
+
+`POST /api/orders/{id}/share-token/rotate/` · **Who:** Business admin, manager, cashier
+
+Gives the order a new token; the old link stops working at once (e.g. it was sent to the wrong number). No request body.
+
+**Response** `200`:
+
+```json
+{
+  "success": true,
+  "message": "Invoice link replaced",
+  "data": {"share_token": "kfnKDEr29t1udlDfBToq29gB", "share_url": "https://app.example.com/r/kfnKDEr29t1udlDfBToq29gB"}
+}
+```
+
+### Public Invoice (No Login)
+
+`GET /api/public/orders/{share_token}/` · **Who:** Public (no token; an `Authorization` header is ignored)
+
+Only what the guest's invoice needs: no other orders, no staff (waiter, cashier), no customer phone or email, no order notes, no payment references. Times are branch local. `404` `{"detail": "This invoice link is not valid."}` for an unknown, rotated or expired token. Rate-limited per IP (`PUBLIC_INVOICE_THROTTLE_RATE`, default 60 per minute; `429` after that). Links never expire unless `PUBLIC_INVOICE_LINK_DAYS` is set (days after the token was created or rotated).
+
+**Response** `200`:
+
+```json
+{
+  "success": true,
+  "message": "Invoice retrieved successfully",
+  "data": {
+    "order_number": "ORD-20261117-0001",
+    "ordered_at": "2026-11-17T22:56:05.942723+05:30",
+    "time_zone": "Asia/Kolkata",
+    "order_type": "DINE_IN",
+    "order_type_display": "Dine In",
+    "tables": ["T4"],
+    "business": {"name": "Spice Route", "address": "12 MG Road", "phone_number": "9845000001", "logo": null},
+    "branch": {"name": "Indiranagar"},
+    "customer": {"name": "Asha Rao"},
+    "items": [
+      {
+        "name": "Biryani - Full",
+        "quantity": 2,
+        "unit_price": "300.00",
+        "total_price": "600.00",
+        "addons": [],
+        "modifiers": [],
+        "note": "Less spicy"
+      }
+    ],
+    "subtotal": "600.00",
+    "discount_amount": "0.00",
+    "vat_tax_percentage": "5.00",
+    "tax_amount": "30.00",
+    "service_charge": "0.00",
+    "delivery_charge": "0.00",
+    "payable_amount": "630.00",
+    "paid_amount": "300.00",
+    "balance": "330.00",
+    "payment_status": "PARTIAL",
+    "payments": [{"method": "CASH", "method_display": "Cash", "amount": "300.00", "paid_at": "2026-11-17T22:56:06.003492+05:30"}],
+    "currency": {"code": "INR", "name": "Indian Rupee", "symbol": "₹"}
+  }
+}
+```
+
+`customer` is `null` without a customer; `logo` is a full URL when the business has one; `addons` are `{"name", "price"}` and `modifiers` `{"group", "name", "extra_price"}`. Only completed payments are listed.
 
 ## Payments
 

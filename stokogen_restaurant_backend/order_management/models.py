@@ -1,3 +1,4 @@
+import secrets
 import uuid
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -136,6 +137,9 @@ class OrderModel(models.Model):
     paid_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     payment_status = models.CharField(max_length=20, choices=PaymentStatus.choices, default=PaymentStatus.UNPAID)
     notes = models.TextField(null=True, blank=True)
+    # Unguessable key for the public invoice link (GET /api/public/orders/{share_token}/). Rotating it revokes the link.
+    share_token = models.CharField(max_length=40, unique=True, null=True, blank=True, editable=False)
+    share_token_created_at = models.DateTimeField(null=True, blank=True, editable=False)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -144,6 +148,18 @@ class OrderModel(models.Model):
         constraints = [
             models.UniqueConstraint(fields=("branch", "order_number"), name="unique_order_number_per_branch"),
         ]
+
+    def save(self, *args, **kwargs):
+        if not self.share_token:
+            self.new_share_token()
+            if kwargs.get("update_fields") is not None:
+                kwargs["update_fields"] = {*kwargs["update_fields"], "share_token", "share_token_created_at"}
+        super().save(*args, **kwargs)
+
+    def new_share_token(self):
+        """Set a fresh token (24 URL-safe characters, 144 random bits). Call save() to store it."""
+        self.share_token = secrets.token_urlsafe(18)
+        self.share_token_created_at = timezone.now()
 
     @property
     def payable_amount(self):

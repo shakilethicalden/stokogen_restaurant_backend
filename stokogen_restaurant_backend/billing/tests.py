@@ -1,9 +1,7 @@
-import importlib
 from datetime import timedelta
 from decimal import Decimal
 from io import StringIO
 
-from django.apps import apps as django_apps
 from django.core import mail
 from django.core.management import call_command
 from django.utils import timezone
@@ -366,10 +364,11 @@ class PlatformTests(BillingTestCase):
         SubscriptionModel.objects.create(user=self.owner, plan=self.starter, original_price="999.00", final_price="999.00",
                                          end_date=timezone.now() + timedelta(days=30))
         SubscriptionModel.objects.create(user=self.owner, plan=self.starter, is_trial=True, end_date=timezone.now())
-        module = importlib.import_module("billing.migrations.0002_backfill_paid_invoices")
-        module.backfill(django_apps, None)
+        out = StringIO()
+        call_command("backfill_existing_data", stdout=out)
+        self.assertIn("1 paid invoice(s)", out.getvalue())
         invoice = Invoice.objects.get()
         self.assertEqual((invoice.status, invoice.amount_paid, invoice.business_id), ("PAID", Decimal("999.00"), self.business.pk))
         self.assertEqual(InvoicePayment.objects.get().reference, "BACKFILL")
-        module.backfill(django_apps, None)  # running again changes nothing
+        call_command("backfill_existing_data", stdout=StringIO())  # running again changes nothing
         self.assertEqual(Invoice.objects.count(), 1)

@@ -649,12 +649,16 @@ class OrderSerializer(BranchOwnedValidationMixin, serializers.ModelSerializer):
     items = OrderItemSerializer(many=True)
     payments = PaymentSerializer(many=True, read_only=True)
     payable_amount = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
+    share_token = serializers.CharField(read_only=True)
+    share_url = serializers.SerializerMethodField()
 
     class Meta:
         model = OrderModel
         fields = (
             "id",
             "order_number",
+            "share_token",
+            "share_url",
             "branch",
             "branch_id",
             "customer",
@@ -699,6 +703,11 @@ class OrderSerializer(BranchOwnedValidationMixin, serializers.ModelSerializer):
             "updated_at",
         )
         validators = []
+
+    def get_share_url(self, obj) -> str | None:
+        from order_management.receipts import share_url
+
+        return share_url(obj)
 
     def _validate_offer(self, attrs, branch):
         offer_code = attrs.pop("offer_code", None)

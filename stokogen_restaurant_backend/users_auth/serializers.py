@@ -15,6 +15,7 @@ from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, Ou
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from core.utils.currencies import DEFAULT_CURRENCY, currency_info, validate_currency
+from core.utils.phone import calling_code_for_time_zone, validate_phone_country_code
 from core.utils.mail import login_button, send_branded_email, send_in_background
 from core.utils.timezones import UNSET_BUSINESS_ZONE, business_tz, request_time_zone, validate_time_zone
 from core.utils.plan_limits import (
@@ -159,6 +160,8 @@ class BusinessAdminRegisterSerializer(serializers.Serializer):
     # Omitted: the X-Timezone header of the registering device, otherwise UTC.
     time_zone = serializers.CharField(required=False, validators=[validate_time_zone])
     currency = serializers.CharField(required=False, default=DEFAULT_CURRENCY)
+    # Optional: defaults to the dialling code of the time zone's country.
+    phone_country_code = serializers.CharField(required=False, allow_blank=True, max_length=5)
     plan_id = serializers.PrimaryKeyRelatedField(
         queryset=PlanModel.objects.all(),
         source="plan",
@@ -176,6 +179,9 @@ class BusinessAdminRegisterSerializer(serializers.Serializer):
 
     def validate_currency(self, value):
         return validate_currency(value)
+
+    def validate_phone_country_code(self, value):
+        return validate_phone_country_code(value)
 
     def validate_business_name(self, value):
         if BusinessModel.objects.filter(name__iexact=value).exists():
@@ -226,6 +232,9 @@ class BusinessAdminRegisterSerializer(serializers.Serializer):
             ),
             "currency": validated_data.pop("currency"),
         }
+        business_data["phone_country_code"] = (
+            validated_data.pop("phone_country_code", "") or calling_code_for_time_zone(business_data["time_zone"])
+        )
 
         user = User(
             email=validated_data.pop("email"),
@@ -670,6 +679,7 @@ class BusinessSerializer(serializers.ModelSerializer):
     subscription = SubscriptionSerializer(read_only=True)
     subscription_status = serializers.SerializerMethodField()
     currency_symbol = serializers.SerializerMethodField()
+    phone_country_code = serializers.SerializerMethodField()
 
     class Meta:
         model = BusinessModel
@@ -685,6 +695,7 @@ class BusinessSerializer(serializers.ModelSerializer):
             "time_zone",
             "currency",
             "currency_symbol",
+            "phone_country_code",
             "subscription",
             "subscription_status",
             "joined_date",
@@ -697,6 +708,9 @@ class BusinessSerializer(serializers.ModelSerializer):
         
     def get_subscription_status(self, obj) -> str:
         return subscription_state(obj)["status"]
+
+    def get_phone_country_code(self, obj) -> str:
+        return obj.phone_country_code or calling_code_for_time_zone(obj.time_zone)
 
     def get_currency_symbol(self, obj) -> str:
         return currency_info(obj.currency)["symbol"]
@@ -714,11 +728,13 @@ class BusinessUpdateSerializer(serializers.ModelSerializer):
     time_zone = serializers.CharField(validators=[validate_time_zone])
     # Optional so clients that predate currency can still PUT the profile.
     currency = serializers.CharField(required=False)
+    phone_country_code = serializers.CharField(required=False, allow_blank=True, max_length=5)
     logo = serializers.ImageField(required=False, allow_null=True)
 
     class Meta:
         model = BusinessModel
-        fields = ("name", "contact_person", "address", "phone_number", "email", "website", "time_zone", "currency", "logo", "is_active")
+        fields = ("name", "contact_person", "address", "phone_number", "email", "website", "time_zone", "currency",
+                  "phone_country_code", "logo", "is_active")
         validators = []
 
     def validate_is_active(self, value):
@@ -728,6 +744,9 @@ class BusinessUpdateSerializer(serializers.ModelSerializer):
 
     def validate_currency(self, value):
         return validate_currency(value)
+
+    def validate_phone_country_code(self, value):
+        return validate_phone_country_code(value)
 
     def validate_logo(self, value):
         if value and value.size > self.MAX_LOGO_BYTES:

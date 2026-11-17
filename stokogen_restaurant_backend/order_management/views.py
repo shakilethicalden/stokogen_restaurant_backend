@@ -1,3 +1,6 @@
+from datetime import timedelta
+
+from django.conf import settings
 from django.db import transaction
 from django.http import HttpResponse
 from django.utils import timezone
@@ -6,7 +9,9 @@ from drf_spectacular.utils import OpenApiResponse, extend_schema
 from rest_framework.decorators import action
 from rest_framework import filters, generics, serializers, status
 from rest_framework.exceptions import NotFound
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.throttling import ScopedRateThrottle
+from rest_framework.views import APIView
 from rest_framework.response import Response
 
 from branches.models import TableModel
@@ -27,7 +32,7 @@ from order_management.models import (
     ReservationModel,
 )
 from order_management.payments import sync_payment_totals
-from order_management.receipts import build_receipt, email_receipt, render_receipt_html
+from order_management.receipts import build_receipt, email_receipt, public_invoice, render_receipt_html, share_url
 from order_management.serializers import (
     CustomerSerializer,
     LoyaltyAdjustmentSerializer,
@@ -281,6 +286,19 @@ class OrderViewSet(OrderManagementAccessMixin, BaseModelViewSet):
     def receipt_print(self, request, *args, **kwargs):
         return HttpResponse(render_receipt_html(build_receipt(self.get_object(), request)), content_type="text/html; charset=utf-8")
 
+    @extend_schema(request=None, responses={200: OpenApiTypes.OBJECT})
+    @action(detail=True, methods=("post",), url_path="share-token/rotate")
+    def rotate_share_token(self, request, *args, **kwargs):
+        """New public invoice link; the old one stops working at once (e.g. it was sent to the wrong number)."""
+        if not self._user_can_write():
+            return Response({"detail": "Only business admins and active branch staff can change invoice links."},
+                            status=status.HTTP_403_FORBIDDEN)
+        order = self.get_object()
+        order.new_share_token()
+        order.save(update_fields=("share_token", "share_token_created_at", "updated_at"))
+        return api_response(success=True, message="Invoice link replaced",
+                            data={"share_token": order.share_token, "share_url": share_url(order)})
+
     @extend_schema(request=ReceiptEmailSerializer, responses={200: OpenApiTypes.OBJECT})
     @action(detail=True, methods=("post",), url_path="receipt/email")
     def receipt_email(self, request, *args, **kwargs):
@@ -394,3 +412,26 @@ class LoyaltySettingsView(generics.GenericAPIView):
         serializer.save()
         return api_response(success=True, message="Loyalty settings updated", data=serializer.data)
 
+
+
+class PublicOrderInvoiceView(APIView):
+    """An order's invoice for the guest, by its share token. No login; only invoice data, never staff details."""
+    authentication_classes = ()
+    permission_classes = (AllowAny,)
+    throttle_classes = (ScopedRateThrottle,)
+    throttle_scope = "public_invoice"
+
+    @extend_schema(auth=[], responses={200: OpenApiTypes.OBJECT, 404: OpenApiTypes.OBJECT})
+    def get(self, request, share_token):
+        order = (
+            OrderModel.objects.select_related("branch__business", "customer", "offer")
+            .prefetch_related("tables", "items__addons", "items__modifiers", "payments")
+            .filter(share_token=share_token).first()
+        )
+        days = settings.PUBLIC_INVOICE_LINK_DAYS
+        expired = bool(order and days and order.share_token_created_at
+                       and order.share_token_created_at + timedelta(days=days) < timezone.now())
+        if not order or expired:
+            # The same answer for unknown, rotated and expired links, so tokens cannot be probed.
+            raise NotFound("This invoice link is not valid.")
+        return api_response(success=True, message="Invoice retrieved successfully", data=public_invoice(order, request))

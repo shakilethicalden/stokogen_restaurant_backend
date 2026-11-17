@@ -205,6 +205,12 @@ SUBSCRIPTION_REMINDER_DAYS = [int(day) for day in os.getenv("SUBSCRIPTION_REMIND
 # Local hour (0-23) in each business's own time zone when its reminder is sent. Run the command every hour.
 SUBSCRIPTION_REMINDER_HOUR = int(os.getenv("SUBSCRIPTION_REMINDER_HOUR", "9"))
 
+# Public order invoice links shared with guests (e.g. on WhatsApp). The frontend page that shows them;
+# "{token}" is replaced by the order's share_token. Empty: orders return share_url null and only share_token.
+PUBLIC_INVOICE_URL = os.getenv("PUBLIC_INVOICE_URL", "")
+# Days a link works after it was created or rotated; 0 = no expiry.
+PUBLIC_INVOICE_LINK_DAYS = int(os.getenv("PUBLIC_INVOICE_LINK_DAYS", "0"))
+
 # Platform billing (what businesses pay Stokogen). Plan prices, invoices and income are in this currency.
 PLATFORM_CURRENCY = os.getenv("PLATFORM_CURRENCY", "INR")
 # Revenue and signup reports group days and months in this zone.
@@ -234,6 +240,8 @@ REST_FRAMEWORK = {
     'DEFAULT_THROTTLE_RATES': {
         'password_otp': os.getenv("PASSWORD_OTP_THROTTLE_RATE", "5/hour"),
         'password_otp_verify': os.getenv("PASSWORD_OTP_VERIFY_THROTTLE_RATE", "20/hour"),
+        # Public invoice links (no login), per client IP.
+        'public_invoice': os.getenv("PUBLIC_INVOICE_THROTTLE_RATE", "60/minute"),
     },
     # 'DEFAULT_PERMISSION_CLASSES': (
     #     'rest_framework.permissions.IsAuthenticated',

@@ -150,3 +150,43 @@ def email_receipt(receipt, recipient):
     message = EmailMultiAlternatives(subject, text, settings.DEFAULT_FROM_EMAIL, [recipient])
     message.attach_alternative(render_receipt_html(receipt), "text/html")
     send_in_background(message.send)
+
+
+def share_url(order):
+    """Link to the frontend's public invoice page, or None when PUBLIC_INVOICE_URL is not set."""
+    template = settings.PUBLIC_INVOICE_URL
+    if not template or not order.share_token:
+        return None
+    return template.replace("{token}", order.share_token) if "{token}" in template else f"{template.rstrip('/')}/{order.share_token}"
+
+
+def public_invoice(order, request=None):
+    """What a guest may see without logging in: no staff, no customer contact details, no internal references."""
+    receipt = build_receipt(order, request)
+    business = receipt["business"]
+    return {
+        "order_number": receipt["receipt_number"],
+        "ordered_at": receipt["ordered_at"],
+        "time_zone": receipt["time_zone"],
+        "order_type": receipt["order_type"],
+        "order_type_display": receipt["order_type_display"],
+        "tables": receipt["tables"],
+        "business": {"name": business["name"], "address": business["address"], "phone_number": business["phone_number"],
+                     "logo": business["logo"]},
+        "branch": {"name": receipt["branch"]["name"]},
+        "customer": {"name": receipt["customer"]["name"]} if receipt["customer"] else None,
+        "items": receipt["items"],
+        "subtotal": receipt["subtotal"],
+        "discount_amount": receipt["discount_amount"],
+        "vat_tax_percentage": receipt["vat_tax_percentage"],
+        "tax_amount": receipt["tax_amount"],
+        "service_charge": receipt["service_charge"],
+        "delivery_charge": receipt["delivery_charge"],
+        "payable_amount": receipt["total"],
+        "paid_amount": receipt["paid_amount"],
+        "balance": receipt["due_amount"],
+        "payment_status": receipt["payment_status"],
+        "payments": [{"method": p["method"], "method_display": p["method_display"], "amount": p["amount"], "paid_at": p["paid_at"]}
+                     for p in receipt["payments"]],
+        "currency": receipt["currency"],
+    }
