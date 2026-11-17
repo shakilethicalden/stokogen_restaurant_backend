@@ -42,6 +42,19 @@ class StockLockingTests(APITransactionTestCase):
                 mock.patch.object(stock_module, "get_stock", self.checked_get_stock):
             return self.client.post(url, payload, format="json")
 
+    def test_side_effect_failures_after_commit_do_not_return_500(self):
+        """The low-stock email and the live update run after the commit; their failures must not fail the request."""
+        IngredientModel.objects.filter(pk=self.bun.pk).update(reorder_level="8")
+        self.real_get_stock = stock_module.get_stock
+        payload = {"branch_id": str(self.branch.pk), "warehouse_id": str(self.warehouse.pk), "ingredient_id": str(self.bun.pk),
+                   "quantity": "4"}
+        with mock.patch("inventory_purchasing_management.alerts.send_branded_email", side_effect=ConnectionError("SMTP down")) as email, \
+                mock.patch("realtime.events.get_channel_layer", side_effect=ConnectionError("Redis down")):
+            response = self.client.post("/api/inventory-consumptions/", payload, format="json")
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
+        self.assertTrue(email.called, "The low-stock email was attempted")
+        self.assertEqual(IngredientStockModel.objects.get(ingredient=self.bun).quantity, Decimal("6.000"))
+
     def test_consumption_and_wastage_lock_stock_inside_a_transaction(self):
         used = self.post("/api/inventory-consumptions/", note="Lunch prep")
         self.assertEqual(used.status_code, status.HTTP_201_CREATED, used.data)

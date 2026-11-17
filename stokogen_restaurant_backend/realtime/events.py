@@ -18,7 +18,12 @@ def branch_group(branch_id):
 
 
 def _send(events):
-    layer = get_channel_layer()
+    # Runs after the commit: any error here would turn a saved change into a 500 that clients retry.
+    try:
+        layer = get_channel_layer()
+    except Exception:
+        logger.exception("Channel layer unavailable; %s event(s) not published", len(events))
+        return
     if layer is None:
         return
     for event in events:
@@ -62,7 +67,8 @@ def publish(event_type, branch_id, record_id, **data):
     events = _pending_events(connection)
     key = (event_type.split(".")[0], str(record_id))
     previous = events.pop(key, None)
-    # A record created in this transaction stays "created" when it is updated again.
+    # A record created in this transaction stays "created" when it is updated again, and keeps the extra
+    # fields only the created event carries (e.g. a kitchen ticket's order_type and table_numbers).
     if previous and previous["type"].endswith(".created") and event_type.endswith(".updated"):
-        event["type"] = previous["type"]
+        event = {**previous, **event, "type": previous["type"]}
     events[key] = event

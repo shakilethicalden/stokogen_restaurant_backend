@@ -38,11 +38,20 @@ def payment_changed(sender, instance, **kwargs):
         publish("order.updated", order.branch_id, order.pk, **_order_data(order))
 
 
+def _ticket_order_data(ticket):
+    """Order type and tables, so the kitchen board can show a new ticket before it refetches."""
+    order = OrderModel.objects.filter(pk=ticket.order_id).only("pk", "order_type").first()
+    if not order:
+        return {}
+    return {"order_type": order.order_type,
+            "table_numbers": sorted(order.tables.values_list("table_number", flat=True))}
+
+
 @receiver(post_save, sender=KitchenTicketModel)
 def ticket_saved(sender, instance, created, **kwargs):
     publish(f"kitchen_ticket.{_action(created)}", instance.branch_id, instance.pk,
             ticket_number=instance.ticket_number, order_id=str(instance.order_id), status=instance.status,
-            priority=instance.priority)
+            priority=instance.priority, **(_ticket_order_data(instance) if created else {}))
 
 
 @receiver(post_delete, sender=KitchenTicketModel)

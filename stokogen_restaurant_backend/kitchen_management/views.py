@@ -52,9 +52,9 @@ class KitchenTicketViewSet(KitchenAccessMixin, BaseModelViewSet):
 
     def get_queryset(self):
         queryset = (
-            KitchenTicketModel.objects.select_related("business", "branch", "branch__business", "order")
+            KitchenTicketModel.objects.select_related("business", "branch", "branch__business", "order", "order__waiter")
             .prefetch_related(
-                "items", "items__order_item__addons", "items__order_item__modifiers", "items__assignments",
+                "order__tables", "items", "items__order_item__addons", "items__order_item__modifiers", "items__assignments",
                 "items__assignments__staff", "items__status_logs", "assignments", "assignments__staff",
             )
             .distinct()

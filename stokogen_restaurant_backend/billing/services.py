@@ -122,7 +122,7 @@ def record_payment(invoice, *, amount=None, method, reference="", paid_at=None, 
 
 
 @transaction.atomic
-def record_refund(invoice, *, amount=None, method, reference="", note="", end_subscription=False, user=None):
+def record_refund(invoice, *, amount=None, method, reference="", paid_at=None, note="", end_subscription=False, user=None):
     invoice = lock_invoice(invoice)
     refundable = invoice.amount_paid - invoice.amount_refunded
     if invoice.status == Invoice.Status.VOID or refundable <= ZERO:
@@ -134,7 +134,7 @@ def record_refund(invoice, *, amount=None, method, reference="", note="", end_su
         raise serializers.ValidationError({"amount": f"Amount is more than what was paid ({refundable})."})
     refund = InvoicePayment.objects.create(
         invoice=invoice, kind=InvoicePayment.Kind.REFUND, amount=amount, method=method, reference=reference,
-        note=note, recorded_by=user,
+        paid_at=paid_at or timezone.now(), note=note, recorded_by=user,
     )
     refresh_invoice(invoice)
     subscription_ended = False

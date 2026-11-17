@@ -1,7 +1,7 @@
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
-from billing.views import (AdminBusinessViewSet, AdminInvoiceViewSet, AnnouncementViewSet, AuditLogViewSet,
+from billing.views import (AdminBusinessViewSet, AdminInvoiceViewSet, AnnouncementViewSet, AuditLogViewSet, CouponCheckView,
                            LiveAnnouncementView, MyInvoiceViewSet, OverviewView, PaymentInfoView, PaymentLedgerViewSet,
                            PlanRequestView, PlatformSettingsView, RevenueExportView, RevenueView, SuperAdminViewSet)
 
@@ -26,6 +26,7 @@ urlpatterns = [
     # Business admin
     path("billing/plan-requests/", PlanRequestView.as_view(), name="billing-plan-requests"),
     path("billing/payment-info/", PaymentInfoView.as_view(), name="billing-payment-info"),
+    path("billing/coupons/validate/", CouponCheckView.as_view(), name="billing-coupon-check"),
     path("billing/", include(billing_router.urls)),
     # Everyone signed in
     path("announcements/", LiveAnnouncementView.as_view(), name="announcements"),

@@ -121,8 +121,12 @@ class RefundInputSerializer(serializers.Serializer):
     amount = serializers.DecimalField(max_digits=12, decimal_places=2, required=False, min_value=Decimal("0.01"))
     method = serializers.ChoiceField(choices=InvoicePayment.Method.choices)
     reference = serializers.CharField(max_length=100, required=False, allow_blank=True, default="")
+    # When the money went back; like payments, it can be backdated but not in the future. Default: now.
+    paid_at = serializers.DateTimeField(required=False)
     note = serializers.CharField(required=False, allow_blank=True, default="")
     end_subscription = serializers.BooleanField(default=False)
+
+    validate_paid_at = PaymentInputSerializer.validate_paid_at
 
 
 class ReasonSerializer(serializers.Serializer):

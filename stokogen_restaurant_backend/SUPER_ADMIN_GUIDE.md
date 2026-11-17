@@ -89,6 +89,7 @@ On their billing page, business admins (not staff) can:
 
 - see their invoices and print any of them (`/api/billing/invoices/`),
 - see how to pay (`/api/billing/payment-info/`),
+- check a coupon's discount before requesting (`/api/billing/coupons/validate/`),
 - request a plan: new, renewal, upgrade or downgrade (`/api/billing/plan-requests/`), and cancel it before paying,
 - see announcements as a banner (everyone signed in: `/api/announcements/`).
 
@@ -177,7 +178,7 @@ Both have `--dry-run` to list what would be sent. Cron lines are in [DEPLOYMENT.
 | Audit log                   | `GET /api/admin/audit-logs/`, `GET /api/admin/audit-logs/actions/`                                  |
 | Settings                    | `GET`, `PATCH /api/admin/settings/`                                                                  |
 | Super admins                | `GET /api/admin/super-admins/`, `deactivate/`, `reactivate/`; add with `POST /api/auth/register/super-admin/` |
-| Business: billing page      | `GET /api/billing/invoices/`, `print/`, `cancel/`; `POST /api/billing/plan-requests/`; `GET /api/billing/payment-info/` |
+| Business: billing page      | `GET /api/billing/invoices/`, `print/`, `cancel/`; `POST /api/billing/coupons/validate/` (preview a coupon); `POST /api/billing/plan-requests/`; `GET /api/billing/payment-info/` |
 | Everyone: banner            | `GET /api/announcements/`                                                                            |
 
 The printable invoice (`…/print/`) is HTML: fetch it with the `Authorization` header and open the result in a new tab. It has a "Print or save as PDF" button.

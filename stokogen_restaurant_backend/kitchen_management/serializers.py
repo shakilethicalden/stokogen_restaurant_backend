@@ -100,17 +100,32 @@ class KitchenTicketSerializer(serializers.ModelSerializer):
     branch = BranchLiteSerializer(read_only=True)
     order_id = serializers.UUIDField(source="order.id", read_only=True)
     order_number = serializers.CharField(source="order.order_number", read_only=True)
+    # Kitchen staff cannot read orders, so the ticket carries what the kitchen needs from it.
+    order_type = serializers.CharField(source="order.order_type", read_only=True)
+    tables = serializers.SerializerMethodField()
+    guest_count = serializers.IntegerField(source="order.guest_count", read_only=True, allow_null=True)
+    waiter = serializers.SerializerMethodField()
     items = KitchenTicketItemSerializer(many=True, read_only=True)
     assignments = KitchenTicketAssignmentSerializer(many=True, read_only=True)
 
     class Meta:
         model = KitchenTicketModel
         fields = (
-            "id", "order_id", "order_number", "business", "branch", "ticket_number", "status", "priority",
-            "received_at", "accepted_at", "ready_at", "served_at", "notes", "items", "assignments",
-            "created_at", "updated_at",
+            "id", "order_id", "order_number", "order_type", "tables", "guest_count", "waiter", "business", "branch",
+            "ticket_number", "status", "priority", "received_at", "accepted_at", "ready_at", "served_at", "notes", "items",
+            "assignments", "created_at", "updated_at",
         )
-        read_only_fields = ("id", "order_id", "order_number", "business", "branch", "ticket_number", "status", "received_at", "accepted_at", "ready_at", "served_at", "items", "assignments", "created_at", "updated_at")
+        read_only_fields = ("id", "order_id", "order_number", "order_type", "tables", "guest_count", "waiter", "business", "branch",
+                            "ticket_number", "status", "received_at", "accepted_at", "ready_at", "served_at", "items", "assignments",
+                            "created_at", "updated_at")
+
+    def get_tables(self, obj) -> list[dict]:
+        return [{"id": str(table.pk), "table_number": table.table_number}
+                for table in sorted(obj.order.tables.all(), key=lambda table: table.table_number)]
+
+    def get_waiter(self, obj) -> dict | None:
+        waiter = obj.order.waiter
+        return {"id": str(waiter.pk), "full_name": waiter.full_name} if waiter else None
 
 
 class KitchenActionSerializer(serializers.Serializer):

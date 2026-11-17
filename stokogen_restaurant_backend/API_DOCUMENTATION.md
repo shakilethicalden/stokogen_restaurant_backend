@@ -2468,12 +2468,12 @@ Paying a plan request (`{"method": "UPI", "reference": "UPI/431245679999"}`) ret
 
 `POST /api/admin/invoices/{id}/refunds/` · **Who:** Super admin
 
-Records money given back. `amount` defaults to everything paid and cannot be more. Refunding everything makes the invoice `REFUNDED`; a partial refund keeps it `PAID`. `end_subscription: true` also ends the invoice's subscription now (the business becomes `expired`). The owner is emailed.
+Records money given back. `amount` defaults to everything paid and cannot be more. `paid_at` (when the money went back) defaults to now and can be backdated, not set in the future; income reports count the refund on that date. Refunding everything makes the invoice `REFUNDED`; a partial refund keeps it `PAID`. `end_subscription: true` also ends the invoice's subscription now (the business becomes `expired`). The owner is emailed.
 
 **Request:**
 
 ```json
-{"amount": "990.00", "method": "BANK_TRANSFER", "reference": "NEFT R555", "note": "Goodwill for outage", "end_subscription": false}
+{"amount": "990.00", "method": "BANK_TRANSFER", "reference": "NEFT R555", "paid_at": "2026-11-16T12:00:00Z", "note": "Goodwill for outage", "end_subscription": false}
 ```
 
 **Response** `201`:
@@ -2642,6 +2642,34 @@ Cancels an unpaid plan request (it becomes `VOID`). Other invoices cannot be can
   "success": true,
   "message": "Plan request cancelled",
   "data": {"id": "46b18d17-2adf-438f-8173-717dc41d4f12", "number": "INV-2026-00004", "kind": "PLAN_REQUEST", "status": "VOID", "void_reason": "Cancelled by the business.", "…": "Invoice object"}
+}
+```
+
+### Check a Coupon
+
+`POST /api/billing/coupons/validate/` · **Who:** Business admin
+
+Shows the discount a coupon gives on a plan before [requesting it](#request-a-plan). Works while the business is `expired`. Only the coupon's public details are returned (no usage counts or limits). Errors `400`: `{"code": ["Coupon not found."]}`, `{"code": ["Coupon is not available for this plan."]}` (expired, used up, or not for this plan), or the `Trail` plan (`plan_id`). Super admins keep using [Validate Coupon](#validate-coupon).
+
+**Request:**
+
+```json
+{"code": "DIWALI20", "plan_id": "f2751ebe-1b67-4462-9251-f2751e45c71c"}
+```
+
+**Response** `200`:
+
+```json
+{
+  "success": true,
+  "message": "Coupon is valid for this plan",
+  "data": {
+    "coupon": {"code": "DIWALI20", "description": null, "discount_type": "percentage", "discount_value": "20.00", "valid_until": null},
+    "plan": {"id": "f2751ebe-1b67-4462-9251-f2751e45c71c", "name": "Business", "billing_cycle": "monthly", "price": "2499.00"},
+    "currency": {"code": "INR", "name": "Indian Rupee", "symbol": "₹"},
+    "discount_amount": "499.80",
+    "final_price": "1999.20"
+  }
 }
 ```
 
@@ -9039,6 +9067,8 @@ No request body.
 
 Each order gets one kitchen ticket automatically, and each order line a ticket item. Status changes flow back to the order lines (`kitchen_status`). Business admins, managers and kitchen staff work the kitchen; super admins can read.
 
+Kitchen staff cannot read orders, so every ticket response (list, detail and every action) carries what the kitchen needs from its order: `order_type` (`DINE_IN`, `TAKEAWAY`, `DELIVERY`), `tables` (`[{"id", "table_number"}]`, empty for takeaway and delivery), `guest_count` and `waiter` (`{"id", "full_name"}` or `null`).
+
 Ticket status: `NEW` → `ACCEPTED` → `IN_PROGRESS` → `READY` → `SERVED` (or `CANCELLED`). Item status: `PENDING` → `PREPARING` → `READY` → `SERVED` (or `CANCELLED`). Action bodies take an optional `note`. Cancelling items gives their stock back.
 
 ### List Kitchen Tickets
@@ -9068,6 +9098,10 @@ Query parameters:
       "id": "5af63c11-95a4-40af-a180-e8a9812398d9",
       "order_id": "70c4355f-fa86-44dc-b491-41200704ce1d",
       "order_number": "ORD-20261022-0001",
+      "order_type": "DINE_IN",
+      "tables": [{"id": "3f0c1b8e-2d4a-4c55-9a51-6c1f2b0d7e11", "table_number": "T4"}],
+      "guest_count": 2,
+      "waiter": {"id": "8b2f6d3a-41c7-4e0b-a8f5-2c9d7e6b1a04", "full_name": "Karim Hasan"},
       "business": "0ef8c2f8-0222-4845-ad73-772e92045d8f",
       "branch": {
         "id": "165e207a-a417-4943-8137-1660d4a8c85c",
@@ -9992,7 +10026,7 @@ Events tell what changed; fetch details over REST:
 | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------ | --------------------------------------------------------- |
 | `order.created`, `order.updated`                                      | An order is created or changed, including payments added, refunded or deleted. | `order_number`, `order_type`, `payment_status`      |
 | `order.deleted`                                                         | An order is deleted.                                                           | `order_number`                                          |
-| `kitchen_ticket.created`, `kitchen_ticket.updated`                    | A ticket is created, or it or one of its items changes.                        | `ticket_number`, `order_id`, `status`, `priority` |
+| `kitchen_ticket.created`, `kitchen_ticket.updated`                    | A ticket is created, or it or one of its items changes.                        | `ticket_number`, `order_id`, `status`, `priority`; `created` also has `order_type` and `table_numbers` (e.g. `["T4"]`) |
 | `kitchen_ticket.deleted`                                                | A ticket is deleted.                                                           | `ticket_number`                                         |
 | `reservation.created`, `reservation.updated`, `reservation.deleted` | A reservation changes (table `RESERVED` status may change).                  | `status`, `reservation_date`, `reservation_time`    |
 

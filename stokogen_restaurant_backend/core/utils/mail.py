@@ -92,4 +92,8 @@ def send_in_background(func, *args, **kwargs):
             logger.exception("Email task %s failed", getattr(func, "__name__", func))
         return
     # Not a daemon thread: a graceful worker shutdown waits for the send (bounded by EMAIL_TIMEOUT).
-    threading.Thread(target=_run, args=(func, args, kwargs), name="email-sender").start()
+    try:
+        threading.Thread(target=_run, args=(func, args, kwargs), name="email-sender").start()
+    except Exception:
+        # Usually called after the commit: the change is saved, so never fail the request over an email.
+        logger.exception("Could not start background email task %s", getattr(func, "__name__", func))

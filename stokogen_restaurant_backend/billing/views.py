@@ -31,6 +31,7 @@ from core.utils.viewsets import BaseModelViewSet, BaseReadOnlyViewSet
 from users_auth.account_emails import send_login_details, set_temporary_password
 from users_auth.models import BusinessModel, User
 from users_auth.permissions import IsBusinessAdmin, IsSuperAdmin
+from users_auth.serializers import CouponValidateSerializer
 from users_auth.subscription_status import business_for_user
 
 SUPER_ADMIN = (IsAuthenticated, IsSuperAdmin)
@@ -492,6 +493,28 @@ class PlanRequestView(BusinessBillingMixin, APIView):
             _after_commit(send_invoice_email, invoice.pk)
             _after_commit(send_plan_request_alert, invoice.pk)
         return ok(InvoiceSerializer(invoice_queryset().get(pk=invoice.pk)).data, "Plan requested", status.HTTP_201_CREATED)
+
+
+class CouponCheckView(BusinessBillingMixin, APIView):
+    """Preview a coupon's discount before requesting a plan. Shows only what the business needs to see."""
+
+    @extend_schema(request=CouponValidateSerializer, responses={200: OpenApiTypes.OBJECT})
+    def post(self, request):
+        from users_auth.serializers import reject_trial_plan
+
+        self.business()
+        serializer = CouponValidateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        coupon, plan = serializer.validated_data["coupon"], serializer.validated_data["plan"]
+        reject_trial_plan(plan)
+        return ok({
+            "coupon": {"code": coupon.code, "description": coupon.description, "discount_type": coupon.discount_type,
+                       "discount_value": f"{coupon.discount_value:.2f}", "valid_until": coupon.valid_until},
+            "plan": {"id": str(plan.pk), "name": plan.name, "billing_cycle": plan.billing_cycle, "price": f"{plan.price:.2f}"},
+            "currency": platform_currency(),
+            "discount_amount": f"{serializer.validated_data['discount_amount']:.2f}",
+            "final_price": f"{serializer.validated_data['final_price']:.2f}",
+        }, "Coupon is valid for this plan")
 
 
 class PaymentInfoView(BusinessBillingMixin, APIView):

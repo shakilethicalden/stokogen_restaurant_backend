@@ -92,7 +92,7 @@ class UpdatesSocketTests(TransactionTestCase):
         self.assertEqual((event["type"], event["id"], event["payment_status"]), ("order.created", order_id, "UNPAID"))
         self.assertEqual(event["branch_id"], str(self.branch.pk))
         kitchen = await cashier.receive_json_from()
-        self.assertEqual(kitchen["type"], "kitchen_ticket.created")
+        self.assertEqual((kitchen["type"], kitchen["order_type"], kitchen["table_numbers"]), ("kitchen_ticket.created", "TAKEAWAY", []))
         self.assertTrue(await cashier.receive_nothing(), "Several saves in one request are sent as one event per record.")
 
         paid = await sync_to_async(client.post)("/api/payments/", {"order_id": order_id, "amount": "100.00", "payment_method": "CASH"}, format="json")

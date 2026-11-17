@@ -80,8 +80,12 @@ class InvoicePaymentTests(BillingTestCase):
         invoice = self.subscribe(payment={"method": "UPI"})
         self.assertIn("more than what was paid", str(self.post(f"/api/admin/invoices/{invoice['id']}/refunds/",
                                                                 {"method": "UPI", "amount": "1000.00"}).data))
-        refund = self.post(f"/api/admin/invoices/{invoice['id']}/refunds/", {"method": "UPI", "amount": "999.00", "end_subscription": True})
+        future = (timezone.now() + timedelta(days=1)).isoformat()
+        self.assertIn("paid_at", self.post(f"/api/admin/invoices/{invoice['id']}/refunds/", {"method": "UPI", "paid_at": future}).data)
+        refund = self.post(f"/api/admin/invoices/{invoice['id']}/refunds/", {"method": "UPI", "amount": "999.00", "end_subscription": True,
+                                                                              "paid_at": "2026-11-01T10:00:00Z"})
         self.assertEqual(refund.status_code, status.HTTP_201_CREATED, refund.data)
+        self.assertEqual(InvoicePayment.objects.get(kind="REFUND").paid_at.isoformat(), "2026-11-01T10:00:00+00:00")
         self.assertEqual((refund.data["data"]["status"], refund.data["data"]["amount_refunded"]), ("REFUNDED", "999.00"))
         self.assertFalse(SubscriptionModel.objects.get(pk=invoice["subscription_id"]).is_active)
         self.auth(self.owner)
@@ -175,6 +179,23 @@ class PlanRequestTests(BillingTestCase):
                                           format="json").status_code, status.HTTP_402_PAYMENT_REQUIRED)
         self.assertEqual(self.request_plan(self.starter).status_code, status.HTTP_201_CREATED)
         self.assertIn("currency", self.client.get("/api/billing/payment-info/").data["data"])
+
+    def test_coupon_check_for_business_admin(self):
+        CouponModel.objects.create(code="DIWALI20", discount_type="percentage", discount_value="20", usage_limit=100)
+        self.auth(self.owner)
+        url = "/api/billing/coupons/validate/"
+        ok = self.post(url, {"code": "diwali20", "plan_id": str(self.business_plan.pk)})
+        self.assertEqual(ok.status_code, status.HTTP_200_OK, ok.data)
+        self.assertEqual((ok.data["data"]["discount_amount"], ok.data["data"]["final_price"]), ("499.80", "1999.20"))
+        self.assertNotIn("used_count", ok.data["data"]["coupon"])
+        self.assertIn("code", self.post(url, {"code": "NOPE", "plan_id": str(self.business_plan.pk)}).data)
+        self.assertIn("plan_id", self.post(url, {"code": "DIWALI20", "plan_id": str(self.trail.pk)}).data)
+        # Works while expired (so a business can check a code before renewing).
+        self.auth(self.super_admin)
+        self.subscribe(payment={"method": "UPI"})
+        SubscriptionModel.objects.filter(user=self.owner).update(end_date=timezone.now() - timedelta(days=30))
+        self.auth(self.owner)
+        self.assertEqual(self.post(url, {"code": "DIWALI20", "plan_id": str(self.starter.pk)}).status_code, status.HTTP_200_OK)
 
     def test_staff_cannot_use_billing(self):
         staff = User.objects.create_user(username="cashier@example.com", email="cashier@example.com", role=User.Role.CASHIER)

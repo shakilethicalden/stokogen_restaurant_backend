@@ -348,14 +348,18 @@ class BusinessViewSet(BaseReadOnlyViewSet):
             data=BusinessSerializer(business, context={"request": request}).data,
         )
 
+    @extend_schema(request=BusinessUpdateSerializer, responses={200: BusinessSerializer})
     def update(self, request, *args, **kwargs):
         if not self._can_edit():
             return Response({"detail": "Only business admins can edit the business."}, status=status.HTTP_403_FORBIDDEN)
         return self._save_profile(request, self.get_object(), partial=kwargs.get("partial", False))
 
+    @extend_schema(request=BusinessUpdateSerializer, responses={200: BusinessSerializer})
     def partial_update(self, request, *args, **kwargs):
         return self.update(request, *args, partial=True, **kwargs)
 
+    @extend_schema(methods=["GET"], responses={200: BusinessSerializer})
+    @extend_schema(methods=["PUT", "PATCH"], request=BusinessUpdateSerializer, responses={200: BusinessSerializer})
     @action(detail=False, methods=["get", "put", "patch"], url_path="me")
     def me(self, request):
         """The signed-in user's business. Staff can read it; only its business admin can edit it."""
@@ -381,6 +385,7 @@ class BusinessViewSet(BaseReadOnlyViewSet):
             return queryset.order_by("-created_at")
         return queryset.filter(owner=user).order_by("-created_at")
 
+    @extend_schema(request=BusinessSubscriptionChangeSerializer, responses={200: OpenApiTypes.OBJECT})
     @action(detail=True, methods=["post"], url_path="change-subscription")
     def change_subscription(self, request, pk=None):
         business = self.get_object()

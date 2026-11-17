@@ -76,6 +76,12 @@ class KitchenManagementAPITests(APITestCase):
         response = self.client.get("/api/kitchen-tickets/")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data["count"], 1)
+        row = response.data["data"][0]
+        self.assertEqual((row["order_type"], row["tables"], row["guest_count"]),
+                         ("DINE_IN", [{"id": str(self.table.pk), "table_number": "T1"}], 2))
+        self.assertEqual(row["waiter"], {"id": str(self.waiter.pk), "full_name": self.waiter.full_name})
+        detail = self.client.get(f"/api/kitchen-tickets/{ticket.pk}/").data["data"]
+        self.assertEqual(detail["tables"][0]["table_number"], "T1")
 
     def test_staff_assignment_and_item_status_actions(self):
         self.create_order()
