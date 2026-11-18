@@ -608,7 +608,7 @@ Errors `400`: duplicate email, business name, business email or phone; unknown p
 | `business_email`        | Yes      | Business contact email. Unique.                                                      |
 | `business_website`      | No       | URL or `null`.                                                                     |
 | `time_zone`             | No       | IANA name from [List Time Zones](#list-time-zones). Default the `X-Timezone` header, else `UTC`. |
-| `currency`              | No       | ISO code from [List Currencies](#list-currencies), case-insensitive. Default `USD`. |
+| `currency`              | No       | ISO code from [List Currencies](#list-currencies), case-insensitive. Default `INR`. |
 | `phone_country_code`    | No       | Dialling code, e.g. `880`. Default: the code of `time_zone`'s country.              |
 | `plan_id`               | No       | Starts a subscription to this plan.                                                  |
 | `coupon_code`           | No       | Needs `plan_id`. Must be active and valid for the plan.                            |

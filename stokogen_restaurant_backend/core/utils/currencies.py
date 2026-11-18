@@ -1,7 +1,8 @@
 """ISO 4217 currencies a business can use. Amounts are still stored with 2 decimal places."""
 from rest_framework import serializers
 
-DEFAULT_CURRENCY = "USD"
+# New businesses use this when no currency is sent (the platform serves India).
+DEFAULT_CURRENCY = "INR"
 
 # code: (name, symbol)
 CURRENCIES = {

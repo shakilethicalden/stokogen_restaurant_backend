@@ -316,3 +316,23 @@ class UsersAuthAPITests(APITestCase):
 
     def test_project_urlconf_is_loadable(self):
         self.assertEqual(reverse("login"), "/api/auth/login/")
+
+
+class SetBusinessCurrencyCommandTests(APITestCase):
+    def test_dry_run_exclude_and_apply(self):
+        from io import StringIO
+
+        from django.core.management import call_command
+
+        a = BusinessModel.objects.create(name="A", currency="USD")
+        b = BusinessModel.objects.create(name="B", currency="USD")
+        c = BusinessModel.objects.create(name="C", currency="BDT")
+        self.assertEqual(BusinessModel.objects.create(name="D").currency, "INR")  # new default
+
+        out = StringIO()
+        call_command("set_business_currency", stdout=out)
+        self.assertIn("Dry run: 2 business(es)", out.getvalue())
+        self.assertEqual(BusinessModel.objects.get(pk=a.pk).currency, "USD")
+
+        call_command("set_business_currency", "--exclude", str(b.pk), "--apply", stdout=StringIO())
+        self.assertEqual([BusinessModel.objects.get(pk=x.pk).currency for x in (a, b, c)], ["INR", "USD", "BDT"])

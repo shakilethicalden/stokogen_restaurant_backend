@@ -149,7 +149,7 @@ class CurrencyTests(APITestCase):
         currencies = self.client.get("/api/currencies/").data["data"]
         self.assertIn({"code": "BDT", "name": "Bangladeshi Taka", "symbol": "৳"}, currencies)
         data = self.client.get("/api/businesses/me/").data["data"]
-        self.assertEqual((data["currency"], data["currency_symbol"]), ("USD", "$"))
+        self.assertEqual((data["currency"], data["currency_symbol"]), ("INR", "₹"))
 
     def test_update_and_validation(self):
         response = self.client.patch("/api/businesses/me/", {"currency": "bdt"}, format="json")

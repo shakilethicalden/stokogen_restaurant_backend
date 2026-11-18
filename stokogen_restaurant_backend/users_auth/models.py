@@ -185,7 +185,8 @@ class BusinessModel(models.Model):
     # IANA name, e.g. "Asia/Dhaka"; branches use it unless they set their own.
     time_zone = models.CharField(max_length=64, default="UTC", db_default="UTC")
     # ISO 4217 code for every amount in this business (menu prices, orders, reports, receipts).
-    currency = models.CharField(max_length=3, default="USD", db_default="USD")
+    # Default matches core.utils.currencies.DEFAULT_CURRENCY.
+    currency = models.CharField(max_length=3, default="INR", db_default="INR")
     # International dialling code without "+", e.g. "880", to turn local numbers into WhatsApp numbers.
     # Empty means unknown; responses then fall back to the code of the business time zone's country.
     phone_country_code = models.CharField(max_length=4, blank=True, default="", db_default="")
